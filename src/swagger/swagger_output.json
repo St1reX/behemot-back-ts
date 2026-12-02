@@ -5027,13 +5027,13 @@
         "tags": [
           "Imports"
         ],
-        "summary": "Synchroniczny import produktów Bolmy i pobranie raportu XLSX",
+        "summary": "Synchronizacja pojazdów i produktów Bolmy ze wspólnym raportem XLSX",
         "security": [
           {
             "cookieAuth": []
           }
         ],
-        "description": "Wymaga wszystkich uprawnień: INTEGRATION:READ, INTEGRATION:UPDATE, PRODUCT:CREATE, PRODUCT:UPDATE. Odczytuje aktywne produkty, wybiera najwyższe ID dla SKU, tworzy legacy i uzupełnia tylko pustą nazwę oraz brakującą długość/wagę istniejących legacy. Osobna transakcja dla każdego rekordu, audyt na koncie użytkownika. Brak kolejki i automatycznych ponowień. Każde potwierdzone żądanie rozpoczyna nowy przebieg. Raporty pozostają we wspólnym katalogu uploads/imports/bolma.",
+        "description": "Wymaga wszystkich uprawnień: INTEGRATION:READ, INTEGRATION:UPDATE, PRODUCT:CREATE, PRODUCT:UPDATE, CAR_BRAND:CREATE, CAR_MODEL:CREATE, CAR_GENERATION:CREATE. Najpierw uzupełnia brakujące marki, modele i generacje ze stałego katalogu w jednej transakcji Serializable z audytem. Błąd tego etapu wycofuje jego zapisy i blokuje import produktów. Po zatwierdzeniu odświeża słowniki dopasowań. Odczytuje aktywne produkty, wybiera najwyższe ID dla SKU, tworzy legacy i uzupełnia tylko pustą nazwę oraz brakującą długość/wagę istniejących legacy. Osobna transakcja dla każdego rekordu, audyt na koncie użytkownika. Brak kolejki i automatycznych ponowień. Każde potwierdzone żądanie rozpoczyna nowy przebieg. Raporty pozostają we wspólnym katalogu uploads/imports/bolma.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5058,7 +5058,7 @@
         },
         "responses": {
           "200": {
-            "description": "Raport XLSX: INFO, WARNING, ERROR. Może zawierać błędy rekordów lub informację o przerwaniu przebiegu. Zapisane produkty nie są cofane.",
+            "description": "Raport XLSX: INFO, WARNING, ERROR oraz Katalog pojazdów, Marki, Modele, Generacje i Źródła pojazdów. Może zawierać błędy rekordów lub informację o przerwaniu przebiegu. Zatwierdzone zapisy nie są cofane.",
             "headers": {
               "Content-Disposition": {
                 "schema": {
@@ -5172,7 +5172,7 @@
         "description": "Wymaga INTEGRATION:READ. Zwraca najnowszy gotowy plik XLSX z uploads/imports/bolma według daty modyfikacji, niezależnie od autora importu. Pomija katalogi, dzienniki JSONL i pliki w trakcie zapisu. Pliki nie są publicznymi uploadami.",
         "responses": {
           "200": {
-            "description": "Raport XLSX: INFO, WARNING, ERROR. Może zawierać błędy rekordów lub informację o przerwaniu przebiegu. Zapisane produkty nie są cofane.",
+            "description": "Raport XLSX: INFO, WARNING, ERROR oraz Katalog pojazdów, Marki, Modele, Generacje i Źródła pojazdów. Może zawierać błędy rekordów lub informację o przerwaniu przebiegu. Zatwierdzone zapisy nie są cofane.",
             "headers": {
               "Content-Disposition": {
                 "schema": {

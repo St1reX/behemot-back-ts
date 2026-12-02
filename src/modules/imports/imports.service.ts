@@ -5,6 +5,8 @@ import { redisClient } from '../../config/redis';
 import { appWinston } from '../../config/logger/appWinston';
 import { AppError, ErrorNames } from '../../errors/errorHandler';
 import { BolmaImportRepository } from './repositories/bolmaImportRepository';
+import { BolmaVehicleRepository } from './repositories/bolmaVehicleRepository';
+import { readCatalog } from '../../shared/utils/vehicleCatalog';
 import { parseBolmaProductRow } from './mapper/bolmaProduct.mapper';
 import { BolmaImportReport } from './report/bolmaImport.report';
 import { findLatestBolmaReportPath, getBolmaReportPath } from './uploads/imports.upload';
@@ -41,7 +43,7 @@ export class ImportsService {
     static async importBolmaProducts(userId: string, isDisconnected: () => boolean) {
         const token = randomUUID();
         const acquired = await redisClient.set(IMPORT_LOCK_KEY, token, 'PX', IMPORT_LOCK_TTL_MS, 'NX');
-        if (!acquired) throw new AppError(ErrorNames.CONFLICT, 409, 'Import produktów Bolmy już trwa. Poczekaj na jego zakończenie.');
+        if (!acquired) throw new AppError(ErrorNames.CONFLICT, 409, 'Synchronizacja Bolmy już trwa. Poczekaj na jej zakończenie.');
 
         let lockLost = false;
         const renewLock = async () => {
@@ -57,24 +59,32 @@ export class ImportsService {
         };
         const heartbeat = setInterval(() => { void renewLock(); }, 30_000);
         heartbeat.unref();
+        const ensureActive = async () => {
+            if (isDisconnected()) throw new Error('Utracono połączenie z przeglądarką. Przerwano synchronizację. Wcześniejsze zatwierdzone zapisy pozostają w bazie.');
+            if (lockLost || await redisClient.get(IMPORT_LOCK_KEY) !== token) {
+                throw new Error('Utracono blokadę importu. Przerwano synchronizację; wcześniejsze zatwierdzone zapisy pozostają w bazie.');
+            }
+        };
         try {
             const path = getBolmaReportPath(token);
             const report = await BolmaImportReport.create(path);
             let completed = false;
             let fatalError: string | undefined;
             try {
+                await ensureActive();
                 const rows = await BolmaImportRepository.readSourceRows();
-                const dictionaries = await BolmaImportRepository.readDictionaries();
+                const vehicles = readCatalog();
+                const records = await BolmaVehicleRepository.synchronize(vehicles, userId, ensureActive);
+                await report.recordVehicles({ records, vehicles });
+                await ensureActive();
+                const dictionaries = await BolmaImportRepository.readDictionaries(vehicles);
                 const latestRecordIndexBySku = new Map<string, number>();
                 for (const [index, row] of rows.entries()) {
                     const sku = typeof row.nr_kat === 'string' ? row.nr_kat.trim() : '';
                     if (sku) latestRecordIndexBySku.set(sku, index);
                 }
                 for (const [index, raw] of rows.entries()) {
-                    if (isDisconnected()) throw new Error('Utracono połączenie z przeglądarką. Zakończono bieżący rekord i przerwano import. Wcześniejsze zapisy pozostają w bazie.');
-                    if (lockLost || await redisClient.get(IMPORT_LOCK_KEY) !== token) {
-                        throw new Error('Utracono blokadę importu. Przerwano przed kolejnym rekordem; wcześniejsze zapisy pozostają w bazie.');
-                    }
+                    await ensureActive();
                     const sku = typeof raw.nr_kat === 'string' ? raw.nr_kat.trim() || null : null;
                     let result: BolmaImportResult;
                     try {

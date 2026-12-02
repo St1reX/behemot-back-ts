@@ -14,8 +14,6 @@ src/
 |   |   |   `-- seedRolesPrivileges.ts
 |   |   `-- shared/
 |   |       `-- selectOption.ts
-|   |-- seed/
-|   |   `-- seedVehicles.ts
 |   |-- README.md
 |   |-- copyStaticAssets.ts
 |   `-- generatePostmanCollection.ts
@@ -58,11 +56,13 @@ src/
 |   |   |-- config/database.ts
 |   |   |-- docs/imports.docs.js
 |   |   |-- repositories/bolmaImportRepository.ts
+|   |   |-- repositories/bolmaVehicleRepository.ts
 |   |   |-- schemas/imports.schema.ts
 |   |   |-- types/imports.types.ts
 |   |   |-- uploads/imports.upload.ts
 |   |   |-- mapper/bolmaProduct.mapper.ts
 |   |   |-- report/bolmaImport.report.ts
+|   |   |-- report/bolmaVehicle.report.ts
 |   |   |-- imports.controller.ts
 |   |   |-- imports.routes.ts
 |   |   |-- imports.service.ts

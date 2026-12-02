@@ -10,7 +10,7 @@ import { validateProductFitments } from '../../productFitment/validateProductFit
 import { bolmaDatabasePool } from '../config/database';
 import { BolmaProductRow, BolmaImportDictionaries, mapBolmaProduct, mapBolmaMeasurements } from '../mapper/bolmaProduct.mapper';
 import type { BolmaImportResult } from '../types/imports.types';
-import { readCatalog } from '../../../shared/utils/vehicleCatalog';
+import type { SeedVehicle } from '../../../shared/utils/vehicleCatalog';
 
 export class BolmaImportRepository {
     static async checkConnection(): Promise<void> {
@@ -47,14 +47,14 @@ export class BolmaImportRepository {
         return rows.map((row) => Object.assign(row, { params: paramsByProduct.get(row.id) ?? [] }));
     }
 
-    static async readDictionaries(): Promise<BolmaImportDictionaries> {
+    static async readDictionaries(vehicles: SeedVehicle[]): Promise<BolmaImportDictionaries> {
         const [brands, departments] = await Promise.all([
             prisma.carBrand.findMany({ where: { deletedAt: null }, include: {
                 models: { where: { deletedAt: null }, include: { carGenerations: { where: { deletedAt: null } } } },
             } }),
             prisma.department.findMany({ where: { deletedAt: null }, select: { id: true, shortcut: true, name: true } }),
         ]);
-        return { brands, departments, vehicles: readCatalog() };
+        return { brands, departments, vehicles };
     }
 
     static async importRecord(row: BolmaProductRow, dictionaries: BolmaImportDictionaries,

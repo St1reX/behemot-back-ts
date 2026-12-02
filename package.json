@@ -13,7 +13,6 @@
         "swagger-generate": "node swagger.js",
         "postman-generate": "ts-node --files src/cli/generatePostmanCollection.ts",
         "bootstrap": "ts-node --files src/cli/boostrap/seed/seedRolesPrivileges.ts && ts-node --files src/cli/boostrap/seed/seedDepartments.ts",
-        "db-seed:vehicles": "ts-node --files src/cli/seed/seedVehicles.ts",
         "auth:assign-role": "ts-node --files src/cli/boostrap/auth/assignUserRole.ts",
         "auth:grant-all-privileges": "ts-node --files src/cli/boostrap/auth/grantAllRolePrivileges.ts"
     },

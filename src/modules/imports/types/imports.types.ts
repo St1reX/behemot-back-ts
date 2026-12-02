@@ -1,4 +1,20 @@
 import type { ImportProductDTO } from '../../product/schemas/product.schema';
+import type { SeedVehicle } from '../../../shared/utils/vehicleCatalog';
+
+export interface BolmaVehicleSyncRecord {
+    entity: 'brands' | 'models' | 'generations';
+    id: string;
+    brand: string;
+    model: string | null;
+    startProduction: number | null;
+    endProduction: number | null;
+    status: 'created' | 'existing';
+}
+
+export interface BolmaVehicleSync {
+    records: BolmaVehicleSyncRecord[];
+    vehicles: SeedVehicle[];
+}
 
 export interface BolmaConfiguration {
     id: 'bolma';

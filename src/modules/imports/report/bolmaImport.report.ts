@@ -3,7 +3,8 @@ import { createReadStream } from 'node:fs';
 import { FileHandle, mkdir, open, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
-import type { BolmaImportRecord, BolmaImportSummary } from '../types/imports.types';
+import type { BolmaImportRecord, BolmaImportSummary, BolmaVehicleSync } from '../types/imports.types';
+import { addBolmaVehicleSheets } from './bolmaVehicle.report';
 
 // The durable journal survives a lost HTTP connection or a failure to generate the spreadsheet.
 export class BolmaImportReport {
@@ -35,6 +36,10 @@ export class BolmaImportReport {
     async record(record: BolmaImportRecord) {
         await this.append({ type: 'record', ...record });
         this.counts[record.result.status]++;
+    }
+
+    async recordVehicles(sync: BolmaVehicleSync) {
+        await this.append({ type: 'vehicles', ...sync });
     }
 
     async finish(completed: boolean, fatalError?: string) {
@@ -80,7 +85,7 @@ export class BolmaImportReport {
             title.commit();
             sheet.mergeCells(2, 1, 2, headers.length);
             const dateOptions = { timeZone: 'Europe/Warsaw' };
-            sheet.getCell(2, 1).value = `Start: ${new Date(summary.startedAt).toLocaleString('pl-PL', dateOptions)}  |  Koniec: ${new Date(summary.finishedAt).toLocaleString('pl-PL', dateOptions)} (Europe/Warsaw)  |  ${summary.completed ? 'Przebieg zakończony' : 'Przebieg przerwany — zapisane produkty pozostają w bazie'}`;
+            sheet.getCell(2, 1).value = `Start: ${new Date(summary.startedAt).toLocaleString('pl-PL', dateOptions)}  |  Koniec: ${new Date(summary.finishedAt).toLocaleString('pl-PL', dateOptions)} (Europe/Warsaw)  |  ${summary.completed ? 'Przebieg zakończony' : 'Przebieg przerwany — zatwierdzone zapisy pozostają w bazie'}`;
             sheet.getRow(2).height = 25;
             sheet.getRow(2).commit();
             sheet.mergeCells(3, 1, 3, headers.length);
@@ -122,9 +127,17 @@ export class BolmaImportReport {
 
         const stream = createReadStream(`${path}.jsonl`);
         const lines = createInterface({ input: stream, crlfDelay: Infinity });
+        let vehicleSync: BolmaVehicleSync | undefined;
         try {
             for await (const line of lines) {
-                const entry = JSON.parse(line) as BolmaImportRecord & { type: string };
+                const entry = JSON.parse(line) as
+                    | ({ type: 'record' } & BolmaImportRecord)
+                    | ({ type: 'vehicles' } & BolmaVehicleSync)
+                    | { type: 'header' | 'summary' };
+                if (entry.type === 'vehicles') {
+                    vehicleSync = entry;
+                    continue;
+                }
                 if (entry.type !== 'record') continue;
                 const level = entry.result.status === 'error' ? 'ERROR'
                     : entry.result.status === 'skipped' || entry.result.status === 'conflict' ? 'WARNING' : 'INFO';
@@ -141,6 +154,7 @@ export class BolmaImportReport {
             sheet.autoFilter = { from: { row: 4, column: 1 }, to: { row: lastRows[index], column: headers.length } };
             sheet.commit();
         }
+        addBolmaVehicleSheets(workbook, vehicleSync);
         await workbook.commit();
         await rename(`${path}.part`, path);
     }

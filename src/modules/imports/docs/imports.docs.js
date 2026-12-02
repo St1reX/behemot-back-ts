@@ -1,7 +1,7 @@
 const security = [{ cookieAuth: [] }];
 const reportResponse = {
     200: {
-        description: 'Raport XLSX: INFO, WARNING, ERROR. Może zawierać błędy rekordów lub informację o przerwaniu przebiegu. Zapisane produkty nie są cofane.',
+        description: 'Raport XLSX: INFO, WARNING, ERROR oraz Katalog pojazdów, Marki, Modele, Generacje i Źródła pojazdów. Może zawierać błędy rekordów lub informację o przerwaniu przebiegu. Zatwierdzone zapisy nie są cofane.',
         headers: { 'Content-Disposition': { schema: { type: 'string' } } },
         content: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': { schema: { type: 'string', format: 'binary' } } },
     },
@@ -52,8 +52,8 @@ module.exports = {
         },
         '/imports/bolma/products': {
             post: {
-                tags: ['Imports'], summary: 'Synchroniczny import produktów Bolmy i pobranie raportu XLSX', security,
-                description: 'Wymaga wszystkich uprawnień: INTEGRATION:READ, INTEGRATION:UPDATE, PRODUCT:CREATE, PRODUCT:UPDATE. Odczytuje aktywne produkty, wybiera najwyższe ID dla SKU, tworzy legacy i uzupełnia tylko pustą nazwę oraz brakującą długość/wagę istniejących legacy. Osobna transakcja dla każdego rekordu, audyt na koncie użytkownika. Brak kolejki i automatycznych ponowień. Każde potwierdzone żądanie rozpoczyna nowy przebieg. Raporty pozostają we wspólnym katalogu uploads/imports/bolma.',
+                tags: ['Imports'], summary: 'Synchronizacja pojazdów i produktów Bolmy ze wspólnym raportem XLSX', security,
+                description: 'Wymaga wszystkich uprawnień: INTEGRATION:READ, INTEGRATION:UPDATE, PRODUCT:CREATE, PRODUCT:UPDATE, CAR_BRAND:CREATE, CAR_MODEL:CREATE, CAR_GENERATION:CREATE. Najpierw uzupełnia brakujące marki, modele i generacje ze stałego katalogu w jednej transakcji Serializable z audytem. Błąd tego etapu wycofuje jego zapisy i blokuje import produktów. Po zatwierdzeniu odświeża słowniki dopasowań. Odczytuje aktywne produkty, wybiera najwyższe ID dla SKU, tworzy legacy i uzupełnia tylko pustą nazwę oraz brakującą długość/wagę istniejących legacy. Osobna transakcja dla każdego rekordu, audyt na koncie użytkownika. Brak kolejki i automatycznych ponowień. Każde potwierdzone żądanie rozpoczyna nowy przebieg. Raporty pozostają we wspólnym katalogu uploads/imports/bolma.',
                 requestBody: { required: true, content: { 'application/json': { schema: {
                     type: 'object', additionalProperties: false, required: ['confirmed'],
                     properties: { confirmed: { type: 'boolean', enum: [true] } },

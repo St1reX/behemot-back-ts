@@ -15,6 +15,9 @@ router.post('/bolma/products',
     requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`),
     requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`),
     requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.UPDATE}`),
+    requirePrivilege(`${ENTITIES.CAR_BRAND}:${ACTIONS.CREATE}`),
+    requirePrivilege(`${ENTITIES.CAR_MODEL}:${ACTIONS.CREATE}`),
+    requirePrivilege(`${ENTITIES.CAR_GENERATION}:${ACTIONS.CREATE}`),
     ImportsController.importBolmaProducts);
 router.get('/bolma/products/report/latest', ImportsController.downloadLatestBolmaReport);
 
