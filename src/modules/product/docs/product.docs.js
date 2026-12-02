@@ -2,6 +2,7 @@ const { createCrudDocs, object, text, uuid, namedRelation, departmentRelation, c
 
 const decimal = { type: 'number', minimum: 0, maximum: 9999.99, multipleOf: 0.01 };
 const dimension = { ...decimal, exclusiveMinimum: true };
+const weight = { type: 'number', minimum: 0, exclusiveMinimum: true, maximum: 9999.999, multipleOf: 0.001 };
 // Prisma.Decimal.toJSON() returns a string; request bodies require JSON numbers.
 const decimalResponse = { type: 'string', example: '34.99', description: 'Decimal serialized as a JSON string.' };
 const fitment = object({
@@ -24,7 +25,7 @@ const body = object({
   customDescription: { ...text, nullable: true },
   internalNote: { ...text, nullable: true },
   side: { ...text, enum: ['LEFT', 'RIGHT', 'BOTH', 'NONE'] },
-  weight: dimension, length: dimension, width: dimension, height: { ...dimension, nullable: true },
+  weight, length: dimension, width: dimension, height: { ...dimension, nullable: true },
   sku: { ...text, minLength: 1 }, ean: { ...text, minLength: 1, nullable: true },
   oem: { type: 'array', items: { ...text, minLength: 1 } },
   warehouseLocation: { ...text, minLength: 1 },
@@ -46,7 +47,7 @@ const docs = createCrudDocs({
     quantity: { type: 'integer', minimum: 0, nullable: true, readOnly: true },
     side: { ...fields.side, nullable: true },
     warehouseLocation: { ...text, nullable: true },
-    price: { ...decimalResponse, nullable: true }, weight: { ...decimalResponse, nullable: true }, length: { ...decimalResponse, nullable: true },
+    price: { ...decimalResponse, nullable: true }, weight: { ...decimalResponse, example: '2.265', description: 'Weight in kg, up to three decimal places.', nullable: true }, length: { ...decimalResponse, nullable: true },
     width: { ...decimalResponse, nullable: true }, height: { ...decimalResponse, nullable: true },
     title: { ...text, nullable: true }, summary: { ...text, nullable: true },
     description: { ...text, nullable: true }, listingContentError: { ...text, nullable: true },

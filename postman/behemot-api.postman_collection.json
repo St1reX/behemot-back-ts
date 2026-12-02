@@ -1796,6 +1796,173 @@
                             }
                         }
                     ]
+                },
+                {
+                    "name": "GET /imports/optima/configuration",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/imports/optima/configuration",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "imports",
+                                "optima",
+                                "configuration"
+                            ],
+                            "variable": []
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /imports/optima/products",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/imports/optima/products",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "imports",
+                                "optima",
+                                "products"
+                            ],
+                            "variable": []
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"confirmed\": true\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /imports/optima/products/report/latest",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/imports/optima/products/report/latest",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "imports",
+                                "optima",
+                                "products",
+                                "report",
+                                "latest"
+                            ],
+                            "variable": []
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /imports/optima/products/report/:importId",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/imports/optima/products/report/{{importId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "imports",
+                                "optima",
+                                "products",
+                                "report",
+                                "{{importId}}"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "importId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
                 }
             ]
         },

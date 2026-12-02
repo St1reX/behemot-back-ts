@@ -295,7 +295,7 @@ model Product {
   internalNote String?
   side         ProductSide?
 
-  weight Decimal? @db.Decimal(6, 2)
+  weight Decimal? @db.Decimal(7, 3)
   length Decimal? @db.Decimal(6, 2)
   width  Decimal? @db.Decimal(6, 2)
   height Decimal? @db.Decimal(6, 2)

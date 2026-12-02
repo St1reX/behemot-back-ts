@@ -9,18 +9,101 @@ const reportResponse = {
     403: { description: 'Brak wymaganych uprawnień.' },
 };
 
+const optimaReportResponse = {
+    ...reportResponse,
+    200: { ...reportResponse[200], description: 'Raport Optimy XLSX: INFO, WARNING, ERROR; wartości przed/po, cena brutto PLN, waga kg i wymiary cm.' },
+    404: { description: 'Brak gotowego raportu Optimy.' },
+};
+const importCounts = {
+    type: 'object', required: ['created', 'updated', 'existing', 'skipped', 'conflict', 'error'],
+    properties: Object.fromEntries(['created', 'updated', 'existing', 'skipped', 'conflict', 'error']
+        .map((key) => [key, { type: 'integer', minimum: 0 }])),
+};
+
+const configurationRequired = ['id', 'name', 'engine', 'isConfigured'];
+const configurationProperties = {
+    id: { type: 'string' }, name: { type: 'string' }, engine: { type: 'string' },
+    isConfigured: { type: 'boolean' },
+};
+
 module.exports = {
     tags: [{ name: 'Imports', description: 'Import katalogu produktów z zewnętrznych źródeł.' }],
     schemas: {
+        OptimaConfiguration: {
+            type: 'object', required: [...configurationRequired, 'priceList', 'priceType', 'currency'],
+            properties: { ...configurationProperties, id: { type: 'string', enum: ['optima'] },
+                priceList: { type: 'integer', enum: [5] }, priceType: { type: 'string', enum: ['brutto'] },
+                currency: { type: 'string', enum: ['PLN'] } },
+        },
+        OptimaImportEvent: {
+            oneOf: [
+                { type: 'object', required: ['type', 'stage', 'total', 'processed', 'counts'], properties: {
+                    type: { type: 'string', enum: ['progress'] }, stage: { type: 'string', enum: ['loading', 'updating', 'reporting'] },
+                    total: { type: 'integer', minimum: 0 }, processed: { type: 'integer', minimum: 0 }, counts: importCounts,
+                } },
+                { type: 'object', required: ['type', 'importId', 'total', 'processed', 'summary'], properties: {
+                    type: { type: 'string', enum: ['complete'] }, importId: { type: 'string', format: 'uuid' },
+                    total: { type: 'integer', minimum: 0 }, processed: { type: 'integer', minimum: 0 },
+                    summary: { type: 'object', required: ['completed', 'startedAt', 'finishedAt', 'counts'], properties: {
+                        completed: { type: 'boolean' }, startedAt: { type: 'string', format: 'date-time' },
+                        finishedAt: { type: 'string', format: 'date-time' }, counts: importCounts, fatalError: { type: 'string' },
+                    } },
+                } },
+                { type: 'object', required: ['type'], properties: { type: { type: 'string', enum: ['heartbeat'] } } },
+                { type: 'object', required: ['type', 'message'], properties: {
+                    type: { type: 'string', enum: ['error'] }, message: { type: 'string' },
+                } },
+            ],
+        },
         BolmaConfiguration: {
-            type: 'object', required: ['id', 'name', 'engine', 'isConfigured', 'sslEnabled'],
-            properties: {
-                id: { type: 'string', enum: ['bolma'] }, name: { type: 'string' },
-                engine: { type: 'string', enum: ['MySQL'] }, isConfigured: { type: 'boolean' }, sslEnabled: { type: 'boolean' },
-            },
+            type: 'object', required: [...configurationRequired, 'sslEnabled'],
+            properties: { ...configurationProperties, id: { type: 'string', enum: ['bolma'] },
+                sslEnabled: { type: 'boolean' } },
         },
     },
     paths: {
+        '/imports/optima/configuration': {
+            get: {
+                tags: ['Imports'], summary: 'Konfiguracja importu Optimy bez danych dostępowych', security,
+                description: 'Wymaga INTEGRATION:READ. Odczytuje konfigurację bez łączenia się z bazą Optimy.',
+                responses: {
+                    200: { description: 'Konfiguracja.', content: { 'application/json': { schema: { $ref: '#/components/schemas/OptimaConfiguration' } } } },
+                    401: { description: 'Brak sesji.' }, 403: { description: 'Brak uprawnień.' },
+                },
+            },
+        },
+        '/imports/optima/products': {
+            post: {
+                tags: ['Imports'], summary: 'Synchronizacja danych Optimy z postępem NDJSON', security,
+                description: 'Wymaga INTEGRATION:READ, INTEGRATION:UPDATE, PRODUCT:UPDATE. Aktualizuje wyłącznie istniejące aktywne legacy o importowanej wersji treści i SKU z aktywnego katalogu Bolmy. Dopasowanie po Twr_Kod; cennik 5, brutto PLN; nazwa, waga i wymiary. Nie tworzy produktów. Puste pola i zera nie nadpisują danych. Każdy produkt z audytem w osobnej transakcji Serializable. Wspólna blokada z Bolmą. Odpowiedź to obiekty JSON rozdzielone znakiem nowej linii: progress, heartbeat, complete lub error. Brak automatycznego ponawiania. Complete pojawia się po zapisaniu XLSX i zawiera importId do pobrania konkretnego raportu. Przy completed=false raport zawiera powód przerwania. Rozłączenie zatrzymuje pracę przed następnym produktem i finalizuje raport. Reverse proxy musi wyłączyć buforowanie strumienia.',
+                requestBody: { required: true, content: { 'application/json': { schema: {
+                    type: 'object', additionalProperties: false, required: ['confirmed'],
+                    properties: { confirmed: { type: 'boolean', enum: [true] } },
+                } } } },
+                responses: {
+                    200: { description: 'Strumień postępu. Kod 200 nie oznacza zakończenia bez błędów; sprawdź complete.summary oraz raport.',
+                        content: { 'application/x-ndjson': { schema: { $ref: '#/components/schemas/OptimaImportEvent' } } } },
+                    400: { description: 'Brak konfiguracji Optimy.' }, 401: { description: 'Brak sesji.' },
+                    403: { description: 'Brak uprawnień.' }, 409: { description: 'Trwa synchronizacja Bolmy lub Optimy.' },
+                    422: { description: 'Brak potwierdzenia lub nieprawidłowe dane.' },
+                },
+            },
+        },
+        '/imports/optima/products/report/latest': {
+            get: {
+                tags: ['Imports'], summary: 'Pobranie najnowszego gotowego raportu Optimy', security,
+                description: 'Wymaga INTEGRATION:READ. Katalog uploads/imports/optima; wybór według czasu modyfikacji XLSX.',
+                responses: optimaReportResponse,
+            },
+        },
+        '/imports/optima/products/report/{importId}': {
+            get: {
+                tags: ['Imports'], summary: 'Pobranie raportu konkretnego przebiegu Optimy', security,
+                description: 'Wymaga INTEGRATION:READ. importId pochodzi z komunikatu complete strumienia.',
+                parameters: [{ name: 'importId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+                responses: { ...optimaReportResponse, 422: { description: 'Nieprawidłowy identyfikator przebiegu.' } },
+            },
+        },
         '/imports/bolma/status': {
             get: {
                 tags: ['Imports'], summary: 'Sprawdzenie połączenia z katalogiem Bolmy', security,

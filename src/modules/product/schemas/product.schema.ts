@@ -5,6 +5,7 @@ import { ProductFitmentFieldsSchema } from '../../productFitment/schemas/product
 
 const decimalSchema = z.number().nonnegative().max(9999.99).multipleOf(0.01);
 const dimensionSchema = decimalSchema.positive();
+const weightSchema = z.number().positive().max(9999.999).multipleOf(0.001);
 const imageUrlSchema = z.string().url().refine((url) => /^https?:\/\//i.test(url), 'Użyj adresu HTTP lub HTTPS.');
 
 export const ProductIdSchema = IdParamsSchema;
@@ -18,7 +19,7 @@ export const CreateProductSchema = z.object({
     customDescription: z.string().nullable().optional(),
     internalNote: z.string().nullable(),
     side: z.nativeEnum(ProductSide),
-    weight: dimensionSchema,
+    weight: weightSchema,
     length: dimensionSchema,
     width: dimensionSchema,
     height: dimensionSchema.nullable(),
@@ -71,7 +72,7 @@ export const ImportProductSchema = CreateProductSchema.extend({
     price: decimalSchema.nullable().default(null),
     quantity: z.number().int().nonnegative().nullable().default(null),
     side: z.nativeEnum(ProductSide).nullable().default(null),
-    weight: dimensionSchema.nullable().default(null),
+    weight: weightSchema.nullable().default(null),
     length: dimensionSchema.nullable().default(null),
     width: dimensionSchema.nullable().default(null),
     height: dimensionSchema.nullable().default(null),

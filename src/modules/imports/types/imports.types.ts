@@ -16,40 +16,76 @@ export interface BolmaVehicleSync {
     vehicles: SeedVehicle[];
 }
 
-export interface BolmaConfiguration {
-    id: 'bolma';
+export type ImportSource = 'bolma' | 'optima';
+
+export interface ImportConfiguration {
+    id: ImportSource;
     name: string;
     engine: string;
     isConfigured: boolean;
+}
+
+export interface BolmaConfiguration extends ImportConfiguration {
+    id: 'bolma';
     sslEnabled: boolean;
 }
 
-export type BolmaImportStatus = 'created' | 'updated' | 'existing' | 'skipped' | 'conflict' | 'error';
+export type ProductImportValues = Partial<Pick<ImportProductDTO,
+    'customName' | 'price' | 'weight' | 'length' | 'width' | 'height'>>;
 
-export interface BolmaImportResult {
-    status: BolmaImportStatus;
+export interface OptimaConfiguration extends ImportConfiguration {
+    id: 'optima';
+    priceList: number;
+    priceType: string;
+    currency: string;
+}
+
+export interface OptimaImportProgress {
+    stage: 'loading' | 'updating' | 'reporting';
+    total: number;
+    processed: number;
+    counts: Record<ProductImportStatus, number>;
+}
+
+export interface OptimaImportCompletion {
+    importId: string;
+    total: number;
+    processed: number;
+    summary: ProductImportSummary;
+}
+
+export type OptimaImportEvent =
+    | ({ type: 'progress' } & OptimaImportProgress)
+    | ({ type: 'complete' } & OptimaImportCompletion)
+    | { type: 'heartbeat' }
+    | { type: 'error'; message: string };
+
+export type ProductImportStatus = 'created' | 'updated' | 'existing' | 'skipped' | 'conflict' | 'error';
+
+export interface ProductImportResult {
+    status: ProductImportStatus;
     message: string;
     productId?: string;
     warnings?: string[];
     mappedProduct?: ImportProductDTO;
     departmentLabel?: string | null;
     fitmentLabels?: string[];
-    dataBefore?: { customName?: string | null; length?: number | null; weight?: number | null };
-    dataAfter?: { customName?: string; length?: number; weight?: number };
-    productSnapshot?: { customName: string | null; length: number | null; weight: number | null };
+    dataBefore?: ProductImportValues;
+    dataAfter?: ProductImportValues;
+    productSnapshot?: ProductImportValues;
 }
 
-export interface BolmaImportRecord {
+export interface ProductImportRecord {
     recordNumber: number;
     sourceId: string | null;
     sku: string | null;
-    result: BolmaImportResult;
+    result: ProductImportResult;
 }
 
-export interface BolmaImportSummary {
+export interface ProductImportSummary {
     completed: boolean;
     startedAt: string;
     finishedAt: string;
-    counts: Record<BolmaImportStatus, number>;
+    counts: Record<ProductImportStatus, number>;
     fatalError?: string;
 }

@@ -31,6 +31,15 @@ const envSchema = z.object({
     BOLMA_PRODUCTS_CATALOG_MYSQL_SSL: z.enum(['true', 'false']).default('false').transform(
         (value) => value === 'true',
     ),
+    OPTIMA_SQL_HOST: z.string().default(''),
+    OPTIMA_SQL_PORT: z.coerce.number().int().positive().max(65535).default(1433),
+    OPTIMA_SQL_DATABASE: z.string().default(''),
+    OPTIMA_SQL_USERNAME: z.string().default(''),
+    OPTIMA_SQL_PASSWORD: z.string().default(''),
+    OPTIMA_SQL_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
+    OPTIMA_SQL_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
+    OPTIMA_SQL_ENCRYPT: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
+    OPTIMA_SQL_TRUST_SERVER_CERTIFICATE: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

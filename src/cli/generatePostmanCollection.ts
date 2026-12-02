@@ -74,6 +74,7 @@ const routeRegex = /router\.(get|post|put|delete|patch)\(\s*['"`]([^'"`]+)['"`]/
 const requestBodies: Record<string, ModuleRequestBodies> = {
     imports: {
         'POST /imports/bolma/products': { confirmed: true },
+        'POST /imports/optima/products': { confirmed: true },
     },
     auth: {
         'POST /auth/login': {

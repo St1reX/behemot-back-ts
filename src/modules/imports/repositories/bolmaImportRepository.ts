@@ -9,7 +9,7 @@ import { ImportProductSchema } from '../../product/schemas/product.schema';
 import { validateProductFitments } from '../../productFitment/validateProductFitments';
 import { bolmaDatabasePool } from '../config/database';
 import { BolmaProductRow, BolmaImportDictionaries, mapBolmaProduct, mapBolmaMeasurements } from '../mapper/bolmaProduct.mapper';
-import type { BolmaImportResult } from '../types/imports.types';
+import type { ProductImportResult } from '../types/imports.types';
 import type { SeedVehicle } from '../../../shared/utils/vehicleCatalog';
 
 export class BolmaImportRepository {
@@ -58,9 +58,9 @@ export class BolmaImportRepository {
     }
 
     static async importRecord(row: BolmaProductRow, dictionaries: BolmaImportDictionaries,
-        userId: string): Promise<BolmaImportResult> {
-        return prisma.$transaction(async (tx): Promise<BolmaImportResult> => {
-            const conflict = (message: string, productId?: string): BolmaImportResult => ({
+        userId: string): Promise<ProductImportResult> {
+        return prisma.$transaction(async (tx): Promise<ProductImportResult> => {
+            const conflict = (message: string, productId?: string): ProductImportResult => ({
                 status: 'conflict', message, ...(productId ? { productId } : {}),
             });
             if (!row.nr_kat) return { status: 'skipped', message: 'Brak SKU.' };

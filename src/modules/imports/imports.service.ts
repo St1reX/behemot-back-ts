@@ -1,19 +1,18 @@
-import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { env } from '../../config/env';
-import { redisClient } from '../../config/redis';
 import { appWinston } from '../../config/logger/appWinston';
 import { AppError, ErrorNames } from '../../errors/errorHandler';
 import { BolmaImportRepository } from './repositories/bolmaImportRepository';
 import { BolmaVehicleRepository } from './repositories/bolmaVehicleRepository';
 import { readCatalog } from '../../shared/utils/vehicleCatalog';
 import { parseBolmaProductRow } from './mapper/bolmaProduct.mapper';
-import { BolmaImportReport } from './report/bolmaImport.report';
-import { findLatestBolmaReportPath, getBolmaReportPath } from './uploads/imports.upload';
-import type { BolmaConfiguration, BolmaImportResult } from './types/imports.types';
-
-const IMPORT_LOCK_KEY = 'behemot:imports:bolma:products';
-const IMPORT_LOCK_TTL_MS = 120_000;
+import { ProductImportReport } from './report/imports.report';
+import { findImportReportPath, getImportReportPath } from './uploads/imports.upload';
+import { withProductImportLock } from './utils/imports.lock';
+import { OptimaImportRepository } from './repositories/optimaImportRepository';
+import { isOptimaConfigured } from './config/optima.database';
+import { bolmaImportConfiguration, optimaImportConfiguration } from './config/imports.config';
+import type { BolmaConfiguration, ProductImportResult, OptimaConfiguration, OptimaImportProgress, OptimaImportCompletion } from './types/imports.types';
 
 export class ImportsService {
     static async getBolmaStatus() {
@@ -27,7 +26,7 @@ export class ImportsService {
 
     static getBolmaConfiguration(): BolmaConfiguration {
         return {
-            id: 'bolma', name: 'Katalog Bolmy', engine: 'MySQL',
+            ...bolmaImportConfiguration,
             isConfigured: Boolean(env.BOLMA_PRODUCTS_CATALOG_MYSQL_HOST && env.BOLMA_PRODUCTS_CATALOG_MYSQL_DATABASE
                 && env.BOLMA_PRODUCTS_CATALOG_MYSQL_USERNAME && env.BOLMA_PRODUCTS_CATALOG_MYSQL_PASSWORD),
             sslEnabled: env.BOLMA_PRODUCTS_CATALOG_MYSQL_SSL,
@@ -35,39 +34,15 @@ export class ImportsService {
     }
 
     static async getLatestBolmaReport() {
-        const path = await findLatestBolmaReportPath();
+        const path = await findImportReportPath('bolma');
         if (!path) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie ma jeszcze raportu importu Bolmy.');
         return path;
     }
 
     static async importBolmaProducts(userId: string, isDisconnected: () => boolean) {
-        const token = randomUUID();
-        const acquired = await redisClient.set(IMPORT_LOCK_KEY, token, 'PX', IMPORT_LOCK_TTL_MS, 'NX');
-        if (!acquired) throw new AppError(ErrorNames.CONFLICT, 409, 'Synchronizacja Bolmy już trwa. Poczekaj na jej zakończenie.');
-
-        let lockLost = false;
-        const renewLock = async () => {
-            try {
-                const renewed = await redisClient.eval(
-                    'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("pexpire", KEYS[1], ARGV[2]) else return 0 end',
-                    1, IMPORT_LOCK_KEY, token, IMPORT_LOCK_TTL_MS,
-                );
-                if (renewed !== 1) lockLost = true;
-            } catch {
-                lockLost = true;
-            }
-        };
-        const heartbeat = setInterval(() => { void renewLock(); }, 30_000);
-        heartbeat.unref();
-        const ensureActive = async () => {
-            if (isDisconnected()) throw new Error('Utracono połączenie z przeglądarką. Przerwano synchronizację. Wcześniejsze zatwierdzone zapisy pozostają w bazie.');
-            if (lockLost || await redisClient.get(IMPORT_LOCK_KEY) !== token) {
-                throw new Error('Utracono blokadę importu. Przerwano synchronizację; wcześniejsze zatwierdzone zapisy pozostają w bazie.');
-            }
-        };
-        try {
-            const path = getBolmaReportPath(token);
-            const report = await BolmaImportReport.create(path);
+        return withProductImportLock(isDisconnected, async (token, ensureActive) => {
+            const path = getImportReportPath('bolma', token);
+            const report = await ProductImportReport.create(path, 'bolma');
             let completed = false;
             let fatalError: string | undefined;
             try {
@@ -86,7 +61,7 @@ export class ImportsService {
                 for (const [index, raw] of rows.entries()) {
                     await ensureActive();
                     const sku = typeof raw.nr_kat === 'string' ? raw.nr_kat.trim() || null : null;
-                    let result: BolmaImportResult;
+                    let result: ProductImportResult;
                     try {
                         const latestIndex = sku ? latestRecordIndexBySku.get(sku) : undefined;
                         if (latestIndex !== undefined && latestIndex !== index) {
@@ -111,14 +86,75 @@ export class ImportsService {
             }
             await report.finish(completed, fatalError);
             return path;
-        } finally {
-            clearInterval(heartbeat);
+        });
+    }
+
+    static getOptimaConfiguration(): OptimaConfiguration {
+        return { ...optimaImportConfiguration, isConfigured: isOptimaConfigured() };
+    }
+
+    static async getOptimaReport(importId?: string) {
+        const path = await findImportReportPath('optima', importId);
+        if (!path) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono gotowego raportu importu Optimy.');
+        return path;
+    }
+
+    static async importOptimaProducts(userId: string, isDisconnected: () => boolean,
+        onProgress: (progress: OptimaImportProgress) => void): Promise<OptimaImportCompletion> {
+        if (!isOptimaConfigured()) throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Uzupełnij konfigurację połączenia z bazą Optimy w .env backendu.');
+        return withProductImportLock(isDisconnected, async (importId, ensureActive) => {
+            const path = getImportReportPath('optima', importId);
+            const report = await ProductImportReport.create(path, 'optima');
+            const counts: OptimaImportProgress['counts'] = {
+                created: 0, updated: 0, existing: 0, skipped: 0, conflict: 0, error: 0,
+            };
+            let total = 0;
+            let processed = 0;
+            let completed = false;
+            let fatalError: string | undefined;
+            let lastProgressAt = 0;
+            const progress = (stage: OptimaImportProgress['stage']) => {
+                onProgress({ stage, total, processed, counts: { ...counts } });
+                lastProgressAt = Date.now();
+            };
             try {
-                await redisClient.eval('if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end',
-                    1, IMPORT_LOCK_KEY, token);
+                progress('loading');
+                await ensureActive();
+                const skus = await OptimaImportRepository.readTargetSkus();
+                total = skus.length;
+                progress('updating');
+                for (let offset = 0; offset < skus.length; offset += 500) {
+                    await ensureActive();
+                    const batch = skus.slice(offset, offset + 500);
+                    const sourceRows = await OptimaImportRepository.readSourceRows(batch);
+                    for (const sku of batch) {
+                        await ensureActive();
+                        const rows = sourceRows.get(sku) ?? [];
+                        let result: ProductImportResult;
+                        try {
+                            result = await OptimaImportRepository.updateRecord(sku, rows, userId);
+                        } catch (error) {
+                            const conflict = error instanceof Prisma.PrismaClientKnownRequestError
+                                && (error.code === 'P2002' || error.code === 'P2034');
+                            result = { status: conflict ? 'conflict' : 'error', message: conflict
+                                ? 'Konflikt równoległego zapisu. Transakcja produktu wycofana.'
+                                : error instanceof Error ? error.message : String(error) };
+                        }
+                        // Progress advances only after the committed outcome has reached the journal.
+                        await report.record({ recordNumber: processed + 1, sourceId: rows.length === 1 ? rows[0].sourceId : null, sku, result });
+                        counts[result.status]++;
+                        processed++;
+                        if (Date.now() - lastProgressAt >= 200 || processed === total) progress('updating');
+                    }
+                }
+                completed = true;
             } catch (error) {
-                appWinston.error(`Could not release Bolma import lock: ${error instanceof Error ? error.message : String(error)}`);
+                fatalError = error instanceof Error ? error.message : String(error);
+                appWinston.error(`Optima import ${importId} interrupted: ${fatalError}`);
             }
-        }
+            progress('reporting');
+            const summary = await report.finish(completed, fatalError);
+            return { importId, summary, total, processed };
+        });
     }
 }

@@ -1,9 +1,15 @@
 # Importy
 
-Moduł `imports` zastępuje `bolma` oraz importery produktów CLI. Obecnie obsługuje wyłącznie Bolmę: najpierw synchronizuje katalog pojazdów, następnie importuje produkty. Zastępuje także skrypt CLI `seedVehicles.ts` i polecenie `db-seed:vehicles`. Importer BaseLinkera i wspólny seeder produktów zostały usunięte.
+Moduł `imports` zastępuje `bolma` oraz importery produktów CLI. Obsługuje Bolmę (katalog pojazdów i import produktów) oraz Optimę (aktualizacja danych produktów Bolmy). Zastępuje także skrypt CLI `seedVehicles.ts` i polecenie `db-seed:vehicles`. Importer BaseLinkera i wspólny seeder produktów zostały usunięte.
 
 `imports.routes.ts` → `imports.controller.ts` → `imports.service.ts` → `repositories/bolmaImportRepository.ts`.
-Walidacja i mapowanie danych Bolmy są razem w `mapper/bolmaProduct.mapper.ts`, a trwały dziennik i raport XLSX w `report/bolmaImport.report.ts`. Katalog raportów, nazewnictwo i wyszukiwanie najnowszego pliku są w `uploads/imports.upload.ts`, z użyciem wspólnego `getUploadDirectory`. Kontroler odpowiada za wysłanie pliku przez `res.download`. Synchronizacja pojazdów jest w `repositories/bolmaVehicleRepository.ts`, a jej arkusze w `report/bolmaVehicle.report.ts`. Konfiguracja MySQL pozostaje w `config/database.ts`. Moduł nie implementuje adaptera marketplace.
+Walidacja i mapowanie danych Bolmy są razem w `mapper/bolmaProduct.mapper.ts`, a trwały dziennik i raport XLSX w `report/imports.report.ts`. Katalog raportów, nazewnictwo i wyszukiwanie najnowszego pliku są w `uploads/imports.upload.ts`, z użyciem wspólnego `getUploadDirectory`. Kontroler odpowiada za wysłanie pliku przez `res.download`. Synchronizacja pojazdów jest w `repositories/bolmaVehicleRepository.ts`, a jej arkusze w `report/bolmaVehicle.report.ts`. Konfiguracja MySQL pozostaje w `config/database.ts`. Moduł nie implementuje adaptera marketplace.
+
+## Konfiguracja integracji
+
+`config/imports.config.ts` zawiera parametry integracji: identyfikator, nazwę i silnik bazy oraz cennik, rodzaj ceny i walutę Optimy. Endpointy konfiguracji zwracają wspólne pola `ImportConfiguration`, uzupełnione o dane właściwe dla źródła: `sslEnabled` dla Bolmy oraz `priceList`, `priceType` i `currency` dla Optimy. Serwis dodaje bieżący stan `isConfigured` i ustawienie SSL z konfiguracji środowiska. Sekrety połączenia pozostają wyłącznie na backendzie.
+
+Opisy kafelków i modalów, kroki synchronizacji, uwagi i opisy raportów są częścią komponentów frontendu. Parametry techniczne są wyświetlane z odpowiedzi API; teksty dotyczące cennika interpolują jego numer, rodzaj ceny i walutę. Stała `OPTIMA_PRICE` na backendzie jest używana przez odpowiedź API, zapytanie SQL, mapper, audyt i raport.
 
 ## API i uprawnienia
 
@@ -12,7 +18,7 @@ Walidacja i mapowanie danych Bolmy są razem w `mapper/bolmaProduct.mapper.ts`, 
 - `POST /imports/bolma/products` — `{ confirmed: true }`; synchroniczny import zakończony odpowiedzią XLSX. Wymaga łącznie `INTEGRATION:READ`, `INTEGRATION:UPDATE`, `PRODUCT:CREATE`, `PRODUCT:UPDATE`, `CAR_BRAND:CREATE`, `CAR_MODEL:CREATE`, `CAR_GENERATION:CREATE`.
 - `GET /imports/bolma/products/report/latest` — pobranie najnowszego gotowego raportu ze wspólnego katalogu Bolmy, `INTEGRATION:READ`. Wybór według daty modyfikacji pliku XLSX. Brak plików daje 404.
 
-Nie ma kolejki ani automatycznych ponowień. Blokada Redis z odnawianą dzierżawą zapobiega równoległym przebiegom, również między instancjami API. Utrata blokady przerywa import przed kolejnym rekordem. Każde potwierdzenie rozpoczyna nowy przebieg; identyfikator i nazwę pliku generuje backend. Frontend nie przechowuje identyfikatorów raportów ani historii w localStorage.
+Nie ma kolejki ani automatycznych ponowień. Wspólna blokada Redis w `utils/imports.lock.ts` z odnawianą dzierżawą zapobiega równoległym przebiegom Bolmy i Optimy, również między instancjami API. Utrata blokady przerywa import przed kolejnym rekordem. Każde potwierdzenie rozpoczyna nowy przebieg; identyfikator i nazwę pliku generuje backend. Frontend nie przechowuje identyfikatorów raportów ani historii w localStorage.
 
 ## Katalog pojazdów
 
@@ -34,7 +40,7 @@ Istniejące aktywne legacy o importowanej wersji treści mogą otrzymać wyłąc
 
 Produkt, dopasowania i audyt bieżącego użytkownika zapisują się w jednej transakcji `Serializable`. Cały import nie jest jedną transakcją. Błąd rekordu nie blokuje pozostałych, a przerwanie nie cofa wcześniejszych zapisów. Nie należy równocześnie zmieniać SKU ani słowników w panelu.
 
-## Raport i przerwania
+## Raport Bolmy i przerwania
 
 Jeden XLSX zawiera arkusze produktów: INFO (utworzone, uzupełnione i istniejące produkty), WARNING (pominięcia, konflikty i uwagi do danych), ERROR (błędy rekordów i przerwanie przebiegu). Arkusze zawierają podsumowanie, identyfikatory, SKU, parametry i zmiany przed/po, mają filtry, zamrożone nagłówki i kolorystykę poziomów. Ostrzeżenie może dotyczyć produktu zapisanego poprawnie. Dodatkowe arkusze `Katalog pojazdów`, `Marki`, `Modele`, `Generacje` i `Źródła pojazdów` zawierają wynik etapu, liczbę utworzonych i istniejących wpisów, ich identyfikatory, pełne mapowanie kategorii źródłowych i uwagi. Jeżeli etap pojazdów nie został zatwierdzony lub nie zapisano jego wyniku w dzienniku, podsumowanie wskazuje to jawnie, a szczegóły błędu są w ERROR. Liczniki INFO/WARNING/ERROR dotyczą wyłącznie produktów.
 
@@ -43,3 +49,48 @@ Raport oraz dziennik JSONL są zapisywane w `UPLOADS_ROOT_PATH/imports/bolma/`. 
 Modal blokuje zamknięcie i nawigację podczas żądania. Frontend i odpowiedź serwera nie mają limitu czasu importu; reverse proxy/load balancer musi dopuszczać odpowiednio długie żądania. Utrata połączenia przerywa przetwarzanie przed kolejnym rekordem i finalizuje raport dotychczasowych zapisów. Przycisk w modalu pobiera najnowszy gotowy raport Bolmy niezależnie od przeglądarki i autora importu. Podczas trwającego importu może to być raport poprzedniego przebiegu. Przy twardym zatrzymaniu procesu dziennik może pozostać bez podsumowania i bez XLSX; wymaga wtedy sprawdzenia administracyjnego. Nie należy w takiej sytuacji zakładać, że nie dokonano zapisów.
 
 Frontend korzysta z `api/files/download.ts`, tak jak wzorzec Mondaya: `ImportsApiClient` zwraca `DownloadedFile` (blob i nazwę z Content-Disposition), a komponent wywołuje `saveDownloadedFile`. Klient API nie wykonuje operacji na DOM.
+
+## Synchronizacja Optimy
+
+Osobny kafelek Optimy w panelu uruchamia aktualizację danych istniejących produktów. Frontend używa `requireRole(['admin', 'superadmin'])`; backend sprawdza uprawnienia. Import nie tworzy produktów. Pobiera aktywne SKU z MySQL Bolmy i ogranicza je do istniejących, aktywnych produktów legacy o `contentVersion = IMPORTED` w Behemocie. Następnie odczytuje aktywne towary Optimy partiami po 500 SKU, dopasowując po przyciętym `Twr_Kod`. Nie stosuje alternatywnego dopasowania po numerze katalogowym i nie wybiera przypadkowego wpisu przy duplikatach towaru lub ceny.
+
+Mapowanie w `mapper/optimaProduct.mapper.ts`:
+
+| Pole produktu | Źródło Optimy |
+| --- | --- |
+| `customName` | `CDN.Towary.Twr_Nazwa` |
+| `price` | `CDN.TwrCeny.TwC_Wartosc`, `TwC_TwCNumer = 5`, `TwC_Typ = 2`, `TwC_Waluta = PLN` |
+| `weight` | `Twr_WagaKG`, kg, do 3 miejsc po przecinku |
+| `length` | `Twr_JMDlugCm`, cm |
+| `width` | `Twr_JMSzerCm`, cm |
+| `height` | `Twr_JMWysCm`, cm |
+
+Poprawne, niepuste wartości zastępują dotychczasowe dane tych pól, zgodnie z zachowaniem dawnego importera BaseLinkera. Puste pola i zera pozostawiają obecne wartości i trafiają do ostrzeżeń. Brak ceny brutto w PLN z cennika 5 nie blokuje pozostałych pól i nie uruchamia przeliczania innej ceny. Nieprawidłowe dane (w tym zakres lub precyzja nieobsługiwana przez schemat produktu) dają błąd produktu bez zapisu i bez zaokrąglania. Każdy zapis i audyt użytkownika są jedną transakcją `Serializable`; przed zapisem ponownie sprawdzamy aktywność i wersję produktu. Import nie zmienia dopasowań, statusu legacy, wersji treści ani źródłowej bazy Optimy.
+
+### Połączenie
+
+`config/optima.database.ts` używa sterownika `mssql` i leniwie otwieranej puli, zamykanej przy zakończeniu API. Zmienne są w `.env.example` i lokalnym `.env`:
+
+- `OPTIMA_SQL_HOST`, `OPTIMA_SQL_PORT` (domyślnie 1433), `OPTIMA_SQL_DATABASE` — adres TCP i baza firmowa.
+- `OPTIMA_SQL_USERNAME`, `OPTIMA_SQL_PASSWORD` — logowanie SQL kontem z dostępem do odczytu wymaganych tabel.
+- `OPTIMA_SQL_CONNECT_TIMEOUT_MS` (5000), `OPTIMA_SQL_REQUEST_TIMEOUT_MS` (30000).
+- `OPTIMA_SQL_ENCRYPT` (true), `OPTIMA_SQL_TRUST_SERVER_CERTIFICATE` (false) — ustawienia TLS.
+
+W przypadku instancji nazwanej należy podać jej rzeczywisty port TCP. Brak ustawień Optimy nie blokuje startu aplikacji; kafelek wskazuje brak konfiguracji. Poświadczenia nie są zwracane do frontendu. Brak dostępu do Bolmy uniemożliwia ustalenie zakresu synchronizacji Optimy.
+
+### API, postęp i raporty
+
+- `GET /imports/optima/configuration` — konfiguracja bez sekretów i bez łączenia się z SQL Server, `INTEGRATION:READ`.
+- `POST /imports/optima/products` — `{ confirmed: true }`, wymaga `INTEGRATION:READ`, `INTEGRATION:UPDATE`, `PRODUCT:UPDATE`. Odpowiedź `application/x-ndjson`.
+- `GET /imports/optima/products/report/latest` — najnowszy gotowy XLSX, `INTEGRATION:READ`.
+- `GET /imports/optima/products/report/:importId` — raport konkretnego przebiegu, `INTEGRATION:READ`; identyfikator UUID z komunikatu `complete`.
+
+Strumień POST przekazuje obiekty JSON rozdzielone znakiem nowej linii. `progress` zawiera etap (`loading`, `updating`, `reporting`), `total`, `processed` i liczniki wyników. `processed` rośnie dopiero po zapisaniu wyniku produktu do trwałego dziennika. Postęp jest wysyłany maksymalnie co 200 ms oraz na granicach etapów. `updated` liczy faktycznie zmienione produkty; `existing` oznacza brak zmian. Co 15 sekund serwer wysyła `heartbeat`. Kod HTTP 200 oznacza otwarcie strumienia; wynik przebiegu określa dopiero `complete.summary`, a `error` oznacza niepowodzenie zakończenia lub raportowania.
+
+Frontend wykorzystuje adapter fetch istniejącego klienta Axios (sesja cookie i wspólna obsługa błędów), odczytuje podzielone na fragmenty komunikaty i waliduje je Zodem. Pasek shadcn/Base UI pokazuje postęp przetwarzania oraz osobne liczniki. Etap raportowania pozostaje widoczny aż do otrzymania `complete`. Raport konkretnego przebiegu jest wtedy pobierany automatycznie; błąd pobrania ma osobny komunikat i przycisk ponowienia. Pobrany raport nie jest wybierany przez „latest”, więc inny przebieg nie podmieni pliku.
+
+Wspólny `ProductImportReport` zapisuje raporty Optimy i dzienniki w `UPLOADS_ROOT_PATH/imports/optima/`, z datą Europe/Warsaw i UUID w nazwie. XLSX zawiera arkusze INFO, WARNING i ERROR, podsumowanie, identyfikatory, SKU, parametry oraz dane przed/po. Dopiero zamknięty plik `.part` jest przemianowany na `.xlsx`. Dzienniki i pliki częściowe nie są zwracane przez endpointy pobierania. Raporty są zachowywane, tak jak w Bolmie.
+
+Rozłączenie przeglądarki lub utrata blokady zatrzymuje przebieg przed następnym produktem; dotychczasowe zapisy pozostają w bazie, a raport jest finalizowany. Przeglądarka blokuje zamknięcie modalu i nawigację podczas importu. Brak automatycznego ponawiania POST. Twarde zatrzymanie procesu może pozostawić sam dziennik bez gotowego XLSX. Wszystkie instancje API muszą współdzielić katalog raportów.
+
+Reverse proxy musi przepuszczać długie odpowiedzi bez buforowania i transformacji treści. Serwer ustawia `X-Accel-Buffering: no`, `Cache-Control: no-store, no-transform`, wyłącza limit czasu odpowiedzi i wysyła heartbeat. Konfiguracja proxy/load balancera musi respektować te wymagania; bez tego frontend może otrzymać postęp dopiero po zakończeniu.

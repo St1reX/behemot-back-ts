@@ -8,6 +8,7 @@ import { redisClient } from './config/redis';
 import { closeSocketEventEmitter, createSocketServer } from './config/socket';
 import { setupGracefulShutdown } from './shared/utils/gracefulShutdown';
 import { closeBolmaDatabasePool } from './modules/imports/config/database';
+import { closeOptimaDatabasePool } from './modules/imports/config/optima.database';
 
 async function startServer() {
     await configureApp();
@@ -29,6 +30,7 @@ async function startServer() {
             { name: 'session Redis connection', close: () => redisClient.quit() },
             { name: 'Prisma connection', close: () => prisma.$disconnect() },
             { name: 'Bolma MySQL pool', close: closeBolmaDatabasePool },
+            { name: 'Optima SQL Server pool', close: closeOptimaDatabasePool },
         ],
     });
 }

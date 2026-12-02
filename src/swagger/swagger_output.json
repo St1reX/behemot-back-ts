@@ -4812,6 +4812,449 @@
         }
       }
     },
+    "/imports/optima/configuration": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Konfiguracja importu Optimy bez danych dostępowych",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "description": "Wymaga INTEGRATION:READ. Odczytuje konfigurację bez łączenia się z bazą Optimy.",
+        "responses": {
+          "200": {
+            "description": "Konfiguracja.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptimaConfiguration"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Brak sesji.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Brak uprawnień.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/optima/products": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Synchronizacja danych Optimy z postępem NDJSON",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "description": "Wymaga INTEGRATION:READ, INTEGRATION:UPDATE, PRODUCT:UPDATE. Aktualizuje wyłącznie istniejące aktywne legacy o importowanej wersji treści i SKU z aktywnego katalogu Bolmy. Dopasowanie po Twr_Kod; cennik 5, brutto PLN; nazwa, waga i wymiary. Nie tworzy produktów. Puste pola i zera nie nadpisują danych. Każdy produkt z audytem w osobnej transakcji Serializable. Wspólna blokada z Bolmą. Odpowiedź to obiekty JSON rozdzielone znakiem nowej linii: progress, heartbeat, complete lub error. Brak automatycznego ponawiania. Complete pojawia się po zapisaniu XLSX i zawiera importId do pobrania konkretnego raportu. Przy completed=false raport zawiera powód przerwania. Rozłączenie zatrzymuje pracę przed następnym produktem i finalizuje raport. Reverse proxy musi wyłączyć buforowanie strumienia.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "confirmed"
+                ],
+                "properties": {
+                  "confirmed": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Strumień postępu. Kod 200 nie oznacza zakończenia bez błędów; sprawdź complete.summary oraz raport.",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptimaImportEvent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Brak konfiguracji Optimy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Brak sesji.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Brak uprawnień.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Trwa synchronizacja Bolmy lub Optimy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Brak potwierdzenia lub nieprawidłowe dane.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/optima/products/report/latest": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Pobranie najnowszego gotowego raportu Optimy",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "description": "Wymaga INTEGRATION:READ. Katalog uploads/imports/optima; wybór według czasu modyfikacji XLSX.",
+        "responses": {
+          "200": {
+            "description": "Raport Optimy XLSX: INFO, WARNING, ERROR; wartości przed/po, cena brutto PLN, waga kg i wymiary cm.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Brak sesji.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Brak wymaganych uprawnień.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Brak gotowego raportu Optimy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/optima/products/report/{importId}": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Pobranie raportu konkretnego przebiegu Optimy",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "description": "Wymaga INTEGRATION:READ. importId pochodzi z komunikatu complete strumienia.",
+        "parameters": [
+          {
+            "name": "importId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Raport Optimy XLSX: INFO, WARNING, ERROR; wartości przed/po, cena brutto PLN, waga kg i wymiary cm.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Brak sesji.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Brak wymaganych uprawnień.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Brak gotowego raportu Optimy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Nieprawidłowy identyfikator przebiegu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/imports/bolma/status": {
       "get": {
         "tags": [
@@ -13613,6 +14056,193 @@
           }
         }
       },
+      "OptimaConfiguration": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "example": "object"
+          },
+          "required": {
+            "type": "array",
+            "example": [
+              "id",
+              "name",
+              "engine",
+              "isConfigured",
+              "priceList",
+              "priceType",
+              "currency"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "properties": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "example": "string"
+                  },
+                  "enum": {
+                    "type": "array",
+                    "example": [
+                      "optima"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "name": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "example": "string"
+                  }
+                }
+              },
+              "engine": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "example": "string"
+                  }
+                }
+              },
+              "isConfigured": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "example": "boolean"
+                  }
+                }
+              },
+              "priceList": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "example": "integer"
+                  },
+                  "enum": {
+                    "type": "array",
+                    "example": [
+                      5
+                    ],
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              "priceType": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "example": "string"
+                  },
+                  "enum": {
+                    "type": "array",
+                    "example": [
+                      "brutto"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "currency": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "example": "string"
+                  },
+                  "enum": {
+                    "type": "array",
+                    "example": [
+                      "PLN"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "OptimaImportEvent": {
+        "type": "object",
+        "properties": {
+          "oneOf": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "example": "object"
+                },
+                "required": {
+                  "type": "array",
+                  "example": [
+                    "type",
+                    "message"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "properties": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "example": "string"
+                        },
+                        "enum": {
+                          "type": "array",
+                          "example": [
+                            "error"
+                          ],
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "message": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "example": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "BolmaConfiguration": {
         "type": "object",
         "properties": {
@@ -13669,15 +14299,6 @@
                   "type": {
                     "type": "string",
                     "example": "string"
-                  },
-                  "enum": {
-                    "type": "array",
-                    "example": [
-                      "MySQL"
-                    ],
-                    "items": {
-                      "type": "string"
-                    }
                   }
                 }
               },
@@ -14760,11 +15381,11 @@
                   },
                   "example": {
                     "type": "string",
-                    "example": "34.99"
+                    "example": "2.265"
                   },
                   "description": {
                     "type": "string",
-                    "example": "Decimal serialized as a JSON string."
+                    "example": "Weight in kg, up to three decimal places."
                   },
                   "nullable": {
                     "type": "boolean",
@@ -16385,17 +17006,17 @@
                     "type": "number",
                     "example": 0
                   },
-                  "maximum": {
-                    "type": "number",
-                    "example": 9999.99
-                  },
-                  "multipleOf": {
-                    "type": "number",
-                    "example": 0.01
-                  },
                   "exclusiveMinimum": {
                     "type": "boolean",
                     "example": true
+                  },
+                  "maximum": {
+                    "type": "number",
+                    "example": 9999.999
+                  },
+                  "multipleOf": {
+                    "type": "number",
+                    "example": 0.001
                   }
                 }
               },

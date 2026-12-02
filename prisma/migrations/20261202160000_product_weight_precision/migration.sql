@@ -1,0 +1,2 @@
+ALTER TABLE "Product"
+    ALTER COLUMN "weight" TYPE DECIMAL(7,3);

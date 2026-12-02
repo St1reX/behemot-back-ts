@@ -54,14 +54,19 @@ src/
 |-- modules/
 |   |-- imports/
 |   |   |-- config/database.ts
+|   |   |-- config/imports.config.ts
+|   |   |-- config/optima.database.ts
 |   |   |-- docs/imports.docs.js
 |   |   |-- repositories/bolmaImportRepository.ts
 |   |   |-- repositories/bolmaVehicleRepository.ts
+|   |   |-- repositories/optimaImportRepository.ts
 |   |   |-- schemas/imports.schema.ts
 |   |   |-- types/imports.types.ts
 |   |   |-- uploads/imports.upload.ts
 |   |   |-- mapper/bolmaProduct.mapper.ts
-|   |   |-- report/bolmaImport.report.ts
+|   |   |-- mapper/optimaProduct.mapper.ts
+|   |   |-- utils/imports.lock.ts
+|   |   |-- report/imports.report.ts
 |   |   |-- report/bolmaVehicle.report.ts
 |   |   |-- imports.controller.ts
 |   |   |-- imports.routes.ts
