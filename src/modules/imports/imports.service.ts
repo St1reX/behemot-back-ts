@@ -5,8 +5,8 @@ import { redisClient } from '../../config/redis';
 import { appWinston } from '../../config/logger/appWinston';
 import { AppError, ErrorNames } from '../../errors/errorHandler';
 import { BolmaImportRepository } from './repositories/bolmaImportRepository';
-import { parseBolmaProductRow } from './bolmaProduct.mapper';
-import { BolmaImportReport } from './bolmaImport.report';
+import { parseBolmaProductRow } from './mapper/bolmaProduct.mapper';
+import { BolmaImportReport } from './report/bolmaImport.report';
 import { findLatestBolmaReportPath, getBolmaReportPath } from './uploads/imports.upload';
 import type { BolmaConfiguration, BolmaImportResult } from './types/imports.types';
 

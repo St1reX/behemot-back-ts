@@ -3,7 +3,7 @@
 Moduł `imports` zastępuje `bolma` oraz importery produktów CLI. Obecnie obsługuje wyłącznie Bolmę. Importer BaseLinkera i wspólny seeder produktów zostały usunięte.
 
 `imports.routes.ts` → `imports.controller.ts` → `imports.service.ts` → `repositories/bolmaImportRepository.ts`.
-Walidacja i mapowanie danych Bolmy są razem w `bolmaProduct.mapper.ts`, a trwały dziennik i raport XLSX w `bolmaImport.report.ts`. Katalog raportów, nazewnictwo i wyszukiwanie najnowszego pliku są w `uploads/imports.upload.ts`, z użyciem wspólnego `getUploadDirectory`. Kontroler odpowiada za wysłanie pliku przez `res.download`. Konfiguracja MySQL pozostaje w `config/database.ts`. Moduł nie implementuje adaptera marketplace.
+Walidacja i mapowanie danych Bolmy są razem w `mapper/bolmaProduct.mapper.ts`, a trwały dziennik i raport XLSX w `report/bolmaImport.report.ts`. Katalog raportów, nazewnictwo i wyszukiwanie najnowszego pliku są w `uploads/imports.upload.ts`, z użyciem wspólnego `getUploadDirectory`. Kontroler odpowiada za wysłanie pliku przez `res.download`. Konfiguracja MySQL pozostaje w `config/database.ts`. Moduł nie implementuje adaptera marketplace.
 
 ## API i uprawnienia
 

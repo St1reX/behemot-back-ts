@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { FileHandle, mkdir, open, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
-import type { BolmaImportRecord, BolmaImportSummary } from './types/imports.types';
+import type { BolmaImportRecord, BolmaImportSummary } from '../types/imports.types';
 
 // The durable journal survives a lost HTTP connection or a failure to generate the spreadsheet.
 export class BolmaImportReport {

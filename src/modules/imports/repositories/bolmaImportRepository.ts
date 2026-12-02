@@ -8,7 +8,7 @@ import { PRODUCT_CONTENT_VERSIONS } from '../../product/constants/productVersion
 import { ImportProductSchema } from '../../product/schemas/product.schema';
 import { validateProductFitments } from '../../productFitment/validateProductFitments';
 import { bolmaDatabasePool } from '../config/database';
-import { BolmaProductRow, BolmaImportDictionaries, mapBolmaProduct, mapBolmaMeasurements } from '../bolmaProduct.mapper';
+import { BolmaProductRow, BolmaImportDictionaries, mapBolmaProduct, mapBolmaMeasurements } from '../mapper/bolmaProduct.mapper';
 import type { BolmaImportResult } from '../types/imports.types';
 import { readCatalog } from '../../../shared/utils/vehicleCatalog';
 
