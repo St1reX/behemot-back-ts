@@ -19,7 +19,8 @@ router.post('/bolma/products',
     requirePrivilege(`${ENTITIES.CAR_MODEL}:${ACTIONS.CREATE}`),
     requirePrivilege(`${ENTITIES.CAR_GENERATION}:${ACTIONS.CREATE}`),
     ImportsController.importBolmaProducts);
-router.get('/bolma/products/report/latest', ImportsController.downloadLatestBolmaReport);
+router.get('/bolma/products/report/latest', ImportsController.downloadBolmaReport);
+router.get('/bolma/products/report/:importId', ImportsController.downloadBolmaReport);
 router.get('/optima/configuration', ImportsController.getOptimaConfiguration);
 router.post('/optima/products',
     requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`),

@@ -17,8 +17,9 @@ function indexByUniqueKey<T>(items: T[], getKey: (item: T) => string, label: str
 }
 
 export class BolmaVehicleRepository {
-    static async synchronize(vehicles: SeedVehicle[], userId: string, ensureActive: () => Promise<void>) {
-        return prisma.$transaction(async (tx): Promise<BolmaVehicleSyncRecord[]> => {
+    static async synchronize(vehicles: SeedVehicle[], userId: string, ensureActive: () => Promise<void>,
+        onProgress: (processed: number) => void) {
+        const records = await prisma.$transaction(async (tx): Promise<BolmaVehicleSyncRecord[]> => {
             const existingBrands = await tx.carBrand.findMany({
                 where: { deletedAt: null },
                 include: { models: {
@@ -51,8 +52,9 @@ export class BolmaVehicleRepository {
                 }
             }
 
-            for (const vehicle of vehicles) {
+            for (const [index, vehicle] of vehicles.entries()) {
                 await ensureActive();
+                onProgress(index);
                 let brand = brands.get(vehicle.brand);
                 const brandStatus = brand ? 'existing' : 'created';
                 if (!brand) {
@@ -91,5 +93,7 @@ export class BolmaVehicleRepository {
             await ensureActive();
             return records;
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 120000 });
+        onProgress(vehicles.length);
+        return records;
     }
 }

@@ -12,7 +12,7 @@ import { withProductImportLock } from './utils/imports.lock';
 import { OptimaImportRepository } from './repositories/optimaImportRepository';
 import { isOptimaConfigured } from './config/optima.database';
 import { bolmaImportConfiguration, optimaImportConfiguration } from './config/imports.config';
-import type { BolmaConfiguration, ProductImportResult, OptimaConfiguration, OptimaImportProgress, OptimaImportCompletion } from './types/imports.types';
+import type { ImportSource, BolmaConfiguration, ProductImportResult, OptimaConfiguration, ProductImportProgress, ProductImportCompletion } from './types/imports.types';
 
 export class ImportsService {
     static async getBolmaStatus() {
@@ -33,26 +33,45 @@ export class ImportsService {
         };
     }
 
-    static async getLatestBolmaReport() {
-        const path = await findImportReportPath('bolma');
-        if (!path) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie ma jeszcze raportu importu Bolmy.');
+    static async getImportReport(source: ImportSource, importId?: string) {
+        const path = await findImportReportPath(source, importId);
+        if (!path) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono gotowego raportu importu.');
         return path;
     }
 
-    static async importBolmaProducts(userId: string, isDisconnected: () => boolean) {
+    static async importBolmaProducts(userId: string, isDisconnected: () => boolean,
+        onProgress: (progress: ProductImportProgress) => void): Promise<ProductImportCompletion> {
         return withProductImportLock(isDisconnected, async (token, ensureActive) => {
             const path = getImportReportPath('bolma', token);
             const report = await ProductImportReport.create(path, 'bolma');
+            const counts: ProductImportProgress['counts'] = {
+                created: 0, updated: 0, existing: 0, skipped: 0, conflict: 0, error: 0,
+            };
+            let total = 0;
+            let processed = 0;
+            let lastProgressAt = 0;
+            const progress = (stage: ProductImportProgress['stage'], stageProcessed = processed, stageTotal = total) => {
+                onProgress({ stage, total: stageTotal, processed: stageProcessed, counts: { ...counts } });
+                lastProgressAt = Date.now();
+            };
             let completed = false;
             let fatalError: string | undefined;
             try {
+                progress('loading');
                 await ensureActive();
                 const rows = await BolmaImportRepository.readSourceRows();
+                total = rows.length;
                 const vehicles = readCatalog();
-                const records = await BolmaVehicleRepository.synchronize(vehicles, userId, ensureActive);
+                progress('vehicles', 0, vehicles.length);
+                const records = await BolmaVehicleRepository.synchronize(vehicles, userId, ensureActive, (checked) => {
+                    if (Date.now() - lastProgressAt >= 200 || checked === vehicles.length) {
+                        progress('vehicles', checked, vehicles.length);
+                    }
+                });
                 await report.recordVehicles({ records, vehicles });
                 await ensureActive();
                 const dictionaries = await BolmaImportRepository.readDictionaries(vehicles);
+                progress('updating');
                 const latestRecordIndexBySku = new Map<string, number>();
                 for (const [index, row] of rows.entries()) {
                     const sku = typeof row.nr_kat === 'string' ? row.nr_kat.trim() : '';
@@ -78,14 +97,18 @@ export class ImportsService {
                     }
                     // A failed report write stops the run; it must never be reported as a rolled-back product.
                     await report.record({ recordNumber: index + 1, sourceId: raw.id == null ? null : String(raw.id), sku, result });
+                    counts[result.status]++;
+                    processed++;
+                    if (Date.now() - lastProgressAt >= 200 || processed === total) progress('updating');
                 }
                 completed = true;
             } catch (error) {
                 fatalError = error instanceof Error ? error.message : String(error);
                 appWinston.error(`Bolma import ${token} interrupted: ${fatalError}`);
             }
-            await report.finish(completed, fatalError);
-            return path;
+            progress('reporting');
+            const summary = await report.finish(completed, fatalError);
+            return { importId: token, summary, total, processed };
         });
     }
 
@@ -93,19 +116,13 @@ export class ImportsService {
         return { ...optimaImportConfiguration, isConfigured: isOptimaConfigured() };
     }
 
-    static async getOptimaReport(importId?: string) {
-        const path = await findImportReportPath('optima', importId);
-        if (!path) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono gotowego raportu importu Optimy.');
-        return path;
-    }
-
     static async importOptimaProducts(userId: string, isDisconnected: () => boolean,
-        onProgress: (progress: OptimaImportProgress) => void): Promise<OptimaImportCompletion> {
+        onProgress: (progress: ProductImportProgress) => void): Promise<ProductImportCompletion> {
         if (!isOptimaConfigured()) throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Uzupełnij konfigurację połączenia z bazą Optimy w .env backendu.');
         return withProductImportLock(isDisconnected, async (importId, ensureActive) => {
             const path = getImportReportPath('optima', importId);
             const report = await ProductImportReport.create(path, 'optima');
-            const counts: OptimaImportProgress['counts'] = {
+            const counts: ProductImportProgress['counts'] = {
                 created: 0, updated: 0, existing: 0, skipped: 0, conflict: 0, error: 0,
             };
             let total = 0;
@@ -113,7 +130,7 @@ export class ImportsService {
             let completed = false;
             let fatalError: string | undefined;
             let lastProgressAt = 0;
-            const progress = (stage: OptimaImportProgress['stage']) => {
+            const progress = (stage: ProductImportProgress['stage']) => {
                 onProgress({ stage, total, processed, counts: { ...counts } });
                 lastProgressAt = Date.now();
             };

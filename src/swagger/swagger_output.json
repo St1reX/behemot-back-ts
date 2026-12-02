@@ -4934,11 +4934,11 @@
         },
         "responses": {
           "200": {
-            "description": "Strumień postępu. Kod 200 nie oznacza zakończenia bez błędów; sprawdź complete.summary oraz raport.",
+            "description": "Strumień postępu NDJSON. Kod 200 nie oznacza zakończenia bez błędów; sprawdź complete.summary oraz raport. W etapie vehicles liczniki processed/total dotyczą wpisów katalogu pojazdów; w updating i reporting dotyczą produktów. Counts zawsze dotyczą produktów. Complete zawiera liczbę produktów i importId do pobrania raportu po finalizacji XLSX.",
             "content": {
               "application/x-ndjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/OptimaImportEvent"
+                  "$ref": "#/components/schemas/ProductImportEvent"
                 }
               }
             }
@@ -4964,7 +4964,7 @@
             }
           },
           "403": {
-            "description": "Brak uprawnień.",
+            "description": "Brak wymaganych uprawnień.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5470,13 +5470,13 @@
         "tags": [
           "Imports"
         ],
-        "summary": "Synchronizacja pojazdów i produktów Bolmy ze wspólnym raportem XLSX",
+        "summary": "Synchronizacja pojazdów i produktów Bolmy z postępem NDJSON",
         "security": [
           {
             "cookieAuth": []
           }
         ],
-        "description": "Wymaga wszystkich uprawnień: INTEGRATION:READ, INTEGRATION:UPDATE, PRODUCT:CREATE, PRODUCT:UPDATE, CAR_BRAND:CREATE, CAR_MODEL:CREATE, CAR_GENERATION:CREATE. Najpierw uzupełnia brakujące marki, modele i generacje ze stałego katalogu w jednej transakcji Serializable z audytem. Błąd tego etapu wycofuje jego zapisy i blokuje import produktów. Po zatwierdzeniu odświeża słowniki dopasowań. Odczytuje aktywne produkty, wybiera najwyższe ID dla SKU, tworzy legacy i uzupełnia tylko pustą nazwę oraz brakującą długość/wagę istniejących legacy. Osobna transakcja dla każdego rekordu, audyt na koncie użytkownika. Brak kolejki i automatycznych ponowień. Każde potwierdzone żądanie rozpoczyna nowy przebieg. Raporty pozostają we wspólnym katalogu uploads/imports/bolma.",
+        "description": "Wymaga wszystkich uprawnień: INTEGRATION:READ, INTEGRATION:UPDATE, PRODUCT:CREATE, PRODUCT:UPDATE, CAR_BRAND:CREATE, CAR_MODEL:CREATE, CAR_GENERATION:CREATE. Najpierw uzupełnia brakujące marki, modele i generacje ze stałego katalogu w jednej transakcji Serializable z audytem. Błąd tego etapu wycofuje jego zapisy i blokuje import produktów. Po zatwierdzeniu odświeża słowniki dopasowań. Odczytuje aktywne produkty, wybiera najwyższe ID dla SKU, tworzy legacy i uzupełnia tylko pustą nazwę oraz brakującą długość/wagę istniejących legacy. Osobna transakcja dla każdego rekordu, audyt na koncie użytkownika. Brak kolejki i automatycznych ponowień. Każde potwierdzone żądanie rozpoczyna nowy przebieg. Raporty pozostają we wspólnym katalogu uploads/imports/bolma. Odpowiedź jest strumieniem NDJSON: loading, vehicles, updating, reporting; heartbeat co 15 sekund. Complete następuje po zapisaniu XLSX i zawiera importId do pobrania konkretnego raportu. Przy completed=false raport zawiera powód przerwania. Rozłączenie zatrzymuje import przed kolejnym rekordem i finalizuje raport.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5499,6 +5499,123 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "Strumień postępu NDJSON. Kod 200 nie oznacza zakończenia bez błędów; sprawdź complete.summary oraz raport. W etapie vehicles liczniki processed/total dotyczą wpisów katalogu pojazdów; w updating i reporting dotyczą produktów. Counts zawsze dotyczą produktów. Complete zawiera liczbę produktów i importId do pobrania raportu po finalizacji XLSX.",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductImportEvent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Brak sesji.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Brak wymaganych uprawnień.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Trwa synchronizacja Bolmy lub Optimy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Brak potwierdzenia lub nieprawidłowe dane.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/bolma/products/report/{importId}": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Pobranie raportu konkretnego przebiegu Bolmy",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "description": "Wymaga INTEGRATION:READ. importId pochodzi z komunikatu complete strumienia.",
+        "parameters": [
+          {
+            "name": "importId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Raport XLSX: INFO, WARNING, ERROR oraz Katalog pojazdów, Marki, Modele, Generacje i Źródła pojazdów. Może zawierać błędy rekordów lub informację o przerwaniu przebiegu. Zatwierdzone zapisy nie są cofane.",
@@ -5548,8 +5665,8 @@
               }
             }
           },
-          "409": {
-            "description": "Import już trwa.",
+          "404": {
+            "description": "Brak gotowego raportu Bolmy.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5569,7 +5686,7 @@
             }
           },
           "422": {
-            "description": "Brak potwierdzenia lub nieprawidłowe dane żądania.",
+            "description": "Nieprawidłowy identyfikator przebiegu.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14184,7 +14301,7 @@
           }
         }
       },
-      "OptimaImportEvent": {
+      "ProductImportEvent": {
         "type": "object",
         "properties": {
           "oneOf": {

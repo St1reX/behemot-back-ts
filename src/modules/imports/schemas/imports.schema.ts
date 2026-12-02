@@ -5,4 +5,4 @@ export const ProductImportRequestSchema = z.object({
     confirmed: z.literal(true),
 }).strict();
 
-export const OptimaReportParamsSchema = z.object({ importId: UuidSchema });
+export const ImportReportParamsSchema = z.object({ importId: UuidSchema });

@@ -20,6 +20,16 @@ const importCounts = {
         .map((key) => [key, { type: 'integer', minimum: 0 }])),
 };
 
+const streamResponses = {
+    200: {
+        description: 'Strumień postępu NDJSON. Kod 200 nie oznacza zakończenia bez błędów; sprawdź complete.summary oraz raport. W etapie vehicles liczniki processed/total dotyczą wpisów katalogu pojazdów; w updating i reporting dotyczą produktów. Counts zawsze dotyczą produktów. Complete zawiera liczbę produktów i importId do pobrania raportu po finalizacji XLSX.',
+        content: { 'application/x-ndjson': { schema: { $ref: '#/components/schemas/ProductImportEvent' } } },
+    },
+    401: { description: 'Brak sesji.' }, 403: { description: 'Brak wymaganych uprawnień.' },
+    409: { description: 'Trwa synchronizacja Bolmy lub Optimy.' },
+    422: { description: 'Brak potwierdzenia lub nieprawidłowe dane.' },
+};
+
 const configurationRequired = ['id', 'name', 'engine', 'isConfigured'];
 const configurationProperties = {
     id: { type: 'string' }, name: { type: 'string' }, engine: { type: 'string' },
@@ -35,10 +45,10 @@ module.exports = {
                 priceList: { type: 'integer', enum: [5] }, priceType: { type: 'string', enum: ['brutto'] },
                 currency: { type: 'string', enum: ['PLN'] } },
         },
-        OptimaImportEvent: {
+        ProductImportEvent: {
             oneOf: [
                 { type: 'object', required: ['type', 'stage', 'total', 'processed', 'counts'], properties: {
-                    type: { type: 'string', enum: ['progress'] }, stage: { type: 'string', enum: ['loading', 'updating', 'reporting'] },
+                    type: { type: 'string', enum: ['progress'] }, stage: { type: 'string', enum: ['loading', 'vehicles', 'updating', 'reporting'] },
                     total: { type: 'integer', minimum: 0 }, processed: { type: 'integer', minimum: 0 }, counts: importCounts,
                 } },
                 { type: 'object', required: ['type', 'importId', 'total', 'processed', 'summary'], properties: {
@@ -80,13 +90,7 @@ module.exports = {
                     type: 'object', additionalProperties: false, required: ['confirmed'],
                     properties: { confirmed: { type: 'boolean', enum: [true] } },
                 } } } },
-                responses: {
-                    200: { description: 'Strumień postępu. Kod 200 nie oznacza zakończenia bez błędów; sprawdź complete.summary oraz raport.',
-                        content: { 'application/x-ndjson': { schema: { $ref: '#/components/schemas/OptimaImportEvent' } } } },
-                    400: { description: 'Brak konfiguracji Optimy.' }, 401: { description: 'Brak sesji.' },
-                    403: { description: 'Brak uprawnień.' }, 409: { description: 'Trwa synchronizacja Bolmy lub Optimy.' },
-                    422: { description: 'Brak potwierdzenia lub nieprawidłowe dane.' },
-                },
+                responses: { ...streamResponses, 400: { description: 'Brak konfiguracji Optimy.' } },
             },
         },
         '/imports/optima/products/report/latest': {
@@ -135,13 +139,21 @@ module.exports = {
         },
         '/imports/bolma/products': {
             post: {
-                tags: ['Imports'], summary: 'Synchronizacja pojazdów i produktów Bolmy ze wspólnym raportem XLSX', security,
-                description: 'Wymaga wszystkich uprawnień: INTEGRATION:READ, INTEGRATION:UPDATE, PRODUCT:CREATE, PRODUCT:UPDATE, CAR_BRAND:CREATE, CAR_MODEL:CREATE, CAR_GENERATION:CREATE. Najpierw uzupełnia brakujące marki, modele i generacje ze stałego katalogu w jednej transakcji Serializable z audytem. Błąd tego etapu wycofuje jego zapisy i blokuje import produktów. Po zatwierdzeniu odświeża słowniki dopasowań. Odczytuje aktywne produkty, wybiera najwyższe ID dla SKU, tworzy legacy i uzupełnia tylko pustą nazwę oraz brakującą długość/wagę istniejących legacy. Osobna transakcja dla każdego rekordu, audyt na koncie użytkownika. Brak kolejki i automatycznych ponowień. Każde potwierdzone żądanie rozpoczyna nowy przebieg. Raporty pozostają we wspólnym katalogu uploads/imports/bolma.',
+                tags: ['Imports'], summary: 'Synchronizacja pojazdów i produktów Bolmy z postępem NDJSON', security,
+                description: 'Wymaga wszystkich uprawnień: INTEGRATION:READ, INTEGRATION:UPDATE, PRODUCT:CREATE, PRODUCT:UPDATE, CAR_BRAND:CREATE, CAR_MODEL:CREATE, CAR_GENERATION:CREATE. Najpierw uzupełnia brakujące marki, modele i generacje ze stałego katalogu w jednej transakcji Serializable z audytem. Błąd tego etapu wycofuje jego zapisy i blokuje import produktów. Po zatwierdzeniu odświeża słowniki dopasowań. Odczytuje aktywne produkty, wybiera najwyższe ID dla SKU, tworzy legacy i uzupełnia tylko pustą nazwę oraz brakującą długość/wagę istniejących legacy. Osobna transakcja dla każdego rekordu, audyt na koncie użytkownika. Brak kolejki i automatycznych ponowień. Każde potwierdzone żądanie rozpoczyna nowy przebieg. Raporty pozostają we wspólnym katalogu uploads/imports/bolma. Odpowiedź jest strumieniem NDJSON: loading, vehicles, updating, reporting; heartbeat co 15 sekund. Complete następuje po zapisaniu XLSX i zawiera importId do pobrania konkretnego raportu. Przy completed=false raport zawiera powód przerwania. Rozłączenie zatrzymuje import przed kolejnym rekordem i finalizuje raport.',
                 requestBody: { required: true, content: { 'application/json': { schema: {
                     type: 'object', additionalProperties: false, required: ['confirmed'],
                     properties: { confirmed: { type: 'boolean', enum: [true] } },
                 } } } },
-                responses: { ...reportResponse, 409: { description: 'Import już trwa.' }, 422: { description: 'Brak potwierdzenia lub nieprawidłowe dane żądania.' } },
+                responses: streamResponses,
+            },
+        },
+        '/imports/bolma/products/report/{importId}': {
+            get: {
+                tags: ['Imports'], summary: 'Pobranie raportu konkretnego przebiegu Bolmy', security,
+                description: 'Wymaga INTEGRATION:READ. importId pochodzi z komunikatu complete strumienia.',
+                parameters: [{ name: 'importId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+                responses: { ...reportResponse, 404: { description: 'Brak gotowego raportu Bolmy.' }, 422: { description: 'Nieprawidłowy identyfikator przebiegu.' } },
             },
         },
         '/imports/bolma/products/report/latest': {

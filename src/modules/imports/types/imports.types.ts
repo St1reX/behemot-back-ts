@@ -40,23 +40,23 @@ export interface OptimaConfiguration extends ImportConfiguration {
     currency: string;
 }
 
-export interface OptimaImportProgress {
-    stage: 'loading' | 'updating' | 'reporting';
+export interface ProductImportProgress {
+    stage: 'loading' | 'vehicles' | 'updating' | 'reporting';
     total: number;
     processed: number;
     counts: Record<ProductImportStatus, number>;
 }
 
-export interface OptimaImportCompletion {
+export interface ProductImportCompletion {
     importId: string;
     total: number;
     processed: number;
     summary: ProductImportSummary;
 }
 
-export type OptimaImportEvent =
-    | ({ type: 'progress' } & OptimaImportProgress)
-    | ({ type: 'complete' } & OptimaImportCompletion)
+export type ProductImportEvent =
+    | ({ type: 'progress' } & ProductImportProgress)
+    | ({ type: 'complete' } & ProductImportCompletion)
     | { type: 'heartbeat' }
     | { type: 'error'; message: string };
 
