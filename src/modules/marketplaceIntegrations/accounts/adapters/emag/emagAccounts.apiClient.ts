@@ -1,9 +1,9 @@
-import { throwEmagError } from '../../../providers/emag/emag.errors';
+import { withEmagReadRetry } from '../../../providers/emag/emag.retry';
 import { EmagResponseSchema, parseEmagResponse } from '../../../providers/emag/emag.response';
 
 export class EmagAccountsApiClient {
     static async checkConnection(baseUrl: string, username: string, password: string): Promise<void> {
-        try {
+        await withEmagReadRetry(async () => {
             const response = await fetch(new URL('product_offer/count', baseUrl), {
                 method: 'POST',
                 headers: {
@@ -17,8 +17,6 @@ export class EmagAccountsApiClient {
                 redirect: 'error',
             });
             await parseEmagResponse(response, EmagResponseSchema);
-        } catch (error) {
-            throwEmagError(error);
-        }
+        });
     }
 }

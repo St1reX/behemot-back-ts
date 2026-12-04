@@ -12,7 +12,7 @@ export const EmagOffersQuerySchema = z.object({
 export const EmagOffersSchema = EmagResponseSchema.extend({
     results: z.array(z.object({
         id: z.number().int().min(1).max(4_294_967_295).transform(String),
-        part_number: z.string().max(25).nullish(),
+        part_number: z.string().nullish(),
         part_number_key: z.string().nullish(),
         status: z.union([z.literal(0), z.literal(1), z.literal(2)]),
     })).max(100),

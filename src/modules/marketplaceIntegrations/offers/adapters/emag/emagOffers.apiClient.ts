@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { throwEmagError } from '../../../providers/emag/emag.errors';
+import { withEmagReadRetry } from '../../../providers/emag/emag.retry';
 import { parseEmagResponse } from '../../../providers/emag/emag.response';
 import { EmagOffersQuerySchema, EmagOffersSchema } from './emagOffers.schema';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
@@ -8,7 +8,7 @@ export class EmagOffersApiClient {
     static async getOffers(baseUrl: string, username: string, password: string, options: MarketplaceListingsPageOptions = {}) {
         const { limit, offset } = EmagOffersQuerySchema.parse(options);
 
-        try {
+        return withEmagReadRetry(async () => {
             // eMAG allows three requests per second across non-order resources.
             await delay(350);
             const response = await fetch(new URL('product_offer/read', baseUrl), {
@@ -24,8 +24,6 @@ export class EmagOffersApiClient {
                 redirect: 'error',
             });
             return await parseEmagResponse(response, EmagOffersSchema);
-        } catch (error) {
-            throwEmagError(error);
-        }
+        });
     }
 }
