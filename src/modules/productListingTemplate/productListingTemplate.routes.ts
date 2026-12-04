@@ -4,6 +4,7 @@ import { requirePrivilege } from '../../middlewares/auth/requirePrivilege';
 import { ACTIONS } from '../../shared/constants/actions';
 import { ENTITIES } from '../../shared/constants/entities';
 import { ProductListingTemplateController } from './productListingTemplate.controller';
+import { productListingTemplateAccess } from './productListingTemplate.access';
 
 const router = Router();
 
@@ -11,20 +12,12 @@ router.use(requireAuth);
 
 router.get(
     '/placeholders',
-    requirePrivilege([
-        `${ENTITIES.PRODUCT_LISTING_TEMPLATE}:${ACTIONS.READ}`,
-        `${ENTITIES.PRODUCT_LISTING_TEMPLATE}:${ACTIONS.CREATE}`,
-        `${ENTITIES.PRODUCT_LISTING_TEMPLATE}:${ACTIONS.UPDATE}`,
-    ]),
+    productListingTemplateAccess.useEditor,
     ProductListingTemplateController.getPlaceholders,
 );
 router.post(
     '/preview',
-    requirePrivilege([
-        `${ENTITIES.PRODUCT_LISTING_TEMPLATE}:${ACTIONS.READ}`,
-        `${ENTITIES.PRODUCT_LISTING_TEMPLATE}:${ACTIONS.CREATE}`,
-        `${ENTITIES.PRODUCT_LISTING_TEMPLATE}:${ACTIONS.UPDATE}`,
-    ]),
+    productListingTemplateAccess.useEditor,
     ProductListingTemplateController.preview,
 );
 
