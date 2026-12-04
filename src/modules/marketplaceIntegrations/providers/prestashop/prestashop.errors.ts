@@ -7,7 +7,7 @@ export function throwPrestashopError(error: unknown): never {
 
 export function throwPrestashopResponseError(status?: number): never {
     if (status === 401 || status === 403) {
-        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'PrestaShop odrzucił klucz API. Sprawdź klucz i uprawnienie GET do zasobu shops.');
+        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'PrestaShop odrzucił klucz API. Sprawdź klucz i uprawnienie GET do żądanego zasobu.');
     }
     if (status === 429) {
         throw new AppError(ErrorNames.TOO_MANY_REQUESTS, 429, 'PrestaShop ograniczył liczbę zapytań. Spróbuj ponownie później.');

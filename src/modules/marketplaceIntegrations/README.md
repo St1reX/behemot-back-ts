@@ -27,7 +27,8 @@ marketplaceIntegrations/
 │   ├── docs/offers.docs.js
 │   └── adapters/
 │       ├── allegro/              # adapter, klient API i schematy ofert
-│       └── erli/
+│       ├── erli/
+│       └── prestashop/
 ├── providers/
 │   ├── allegro/                  # wspólne błędy, parser odpowiedzi i oAuth/
 │   ├── erli/                     # wspólne błędy i parser odpowiedzi
@@ -52,7 +53,7 @@ Pliki tras pozostają na poziomie modułu, ponieważ loader wyprowadza prefiks U
 Jedna funkcja `createMarketplaceAdapter(channel)` wybiera zestaw adapterów kanału. Zwraca `accounts: MarketplaceAccountsAdapter` oraz opcjonalne `offers: MarketplaceOffersAdapter`. Interfejsy operacji należą do odpowiednich obszarów; interfejs na poziomie modułu tylko je zestawia.
 
 - Adapter kont implementuje `prepareConfiguration(input, integrationId)` i `checkConnection(context)`.
-- Adapter ofert implementuje `getListings(context, options)`. Obsługują go Allegro i ERLI; pozostałe kanały nie dostają pustych implementacji.
+- Adapter ofert implementuje `getListings(context, options)`. Obsługują go Allegro, ERLI i PrestaShop; pozostałe kanały nie dostają pustych implementacji.
 - Każdy obszar ma własne implementacje adapterów, jawne metody klienta HTTP i schematy odpowiedzi w `adapters/<channel>/`. Allegro ma osobne `AllegroAccountsApiClient.getUser()` i `AllegroOffersApiClient.getOffers()`.
 - `providers/<channel>/` współdzieli obsługę błędów i parsowanie odpowiedzi, ale nie jest uniwersalnym klientem HTTP. Każde żądanie pozostaje jawne w kliencie właściwego obszaru, z timeoutem 10 sekund i `redirect: 'error'`.
 - Proces podłączenia konta Allegro jest w całości w `accounts/adapters/allegro/oAuth/`: kontroler, `AllegroOAuthService`, stan sesji, adres autoryzacji i wymiana kodu przez `AllegroOAuthApiClient`. Kontroler zleca zapis konta `MarketplaceAccountsService`.
@@ -74,6 +75,10 @@ Adapter ERLI pobiera [POST /products/_search](https://erli.pl/svc/shop-api/doc/r
 ERLI nie zwraca łącznej liczby wyników. `totalCount` adaptera i `total` postępu mogą więc mieć wartość `null`. Panel pokazuje wtedy nieokreślony postęp i liczbę przetworzonych ofert. Po pomyślnym zakończeniu serwis ustawia `total = processed`; przerwany przebieg zachowuje nieznaną sumę. Allegro nadal podaje pełną liczbę ofert.
 
 Status ERLI `active` mapujemy na `ACTIVE`, `inactive` na `INACTIVE`, a `null` na `UNKNOWN`; archiwizacja ma pierwszeństwo i daje `ENDED`. Status publikacji nie potwierdza dostępności zakupu ani stanu magazynowego. Dla niezarchiwizowanej oferty z niepustym `slug` adapter składa link `https://erli.pl/produkt/{slug},{marketplaceId}`. Synchronizacja działa na rynku bazowym sklepu, tak jak odczyt konta; nie wykonuje dodatkowych zapytań dla pojedynczych ofert.
+
+Adapter PrestaShop pobiera wyłącznie [produkty](https://devdocs.prestashop-project.org/9/webservice/resources/products/), bez kombinacji i SKU wariantów. `GET /api/products` używa `display=[id,reference,active,state]`, `output_format=JSON`, `sort=[id_ASC]` i `limit=offset,200`. `id_shop` pochodzi z zapisanego `externalAccountId`, przekazanego przez kontekst połączenia; nie mieszamy produktów różnych sklepów w multistore. Klucz wymaga dodatkowego uprawnienia GET do zasobu `products`. Nie filtrujemy aktywności. `id` jest identyfikatorem oferty, a `reference` służy wyłącznie do dopasowania lokalnego SKU. Brak referencji, brak lokalnego SKU i konflikty obsługuje wspólne repozytorium.
+
+PrestaShop również nie podaje sumy wyników: adapter zwraca `totalCount = null`, a pełna strona wymaga kolejnego zapytania. Pusta odpowiedź JSON `[]` jest normalizowana do pustej listy produktów. Produkt aktywny i zapisany (`active = 1`, `state = 1`) ma `publicationStatus = ACTIVE`; pozostałe mają `INACTIVE`. Dla aktywnego produktu adapter przygotowuje adres `index.php?controller=product&id_product={id}` względem adresu sklepu, zachowując ewentualny podkatalog. Nieaktywne i tymczasowe produkty nie dostają linku publicznego. Stan magazynowy i możliwość zamawiania nie zmieniają statusu publikacji. Usunięcie produktu z PrestaShop nie usuwa automatycznie lokalnego powiązania.
 
 `MarketplaceOffersRepository.linkListings()` zapisuje powiązania w transakcjach po 100 ofert. Dopasowanie jest dokładne po SKU i zewnętrznym identyfikatorze po przycięciu skrajnych spacji; w Allegro jest nim sygnatura `external.id`. Istniejące powiązania nie są przepinane; ich link, status publikacji i data importu są odświeżane przy kolejnym pobraniu. Brak produktu, brak SKU, niejednoznaczność i usunięte rekordy trafiają do podsumowania. Synchronizacja nie tworzy produktów ani nie zmienia danych na marketplace.
 

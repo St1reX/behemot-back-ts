@@ -29,6 +29,7 @@ export class MarketplaceOffersService {
         const getListings = adapter.getListings.bind(adapter);
         const context: MarketplaceConnectionContext = {
             integrationId,
+            externalAccountId: integration.externalAccountId,
             environment: integration.environment,
             baseUrl: integration.baseUrl,
             username: integration.externalUsername,

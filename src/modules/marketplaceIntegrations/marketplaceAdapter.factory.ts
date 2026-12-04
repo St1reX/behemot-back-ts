@@ -7,6 +7,7 @@ import { EmagAccountsAdapter } from './accounts/adapters/emag/emagAccounts.adapt
 import { PrestashopAccountsAdapter } from './accounts/adapters/prestashop/prestashopAccounts.adapter';
 import { AllegroOffersAdapter } from './offers/adapters/allegro/allegroOffers.adapter';
 import { ErliOffersAdapter } from './offers/adapters/erli/erliOffers.adapter';
+import { PrestashopOffersAdapter } from './offers/adapters/prestashop/prestashopOffers.adapter';
 
 export function createMarketplaceAdapter(channel: MarketplaceIntegrationChannel): MarketplaceAdapter {
     switch (channel) {
@@ -17,7 +18,7 @@ export function createMarketplaceAdapter(channel: MarketplaceIntegrationChannel)
         case MarketplaceIntegrationChannel.EMAG:
             return { accounts: new EmagAccountsAdapter() };
         case MarketplaceIntegrationChannel.PRESTASHOP:
-            return { accounts: new PrestashopAccountsAdapter() };
+            return { accounts: new PrestashopAccountsAdapter(), offers: new PrestashopOffersAdapter() };
         default:
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Ten kanał integracji nie jest jeszcze obsługiwany.');
     }
