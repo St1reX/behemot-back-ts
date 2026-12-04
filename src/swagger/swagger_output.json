@@ -5822,133 +5822,6 @@
         }
       }
     },
-    "/marketplace-integrations/{id}/listings/synchronize": {
-      "post": {
-        "tags": [
-          "MarketplaceIntegrations"
-        ],
-        "summary": "Synchronize marketplace offer links with local products",
-        "description": "Requires INTEGRATION:UPDATE and PRODUCT:UPDATE. Resolves the channel and credentials from the saved integration and uses its adapter.getListings method. Only Allegro implements offer retrieval currently; unsupported channels return 400 before the stream starts. Adapter results provide offer IDs, SKU references and pagination; page size is selected by the adapter. Creates missing ProductExternalListing links on the integration channel without changing remote offers, product content, legacy flags or content sync status. Retains existing links; conflicting or deleted links and unknown SKU are reported without reassignment. Concurrent synchronization runs are not currently prevented. Retries a rate-limited page at most three times after 60, 120 and 180 seconds. Disconnect stops further batches; committed links remain. The stream emits progress, complete, heartbeat and error events. HTTP 200 alone does not confirm success: inspect complete.completed and complete.error. Completion includes counters and the first 20 skipped-offer examples. Allegro profile-only OAuth connections require reauthorization.",
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "NDJSON events, one JSON object per line.",
-            "content": {
-              "application/x-ndjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/MarketplaceListingsSyncEvent"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Integration is disabled or its adapter does not support listing synchronization yet.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "User not authenticated.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing INTEGRATION:UPDATE or PRODUCT:UPDATE.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Integration not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Integration was deleted, disabled or changed during synchronization.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid integration identifier.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/marketplace-integrations/allegro/configuration": {
       "get": {
         "tags": [
@@ -6720,6 +6593,133 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/marketplace-integrations/{id}/listings/synchronize": {
+      "post": {
+        "tags": [
+          "MarketplaceIntegrations"
+        ],
+        "summary": "Synchronize marketplace offer links with local products",
+        "description": "Requires INTEGRATION:UPDATE and PRODUCT:UPDATE. Resolves the channel and credentials from the saved integration and uses its adapter.getListings method. Only Allegro implements offer retrieval currently; unsupported channels return 400 before the stream starts. Adapter results provide offer IDs, SKU references and pagination; page size is selected by the adapter. Creates missing ProductExternalListing links on the integration channel without changing remote offers, product content, legacy flags or content sync status. Retains existing links; conflicting or deleted links and unknown SKU are reported without reassignment. Concurrent synchronization runs are not currently prevented. Retries a rate-limited page at most three times after 60, 120 and 180 seconds. Disconnect stops further batches; committed links remain. The stream emits progress, complete, heartbeat and error events. HTTP 200 alone does not confirm success: inspect complete.completed and complete.error. Completion includes counters and the first 20 skipped-offer examples. Allegro profile-only OAuth connections require reauthorization.",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "NDJSON events, one JSON object per line.",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceListingsSyncEvent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Integration is disabled or its adapter does not support listing synchronization yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "User not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing INTEGRATION:UPDATE or PRODUCT:UPDATE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Integration not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Integration was deleted, disabled or changed during synchronization.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid integration identifier.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
                 }
               }
             }
@@ -14568,65 +14568,6 @@
           }
         }
       },
-      "MarketplaceListingsSyncEvent": {
-        "type": "object",
-        "properties": {
-          "oneOf": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "type": {
-                  "type": "string",
-                  "example": "object"
-                },
-                "properties": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "object",
-                      "properties": {
-                        "type": {
-                          "type": "string",
-                          "example": "string"
-                        },
-                        "enum": {
-                          "type": "array",
-                          "example": [
-                            "error"
-                          ],
-                          "items": {
-                            "type": "string"
-                          }
-                        }
-                      }
-                    },
-                    "message": {
-                      "type": "object",
-                      "properties": {
-                        "type": {
-                          "type": "string",
-                          "example": "string"
-                        }
-                      }
-                    }
-                  }
-                },
-                "required": {
-                  "type": "array",
-                  "example": [
-                    "type",
-                    "message"
-                  ],
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
       "AllegroAuthorization": {
         "type": "object",
         "properties": {
@@ -15384,6 +15325,65 @@
             ],
             "items": {
               "type": "string"
+            }
+          }
+        }
+      },
+      "MarketplaceListingsSyncEvent": {
+        "type": "object",
+        "properties": {
+          "oneOf": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "example": "object"
+                },
+                "properties": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "example": "string"
+                        },
+                        "enum": {
+                          "type": "array",
+                          "example": [
+                            "error"
+                          ],
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "message": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "example": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                "required": {
+                  "type": "array",
+                  "example": [
+                    "type",
+                    "message"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
             }
           }
         }

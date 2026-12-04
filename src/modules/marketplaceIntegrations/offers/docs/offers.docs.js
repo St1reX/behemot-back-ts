@@ -1,0 +1,47 @@
+const { object, text, uuid } = require('../../../../swagger/docs/crudDocs');
+const nullableText = { ...text, nullable: true };
+const date = { type: 'string', format: 'date-time' };
+const syncCounters = object(Object.fromEntries(['created', 'existing', 'missingSku', 'unmatched', 'conflict']
+    .map((key) => [key, { type: 'integer', minimum: 0 }])));
+const syncProgress = {
+    processed: { type: 'integer', minimum: 0 }, total: { type: 'integer', minimum: 0 }, counts: syncCounters,
+};
+
+module.exports = {
+    schemas: {
+        MarketplaceListingsSyncEvent: {
+            oneOf: [
+                { type: 'object', required: ['type', 'stage', 'processed', 'total', 'counts'], properties: {
+                    type: { type: 'string', enum: ['progress'] }, stage: { type: 'string', enum: ['loading', 'linking', 'waiting'] },
+                    message: text, ...syncProgress,
+                } },
+                { type: 'object', required: ['type', 'completed', 'startedAt', 'finishedAt', 'processed', 'total', 'counts', 'issues'], properties: {
+                    type: { type: 'string', enum: ['complete'] }, completed: { type: 'boolean' }, startedAt: date, finishedAt: date,
+                    error: text, ...syncProgress,
+                    issues: { type: 'array', maxItems: 20, items: object({ externalId: text, sku: nullableText, message: text }) },
+                } },
+                object({ type: { type: 'string', enum: ['heartbeat'] } }),
+                object({ type: { type: 'string', enum: ['error'] }, message: text }),
+            ],
+        },
+    },
+    paths: {
+        '/marketplace-integrations/{id}/listings/synchronize': {
+            post: {
+                tags: ['MarketplaceIntegrations'], summary: 'Synchronize marketplace offer links with local products',
+                description: 'Requires INTEGRATION:UPDATE and PRODUCT:UPDATE. Resolves the channel and credentials from the saved integration and uses its adapter.getListings method. Only Allegro implements offer retrieval currently; unsupported channels return 400 before the stream starts. Adapter results provide offer IDs, SKU references and pagination; page size is selected by the adapter. Creates missing ProductExternalListing links on the integration channel without changing remote offers, product content, legacy flags or content sync status. Retains existing links; conflicting or deleted links and unknown SKU are reported without reassignment. Concurrent synchronization runs are not currently prevented. Retries a rate-limited page at most three times after 60, 120 and 180 seconds. Disconnect stops further batches; committed links remain. The stream emits progress, complete, heartbeat and error events. HTTP 200 alone does not confirm success: inspect complete.completed and complete.error. Completion includes counters and the first 20 skipped-offer examples. Allegro profile-only OAuth connections require reauthorization.',
+                security: [{ cookieAuth: [] }],
+                parameters: [{ name: 'id', in: 'path', required: true, schema: uuid }],
+                responses: {
+                    200: { description: 'NDJSON events, one JSON object per line.', content: { 'application/x-ndjson': { schema: { $ref: '#/components/schemas/MarketplaceListingsSyncEvent' } } } },
+                    400: { description: 'Integration is disabled or its adapter does not support listing synchronization yet.' },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing INTEGRATION:UPDATE or PRODUCT:UPDATE.' },
+                    404: { description: 'Integration not found.' },
+                    409: { description: 'Integration was deleted, disabled or changed during synchronization.' },
+                    422: { description: 'Invalid integration identifier.' },
+                },
+            },
+        },
+    },
+};

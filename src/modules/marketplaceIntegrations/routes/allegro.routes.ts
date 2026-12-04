@@ -3,7 +3,7 @@ import { requireAuth } from '../../../middlewares/auth/requireAuth';
 import { requirePrivilege } from '../../../middlewares/auth/requirePrivilege';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
-import { AllegroController } from '../adapters/allegro/oauth/allegro.controller';
+import { AllegroOAuthController } from '../accounts/adapters/allegro/oAuth/allegroOAuth.controller';
 
 const router = Router();
 
@@ -11,19 +11,19 @@ router.get(
     '/allegro/configuration',
     requireAuth,
     requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`),
-    AllegroController.configuration,
+    AllegroOAuthController.configuration,
 );
 router.post(
     '/allegro/authorize',
     requireAuth,
     requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`),
-    AllegroController.authorize,
+    AllegroOAuthController.authorize,
 );
 router.get(
     '/allegro/callback',
     requireAuth,
     requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`),
-    AllegroController.callback,
+    AllegroOAuthController.callback,
 );
 
 export default router;

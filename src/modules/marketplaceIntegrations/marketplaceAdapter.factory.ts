@@ -1,21 +1,22 @@
 import { MarketplaceIntegrationChannel } from '@prisma/client';
 import { AppError, ErrorNames } from '../../errors/errorHandler';
-import { ErliAdapter } from './adapters/erli/erli.adapter';
-import { PrestashopAdapter } from './adapters/prestashop/prestashop.adapter';
-import { EmagAdapter } from './adapters/emag/emag.adapter';
-import { MarketplaceAdapter } from './types/marketplaceAdapter.types';
-import { AllegroAdapter } from './adapters/allegro/allegro.adapter';
+import type { MarketplaceAdapter } from './types/marketplaceAdapter.types';
+import { AllegroAccountsAdapter } from './accounts/adapters/allegro/allegroAccounts.adapter';
+import { ErliAccountsAdapter } from './accounts/adapters/erli/erliAccounts.adapter';
+import { EmagAccountsAdapter } from './accounts/adapters/emag/emagAccounts.adapter';
+import { PrestashopAccountsAdapter } from './accounts/adapters/prestashop/prestashopAccounts.adapter';
+import { AllegroOffersAdapter } from './offers/adapters/allegro/allegroOffers.adapter';
 
 export function createMarketplaceAdapter(channel: MarketplaceIntegrationChannel): MarketplaceAdapter {
     switch (channel) {
         case MarketplaceIntegrationChannel.ALLEGRO:
-            return new AllegroAdapter();
+            return { accounts: new AllegroAccountsAdapter(), offers: new AllegroOffersAdapter() };
         case MarketplaceIntegrationChannel.ERLI:
-            return new ErliAdapter();
-        case MarketplaceIntegrationChannel.PRESTASHOP:
-            return new PrestashopAdapter();
+            return { accounts: new ErliAccountsAdapter() };
         case MarketplaceIntegrationChannel.EMAG:
-            return new EmagAdapter();
+            return { accounts: new EmagAccountsAdapter() };
+        case MarketplaceIntegrationChannel.PRESTASHOP:
+            return { accounts: new PrestashopAccountsAdapter() };
         default:
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Ten kanał integracji nie jest jeszcze obsługiwany.');
     }

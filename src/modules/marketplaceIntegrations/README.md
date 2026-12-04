@@ -1,97 +1,97 @@
-# Integracje
+# Integracje marketplace
 
-Ten dokument opisuje uzgodniony podział modułu. Przed dodaniem obsługi kolejnego API zachowaj poniższe granice odpowiedzialności.
+## Struktura modułu
 
-## Stan obecny i docelowa struktura
-
-Panel pobiera konta marketplace oraz konfigurację Bolmy osobnymi zapytaniami. Dostępne są połączenie MySQL Bolmy, dodawanie kont Allegro, ERLI, PrestaShop i eMAG oraz usuwanie kont marketplace z ich ofertami. Asynchroniczny kontrakt `MarketplaceAdapter.prepareConfiguration()` obejmuje walidację tokenu, pobranie danych sklepu z API i przygotowanie szyfrowanej konfiguracji. Konto jest zapisywane ze statusem `CONNECTED` dopiero po sukcesie odczytu danych konta z API dostawcy.
-
-Ponowna weryfikacja i odświeżanie danych istniejących kont Allegro, ERLI, PrestaShop i eMAG są dostępne przez wspólny kontrakt `MarketplaceAdapter.checkConnection(context)`. Adaptery współdzielą odczyt i mapowanie danych konta przy dodawaniu i sprawdzaniu połączenia. Allegro obsługuje OAuth2 Authorization Code i automatyczne odświeżanie tokenów przy korzystaniu z integracji; pozostałe kanały korzystają z własnych danych dostępowych. Allegro umożliwia ręczne pobranie ofert i zbudowanie lokalnych powiązań z produktami. Aktualizowanie zdalnych ofert pozostaje wyłączone.
+Moduł `marketplaceIntegrations` jest podzielony według odpowiedzialności. Nie tworzymy folderu dla każdej operacji ani pustych modułów na przyszłość.
 
 ```text
-modules/
-├── imports/                       # import katalogu produktów, obecnie z MySQL Bolmy
-└── marketplaceIntegrations/
-    ├── routes/
-    │   ├── marketplaceIntegration.routes.ts
-    │   └── allegro.routes.ts      # /marketplace-integrations/allegro/*
-    ├── marketplaceIntegration.controller.ts
-    ├── marketplaceIntegration.service.ts
-    ├── marketplaceAdapter.factory.ts
-    ├── docs/
-    ├── repositories/
-    ├── types/
-    ├── schemas/
-    └── adapters/
-        ├── allegro/
-        │   ├── allegro.adapter.ts
-        │   ├── allegro.apiClient.ts
-        │   ├── allegro.response.ts
-        │   ├── allegro.schema.ts
-        │   ├── allegro.errors.ts
-        │   └── oauth/
-        │       ├── allegroOAuth.apiClient.ts
-        │       ├── allegro.controller.ts
-        │       ├── allegroOAuth.service.ts
-        │       └── allegroOAuth.types.ts
-        ├── emag/
-        ├── erli/
-        └── prestashop/
+marketplaceIntegrations/
+├── accounts/
+│   ├── accounts.controller.ts
+│   ├── accounts.service.ts
+│   ├── repositories/accounts.repository.ts
+│   ├── types/accounts.types.ts
+│   ├── schemas/accounts.schema.ts
+│   ├── docs/accounts.docs.js
+│   └── adapters/
+│       ├── allegro/               # konfiguracja konta, GET /me i oAuth/
+│       ├── erli/
+│       ├── emag/
+│       └── prestashop/
+├── offers/
+│   ├── offers.controller.ts
+│   ├── offers.service.ts
+│   ├── repositories/offers.repository.ts
+│   ├── types/offers.types.ts
+│   ├── access/offers.access.ts
+│   ├── docs/offers.docs.js
+│   └── adapters/allegro/          # adapter, klient API i schematy ofert
+├── providers/
+│   ├── allegro/                  # wspólne błędy, parser odpowiedzi i oAuth/
+│   ├── erli/                     # wspólne błędy i parser odpowiedzi
+│   ├── emag/
+│   ├── prestashop/
+│   ├── schemas/apiBaseUrl.schema.ts
+│   └── types/marketplaceConnection.types.ts
+├── routes/                       # rejestracja istniejących adresów URL
+│   ├── accounts.routes.ts
+│   ├── offers.routes.ts
+│   └── allegro.routes.ts         # tylko OAuth
+├── types/marketplaceAdapter.types.ts
+└── marketplaceAdapter.factory.ts
 ```
 
-## Podział odpowiedzialności
+`accounts` odpowiada za dodawanie, konfigurację, odczyt, sprawdzanie połączenia, ponowną autoryzację i usuwanie kont. `offers` odpowiada za operacje na ofertach i ich powiązania z lokalnymi produktami. `providers` zawiera mechanizmy dostawców wspólne dla tych obszarów. `orders` dołożymy wraz z rzeczywistą obsługą zamówień.
 
-- `GET /marketplace-integrations` zwraca tablicę kont marketplace. `GET /imports/bolma/configuration` zwraca bezpieczne dane konfiguracji Bolmy, a `GET /imports/bolma/status` sprawdza jej połączenie. Nie ma wspólnego serwisu ani endpointu zestawiającego te moduły.
-- Serwis marketplace koordynuje operacje na kontach i zapis ich wyników.
-- Repozytorium marketplace odpowiada za dostęp do tabeli `MarketplaceIntegration`. Odczyt dla panelu jawnie wyklucza sekrety i surowe ustawienia. Login konta w `externalUsername` może być prezentowany w panelu.
-- Adapter koordynuje operacje dostawcy, mapuje dane konta i przygotowuje szyfrowaną konfigurację. Nie obsługuje żądań Express. Serwis OAuth Allegro korzysta z repozytorium przy odświeżaniu tokenów; zapis kont koordynuje serwis marketplace. Kontroler OAuth po skonsumowaniu stanu zleca utworzenie lub ponowne połączenie konta serwisowi marketplace. Serwis OAuth nie importuje serwisu marketplace ani adapterów.
-- Bolma pozostaje niezależnym źródłem katalogu; nie implementuje kontraktu marketplace.
+Pliki tras pozostają na poziomie modułu, ponieważ loader wyprowadza prefiks URL z położenia pliku. Kontrolery należą do obszarów. Dzięki temu reorganizacja nie zmienia adresów `/marketplace-integrations`, endpointu synchronizacji ani callbacku OAuth. Loader i generator OpenAPI pomijają segment `routes`.
 
-## Organizacja dostawców i kontrakt
+## Adaptery i klienci API
 
-- Każdy dostawca ma własny folder `marketplaceIntegrations/adapters/<channel>/`. Jego implementacją wejściową jest `<channel>.adapter.ts`.
-- Klasa adaptera implementuje wspólny interfejs, np. `AllegroAdapter implements MarketplaceAdapter`. Wymagane metody wymusza `implements`; nie potrzebujemy dziedziczenia, metod wirtualnych ani wspólnej klasy abstrakcyjnej.
-- W folderze dostawcy znajdują się `<channel>.adapter.ts`, `<channel>.apiClient.ts`, `<channel>.schema.ts`, `<channel>.response.ts` i `<channel>.errors.ts`. Allegro ma dodatkowo `oauth/` z kontrolerem, serwisem autoryzacji i klientem `AllegroOAuthApiClient`. Trasy pozostają w `marketplaceIntegrations/allegro.routes.ts`, ponieważ istniejący loader buduje adres endpointu na podstawie folderu pliku tras.
-- Każdy endpoint dostawcy ma osobną metodę klienta z jawnym `fetch`, metodą HTTP, URL-em, nagłówkami, parametrami i walidacją poprawnej odpowiedzi. Nie ma uniwersalnego `request()`, wspólnego klienta bazowego ani rozpoznawania operacji po URL-u.
-- `<channel>.errors.ts` obsługuje błędy HTTP konkretnego dostawcy i wspólny komunikat ogólny dla błędów połączenia oraz nierozpoznanych statusów. Zwykłe metody klienta nie definiują własnych komunikatów błędów transportowych. Każdy dostawca ma własny parser w `<channel>.response.ts`: sprawdza HTTP, odczytuje JSON i waliduje go przekazanym schematem. Parser eMAG wymaga schematu zawierającego `isError`; po walidacji przekazuje zgłoszony błąd do `emag.errors.ts`, również przy HTTP 200. OAuth Allegro zachowuje osobną obsługę odpowiedzi. Surowe odpowiedzi dostawców, nagłówki i wyjątki transportowe nie trafiają do błędów ani logów.
-- `AllegroOAuthApiClient` obsługuje adres autoryzacji, wymianę kodu i refresh tokenów; metody wymiany kodu i odświeżania współdzielą wyłącznie wąskie `requestTokens()` ze stałym endpointem tokenów. Obsługuje tam `invalid_grant`, `invalid_client` i walidację tokenów. Błędy autoryzacji OAuth nie mają typu `AUTHORIZATION_ERROR`; ten typ oznacza wyłącznie HTTP 401 z API zasobów i uruchamia jedno ponowienie w `withAccessToken()`. Każdy `fetch` zachowuje timeout 10 sekund i `redirect: 'error'`.
-- Różnice konfiguracji w `settings` waliduj schematem Zod właściwym dla dostawcy. Nie traktuj tego pola jako dowolnego, nietypowanego worka danych.
-- Wspólna tabela `MarketplaceIntegration` przechowuje konta wszystkich kanałów. Dwa konta Allegro to dwa rekordy korzystające z tej samej klasy adaptera, z osobną konfiguracją i danymi dostępowymi.
-- `ProductExternalListing` przechowuje powiązania ofert z kontami. Nie twórz osobnych modeli kont i ofert dla każdego marketplace.
-- Nie dodawaj metod na zapas ani pustych implementacji tylko po to, aby spełnić rozbudowany interfejs. Operacje specyficzne dla jednego dostawcy nie powinny wymuszać atrap w pozostałych adapterach.
+Jedna funkcja `createMarketplaceAdapter(channel)` wybiera zestaw adapterów kanału. Zwraca `accounts: MarketplaceAccountsAdapter` oraz opcjonalne `offers: MarketplaceOffersAdapter`. Interfejsy operacji należą do odpowiednich obszarów; interfejs na poziomie modułu tylko je zestawia.
 
-## Pobieranie ofert do powiązania z produktami
+- Adapter kont implementuje `prepareConfiguration(input, integrationId)` i `checkConnection(context)`.
+- Adapter ofert implementuje `getListings(context, options)`. Na razie ma go wyłącznie Allegro; pozostałe kanały nie dostają pustych implementacji.
+- Każdy obszar ma własne implementacje adapterów, jawne metody klienta HTTP i schematy odpowiedzi w `adapters/<channel>/`. Allegro ma osobne `AllegroAccountsApiClient.getUser()` i `AllegroOffersApiClient.getOffers()`.
+- `providers/<channel>/` współdzieli obsługę błędów i parsowanie odpowiedzi, ale nie jest uniwersalnym klientem HTTP. Każde żądanie pozostaje jawne w kliencie właściwego obszaru, z timeoutem 10 sekund i `redirect: 'error'`.
+- Proces podłączenia konta Allegro jest w całości w `accounts/adapters/allegro/oAuth/`: kontroler, `AllegroOAuthService`, stan sesji, adres autoryzacji i wymiana kodu przez `AllegroOAuthApiClient`. Kontroler zleca zapis konta `MarketplaceAccountsService`.
+- Wspólny `providers/allegro/oAuth/allegroAccessToken.provider.ts` udostępnia `AllegroAccessTokenProvider.withAccessToken()`. Pobiera ważny token, odświeża go przez `AllegroTokenApiClient`, zapisuje nową parę i ponawia operację raz po HTTP 401. Nie zależy od serwisu, klienta ani schematów procesu podłączania konta. Konta, oferty i przyszłe obszary korzystają z tego samego providera.
+- Wymiana kodu i refresh mają osobne jawne żądania HTTP. Współdzielą schemat odpowiedzi tokenu oraz `parseAllegroTokenResponse()` w providerze, aby zachować jednakową obsługę błędów endpointu tokenów.
+- Kontekst połączenia jest wspólnym typem z `providers/types/`. Dane dostępowe dotyczą konkretnego konta; nie tworzymy globalnego adaptera z tokenem kanału.
+- Zaszyfrowane pola oraz surowe odpowiedzi dostawców nie trafiają do panelu i audytu. Zróżnicowane `settings` są walidowane schematami właściwego dostawcy.
 
-Opcjonalna metoda `MarketplaceAdapter.getListings(context, options)` pobiera jedną stronę identyfikatorów ofert konta. Obecnie implementuje ją wyłącznie Allegro; przed wywołaniem przez wspólną fabrykę sprawdź dostępność metody. `context.integrationId` wskazuje zapisane konto. `options` zawiera `limit` i `offset`.
+Wspólne modele `MarketplaceIntegration` i `ProductExternalListing` pozostają bez zmian. Repozytorium kont obsługuje dane kont, a repozytorium ofert powiązania produktów. Operacje ofert korzystają z repozytorium kont do odczytu konfiguracji i zapisu diagnostyki przebiegu. Bolma i Optima pozostają niezależnym modułem `imports`.
 
-- `AllegroAdapter.getListings()` korzysta z istniejącego `withAccessToken()` oraz `AllegroApiClient.getOffers()`, który wykonuje [GET /sale/offers](https://developer.allegro.pl/documentation/#operation/searchOffersUsingGET). Domyślna strona ma 1000 ofert, początkowy offset to 0. Parametry i odpowiedź są walidowane przez Zod. Nie filtrujemy statusów publikacji, więc uwzględniamy także oferty zakończone i nieaktywne.
-- Wynik zawiera `listings` z `externalId` (ID oferty) i `externalReference` (sygnatura `external.id`, a nie ID oferty), `totalCount` oraz `nextOffset`. Wartość `nextOffset = null` oznacza koniec listy. Brak sygnatury daje `externalReference = null`; nie pomijamy takiej oferty. Sygnatura może posłużyć do dopasowania SKU, ale jej znaczenie musi wynikać z danych konta.
-- Każde wywołanie adaptera pobiera tylko jedną stronę. Błąd `429` jest przekazywany do wywołującego przez istniejącą obsługę błędów; adapter nie wykonuje natychmiastowych ponowień.
-- OAuth prosi o `allegro:api:sale:offers:read` obok odczytu profilu. Istniejące konta autoryzowane wyłącznie do profilu wymagają ponownego połączenia i zgody na odczyt ofert. Odświeżenie tokenu nie rozszerza zakresu zgody.
+## Synchronizacja ofert
 
-### Ręczna synchronizacja ofert konta marketplace
+`POST /marketplace-integrations/:id/listings/synchronize` wymaga `INTEGRATION:UPDATE` i `PRODUCT:UPDATE`. `MarketplaceOffersController` używa wspólnego `createNdjsonStream`, a `MarketplaceOffersService` wybiera `createMarketplaceAdapter(channel).offers`. Brak adaptera ofert daje HTTP 400 przed rozpoczęciem strumienia.
 
-`POST /marketplace-integrations/:id/listings/synchronize` wymaga `INTEGRATION:UPDATE` oraz `PRODUCT:UPDATE`. Przycisk „Synchronizuj oferty” i komponent postępu są wspólne dla kont marketplace. `MarketplaceIntegrationController.synchronizeListings()` korzysta ze wspólnego `createNdjsonStream`; zdarzenia `progress`, `complete`, `heartbeat` i `error` są odczytywane przez istniejący frontendowy `readNdjsonStream`. Po zakończeniu panel odświeża produkty, listę kont i audyt. Bez XLSX i bez uruchamiania synchronizacji przy starcie serwera. Osobne trasy Allegro służą wyłącznie OAuth.
+Adapter Allegro pobiera `GET /sale/offers` stronami po 1000 pozycji i mapuje je na wspólny kontrakt: `externalId`, `externalReference`, `totalCount` i `nextOffset`. Brak sygnatury daje `externalReference = null`. Odczyt uwzględnia wszystkie statusy publikacji. Stronicowanie pozostaje odpowiedzialnością adaptera; serwis przekazuje offset, nie wymusza wielkości strony.
 
-`MarketplaceIntegrationService.synchronizeListings()` odczytuje zapisane konto i wybiera adapter przez `createMarketplaceAdapter(integration.channel)`. Przekazuje kontekst konta oraz offset do `adapter.getListings()`, a wielkość strony pozostawia adapterowi. Obecnie odczyt ofert implementuje tylko Allegro; pozostałe kanały zwracają HTTP 400 z komunikatem o braku obsługi, przed rozpoczęciem strumienia. Dodanie obsługi kolejnego kanału wymaga implementacji `getListings()` w jego adapterze, bez nowych tras, serwisu synchronizacji lub komponentu postępu.
+`MarketplaceOffersRepository.linkListings()` zapisuje powiązania w transakcjach po 100 ofert. Dopasowanie jest dokładne po SKU i zewnętrznym identyfikatorze po przycięciu skrajnych spacji; w Allegro jest nim sygnatura `external.id`. Istniejące powiązania nie są przepinane. Brak produktu, brak SKU, niejednoznaczność i usunięte rekordy trafiają do podsumowania. Synchronizacja nie tworzy produktów ani nie zmienia danych na marketplace.
 
-`MarketplaceIntegrationRepository.linkListings()` zapisuje powiązania na kanale danego konta w transakcjach po 100 ofert. Dopasowanie jest dokładne po SKU i `externalReference` po usunięciu skrajnych spacji; bez dopasowania po tytule lub EAN. Adapter odpowiada za wskazanie identyfikatora używanego jako SKU; w Allegro jest to sygnatura `external.id`. Istniejące powiązania pozostają bez zmian, a identyfikator wskazujący inny aktywny produkt jest konfliktem. Nie przywracamy usuniętych powiązań, nie tworzymy produktów ani powiązań dla nieznanych SKU i nie wysyłamy zmian do marketplace. Flagi legacy, wersje treści, stan synchronizacji treści i dopasowania pojazdów pozostają bez zmian.
+Zachowujemy dotychczasowe statusy, wersje treści, flagi legacy i dopasowania pojazdów. Rozdzielenie ich znaczenia i rozbudowa modelu oferty są osobnymi etapami prac.
 
-Podsumowanie zawiera liczbę nowych i istniejących powiązań, brakujących SKU, niedopasowanych produktów i konfliktów oraz pierwsze 20 przykładów pominięć. Zapisy nowych powiązań i wpisy audytu produktu są zatwierdzane razem. Powtórzenie przebiegu nie dubluje istniejących ofert. Nie usuwamy powiązań nieobecnych w pobranej liście. Lista z paginacją offsetową może zmieniać się podczas pobierania; powtórzone ID są pomijane, ale przebieg nie jest migawką konta z jednej chwili.
+Strumień emituje `progress`, `complete`, `heartbeat` i `error`. Podsumowanie zawiera liczniki i pierwsze 20 przykładów pominięć. Zapisy nowych powiązań oraz audyt produktu są zatwierdzane razem. Powtórzenie przebiegu nie dubluje istniejących ofert; nie usuwa też powiązań nieobecnych w pobranej liście. Paginacja offsetowa nie daje migawki konta z jednej chwili, dlatego pomijamy powtórzone ID.
 
-Synchronizacja nie ma obecnie blokady równoległych przebiegów. Transakcje blokują konto i dopasowane produkty na czas zapisu. Pomiędzy stronami jest co najmniej 250 ms przerwy. Po `429` serwis ponawia tę samą stronę maksymalnie trzy razy z opóźnieniami 60, 120 i 180 sekund; postęp informuje o oczekiwaniu. Nie zastępuje to wspólnego limitera wszystkich operacji korzystających z tego samego Client ID. Zamknięcie połączenia przerywa kolejne operacje; wcześniej zatwierdzone powiązania pozostają w bazie. Modal blokuje zamykanie i nawigację podczas przebiegu. Ostatni pomyślny przebieg aktualizuje `lastSuccessfulSyncAt`; przerwany zapisuje bezpieczną diagnostykę błędu.
+Synchronizacja nie ma blokady równoległych przebiegów. Transakcje nadal chronią zapis i sprawdzają konto. Między stronami jest co najmniej 250 ms przerwy; po HTTP 429 serwis ponawia tę samą stronę maksymalnie trzy razy po 60, 120 i 180 sekundach. Rozłączenie przerywa kolejne operacje bez cofania wcześniej zatwierdzonych powiązań. Ostatni pomyślny przebieg aktualizuje `lastSuccessfulSyncAt`; niepowodzenie zapisuje bezpieczną diagnostykę.
 
-Pliki tras są w `marketplaceIntegrations/routes/`. Loader i generator OpenAPI pomijają dokładny segment katalogu `routes`, więc adresy nadal zaczynają się od `/marketplace-integrations`. Logi tras używają separatorów URL również na Windows.
+## Frontend
 
-## Dodawanie kolejnego dostawcy
+Zachowujemy istniejący podział projektu na `pages`, `api` i `types`. W każdym z odpowiednich katalogów integracji istnieją obszary `accounts` i `offers`:
 
-1. Dodaj implementację `MarketplaceAdapter` w `adapters/<channel>/<channel>.adapter.ts`. Kontrakt obejmuje `prepareConfiguration(input, integrationId)` oraz `checkConnection(context)`. Pierwsza metoda przygotowuje szyfrowaną konfigurację po weryfikacji danych konta. Przy OAuth wymienia kod na tokeny, a przy pozostałych kanałach korzysta bezpośrednio z checkConnection. `checkConnection` zwraca `Promise<MarketplaceAccountData>`: nazwę, tożsamość i zwalidowane ustawienia konta. Allegro może przy tej operacji odświeżyć i zapisać tokeny, a wspólny serwis zapisuje wynik diagnostyki. Kontekst zawiera dane potrzebne przez poszczególne adaptery: opcjonalny odszyfrowany klucz API lub login i odszyfrowane hasło, środowisko oraz zapisany `baseUrl`, opcjonalny `market`, lokalny `integrationId` (Allegro odczytuje aktualną konfigurację i tokeny przez repozytorium). Każdy adapter waliduje swój wymagany zestaw danych. Kontrakt przygotowanej konfiguracji obejmuje również zaszyfrowane access/refresh tokeny i termin ważności.
-2. Dodaj schemat Zod konfiguracji dostawcy i przygotowanie danych dostępowych po stronie serwera. Nie przekazuj zaszyfrowanych pól bezpośrednio do klienta API ani sekretów do panelu i logów.
-3. Rozszerz `marketplaceAdapter.factory.ts`: zwykłą funkcję wybierającą adapter według `MarketplaceIntegrationChannel`. Nieobsługiwane kanały jawnie odrzucają operację.
-4. Przy tworzeniu konta serwis generuje jego identyfikator przed szyfrowaniem. Przy kolejnych operacjach pobiera konto z bazy. Konfiguracja i dane dostępowe dotyczą konkretnego konta; nie przechowuj jednego globalnego adaptera z tokenem dla całego kanału.
-5. Dodaj endpoint operacji z odpowiednimi uprawnieniami i aktualizacją diagnostyki konta. Długie synchronizacje wykorzystają istniejący BullMQ; zadania przekazują identyfikatory, a aktualne konto jest pobierane przy wykonaniu.
+- `pages/integrations/marketplace/accounts/` zawiera stronę kont, ich szczegóły i formularze konfiguracji dostawców.
+- `pages/integrations/marketplace/offers/components/MarketplaceOffersSync.tsx` zawiera wspólny postęp i podsumowanie synchronizacji, osadzane w szczegółach konta.
+- `pages/integrations/marketplace/providers/MarketplaceLogo.tsx` jest wspólną prezentacją dostawcy.
+- `api/marketplaceIntegrations/accounts/` zawiera klienta kont i klientów konfiguracji poszczególnych platform, a `offers/` klienta synchronizacji i czytnik zdarzeń NDJSON oparty na istniejącym `readNdjsonStream`.
+- `types/marketplaceIntegrations/accounts/` i `offers/` zawierają kontrakty swoich obszarów; wspólny schemat URL jest w `providers/`.
 
-Nie dodawaj osobnych modeli Prisma dla każdego kanału, pustych klientów API ani wspólnej klasy bazowej bez rzeczywistej potrzeby. Kontrakt rozszerzamy wraz z kolejnymi wdrażanymi operacjami. Wspólny `IntegrationEnvironment` może później służyć również integracjom kurierskim, które otrzymają własny kontrakt.
+Frontend nie ma fabryki adapterów i nie komunikuje się bezpośrednio z API dostawców. Adres strony `/integrations/marketplace`, klucze cache zapytań i zachowanie formularzy pozostają bez zmian.
+
+## Dodawanie kolejnych operacji
+
+Operację konta lub oferty dodaj do istniejącego obszaru, bez osobnego folderu operacji. Kontrakt adaptera umieść w typach tego obszaru, implementację i metodę klienta w jego `adapters/<channel>/`, a mechanizmy wspólne dostawcy w `providers/<channel>/`.
+
+Przy dodawaniu obsługi ofert kolejnego dostawcy zaimplementuj `MarketplaceOffersAdapter` i dodaj jego instancję jako `offers` w istniejącej fabryce. Nie zmieniaj wspólnego serwisu ani frontendu, jeżeli kontrakt i przebieg pozostają takie same. Nie dodawaj metod na zapas, pustych implementacji ani wspólnej klasy bazowej.
 
 ## Konfiguracja Allegro
 
@@ -105,10 +105,10 @@ Nie dodawaj osobnych modeli Prisma dla każdego kanału, pustych klientów API a
 - Kod wymieniamy natychmiast na tokeny (kod Allegro jest ważny tylko 10 sekund). Token endpoint otrzymuje POST z formularzem URL-encoded i nagłówkiem Basic z Client ID oraz Client Secret podanymi w formularzu. Żądanie ma limit 10 sekund i nie śledzi przekierowań. Surowe błędy Allegro nie trafiają do panelu ani logów.
 - Tożsamość sprzedawcy pochodzi z [GET /me](https://developer.allegro.pl/documentation/#operation/meGET): `id` zapisujemy w `externalAccountId`, a `login` w `name` i `externalUsername`. Jedno konto jest jedną integracją. Tworzenie korzysta ze wspólnego serwisu, audytu i kontroli duplikatów. Ponowne połączenie wymaga tego samego ID sprzedawcy, zachowuje lokalne ID integracji, oferty i `isEnabled`.
 - Client ID zapisujemy w `encryptedApiKey`, a Client Secret w `encryptedPassword`, przez istniejące AES-GCM z kontekstami `marketplace:<id>:encryptedApiKey` i `marketplace:<id>:encryptedPassword`. Tokeny są szyfrowane analogicznie w `encryptedAccessToken` i `encryptedRefreshToken`. Termin ważności jest liczony z `expires_in`. Odpowiedzi panelu i audyt nie zawierają sekretów ani szyfrogramów.
-- Operacje zapisanej integracji przechodzą przez `AllegroOAuthService.withAccessToken(integrationId, operation)`. Metoda pobiera aktualną konfigurację i token przez prywatne `getAccessToken()`, a właściwe żądanie do API wykonuje po zwolnieniu blokady. `checkConnection` korzysta z niej do `GET /me`; kolejne operacje adaptera powinny używać tej samej metody. Pierwsze pobranie konta po wymianie kodu odbywa się przed utworzeniem rekordu i korzysta bezpośrednio z nowo otrzymanego tokenu.
-- `getAccessToken()` używa istniejącego `MarketplaceIntegrationRepository.withTokenRefreshLock()`. Transakcja blokuje rekord przez `SELECT ... FOR UPDATE`, po czym `findForTokenRefresh()` ponownie odczytuje konfigurację. Jeśli access token jest ważny dłużej niż 60 sekund i nie jest tokenem odrzuconym przez API, zostaje użyty ponownie. W przeciwnym razie serwis OAuth odszyfrowuje Client ID, Client Secret i refresh token, wywołuje `AllegroOAuthApiClient.refreshTokens()` i zapisuje zaszyfrowaną nową parę wraz z `accessTokenExpiresAt` przez `updateTokens()` w tej samej transakcji. Blokada działa między procesami API/workera oraz serializuje zapis z ponowną autoryzacją i usuwaniem. Limit oczekiwania na blokadę wynosi 10 sekund, transakcji 25 sekund, a pojedynczego żądania HTTP 10 sekund. Dzięki temu oczekiwanie na blokadę pozostawia czas na refresh i zapis przed końcem transakcji.
-- Wyłącznie `401` z właściwego API uruchamia jedną próbę uzyskania nowego tokenu i jedno ponowienie operacji. Serwis OAuth przekazuje poprzednio odrzucony token do `getAccessToken()`: jeśli inny proces wymienił go wcześniej, używana jest aktualna wersja. Błędy endpointu tokenów i ponowionego żądania nie uruchamiają kolejnego refreshu. `403`, `429`, błędy sieci i serwera nie są podstawą do automatycznego ponowienia.
-- `AllegroOAuthApiClient.refreshTokens()` wykonuje POST pod `/auth/oauth/token` z `grant_type=refresh_token` i Basic z danych aplikacji zapisanych na integracji. `invalid_grant` wymaga ponownego połączenia, a `invalid_client` sprawdzenia Client ID/Client Secret. Inne błędy zachowują dotychczasowe dane dostępowe i korzystają ze wspólnej diagnostyki. Surowe odpowiedzi OAuth nie są ujawniane. Nie dodajemy serwisu, repozytorium, endpointu ani zadania cyklicznego dla tokenów. Frontend daje sprawdzaniu połączenia 90 sekund na oczekiwanie na blokadę, refresh i jednorazowe ponowienie.
+- Operacje zapisanej integracji przechodzą przez `AllegroAccessTokenProvider.withAccessToken(integrationId, operation)`. Metoda pobiera aktualną konfigurację i token przez prywatne `getAccessToken()`, a właściwe żądanie do API wykonuje po zwolnieniu blokady. `checkConnection` korzysta z niej do `GET /me`; kolejne operacje adaptera powinny używać tej samej metody. Pierwsze pobranie konta po wymianie kodu odbywa się przed utworzeniem rekordu i korzysta bezpośrednio z nowo otrzymanego tokenu.
+- `getAccessToken()` używa istniejącego `MarketplaceAccountsRepository.withTokenRefreshLock()`. Transakcja blokuje rekord przez `SELECT ... FOR UPDATE`, po czym `findForTokenRefresh()` ponownie odczytuje konfigurację. Jeśli access token jest ważny dłużej niż 60 sekund i nie jest tokenem odrzuconym przez API, zostaje użyty ponownie. W przeciwnym razie provider tokenu odszyfrowuje Client ID, Client Secret i refresh token, wywołuje `AllegroTokenApiClient.refreshTokens()` i zapisuje zaszyfrowaną nową parę wraz z `accessTokenExpiresAt` przez `updateTokens()` w tej samej transakcji. Blokada działa między procesami API/workera oraz serializuje zapis z ponowną autoryzacją i usuwaniem. Limit oczekiwania na blokadę wynosi 10 sekund, transakcji 25 sekund, a pojedynczego żądania HTTP 10 sekund. Dzięki temu oczekiwanie na blokadę pozostawia czas na refresh i zapis przed końcem transakcji.
+- Wyłącznie `401` z właściwego API uruchamia jedną próbę uzyskania nowego tokenu i jedno ponowienie operacji. Provider tokenu przekazuje poprzednio odrzucony token do `getAccessToken()`: jeśli inny proces wymienił go wcześniej, używana jest aktualna wersja. Błędy endpointu tokenów i ponowionego żądania nie uruchamiają kolejnego refreshu. `403`, `429`, błędy sieci i serwera nie są podstawą do automatycznego ponowienia.
+- `AllegroTokenApiClient.refreshTokens()` wykonuje POST pod `/auth/oauth/token` z `grant_type=refresh_token` i Basic z danych aplikacji zapisanych na integracji. `invalid_grant` wymaga ponownego połączenia, a `invalid_client` sprawdzenia Client ID/Client Secret. Inne błędy zachowują dotychczasowe dane dostępowe i korzystają ze wspólnej diagnostyki. Surowe odpowiedzi OAuth nie są ujawniane. Odświeżanie jest częścią providera, bez osobnego endpointu ani zadania cyklicznego dla tokenów. Frontend daje sprawdzaniu połączenia 90 sekund na oczekiwanie na blokadę, refresh i jednorazowe ponowienie.
 - Przycisk sprawdzania połączenia zachowuje wspólną diagnostykę `CONNECTED`/`ERROR`. Usuwanie korzysta ze wspólnej transakcji i usuwa lokalne dane aplikacji oraz tokeny; nie odwołuje zdalnie zgody Allegro. Brak zmian schematu Prisma i migracji.
 
 ## Konfiguracja ERLI
@@ -119,13 +119,13 @@ Nie dodawaj osobnych modeli Prisma dla każdego kanału, pustych klientów API a
 - [ERLI wymaga klucza API w nagłówku Authorization: Bearer](https://erli.pl/svc/shop-api/doc/). Klient ma limit czasu 10 sekund, nie podąża za przekierowaniami i nie ujawnia tokenu ani surowej odpowiedzi w błędach. Odrzucony token zwraca lokalne `422`, bez wylogowywania użytkownika panelu; limit ERLI zwraca `429`.
 - Przy błędzie API lub walidacji odpowiedzi nowe konto nie jest zapisywane. Ponowne dodanie tego samego sklepu odrzuca wspólna walidacja duplikatów.
 - Repozytorium zwraca wyłącznie jawną projekcję bez sekretów. Odpowiedź API i log audytowy nie zawierają tokenu ani jego szyfrogramu.
-- Frontend ma osobny formularz `components/erli/ErliConfigurationDialog.tsx`, korzystający ze wspólnych komponentów shadcn/ui. Formularze kolejnych dostawców mogą przyjmować inne dane; nie buduj jednego formularza z rosnącą liczbą warunkowych parametrów.
+- Frontend ma osobny formularz `accounts/components/erli/ErliConfigurationDialog.tsx`, korzystający ze wspólnych komponentów shadcn/ui. Formularze kolejnych dostawców mogą przyjmować inne dane; nie buduj jednego formularza z rosnącą liczbą warunkowych parametrów.
 - Uprawnienie `INTEGRATION:CREATE` jest częścią wspólnej konfiguracji uprawnień. Nie dodajemy osobnej migracji danych dla jego przypisania; obowiązuje istniejący mechanizm seedowania i zarządzania rolami.
-- Klienci HTTP frontendu są rozdzieleni: `src/api/marketplaceIntegrations/MarketplaceIntegrationApiClient.ts` odpowiada za odczyt kont marketplace, sprawdzanie połączenia i usuwanie, `erli/ErliApiClient.ts` za operacje ERLI, `prestashop/PrestashopApiClient.ts` za operacje PrestaShop, a `src/api/imports/ImportsApiClient.ts` za operacje Bolmy. Kolejnych dostawców dodawaj w osobnych podfolderach.
+- Klienci HTTP frontendu są rozdzieleni: `src/api/marketplaceIntegrations/accounts/MarketplaceAccountsApiClient.ts` odpowiada za odczyt kont marketplace, sprawdzanie połączenia i usuwanie, `accounts/erli/ErliAccountsApiClient.ts` za operacje ERLI, `accounts/prestashop/PrestashopAccountsApiClient.ts` za operacje PrestaShop, a `src/api/imports/ImportsApiClient.ts` za operacje Bolmy. Kolejnych dostawców dodawaj w osobnych podfolderach.
 
 ## Konfiguracja PrestaShop
 
-- `prestashop.apiClient.ts` zawiera jawne żądania endpointów. Wspólna funkcja `parsePrestashopResponse(response, schema)` w `prestashop.response.ts` sprawdza status HTTP, odczytuje JSON i waliduje go wskazanym schematem. `prestashop.errors.ts` zachowuje rozpoznane błędy HTTP, a pozostałe błędy połączenia, JSON i walidacji odpowiedzi zamienia na ogólny błąd integracji.
+- `prestashopAccounts.apiClient.ts` zawiera jawne żądania endpointów. Wspólna funkcja `parsePrestashopResponse(response, schema)` w `prestashop.response.ts` sprawdza status HTTP, odczytuje JSON i waliduje go wskazanym schematem. `prestashop.errors.ts` zachowuje rozpoznane błędy HTTP, a pozostałe błędy połączenia, JSON i walidacji odpowiedzi zamienia na ogólny błąd integracji.
 - `POST /marketplace-integrations/PRESTASHOP`, body: `{ "baseUrl": "https://sklep.pl", "apiKey": "..." }`. Wymaga `INTEGRATION:CREATE` i korzysta ze wspólnej fabryki, serwisu, szyfrowania i repozytorium. Klucz wymaga uprawnienia GET do zasobu `shops`.
 - Każda instalacja ma swój adres, przechowywany w istniejącym polu `MarketplaceIntegration.baseUrl`, bez nowej zmiennej `.env`. Przyjmujemy adres sklepu (również w podkatalogu) lub kończący się na `/api/`. Zapisujemy znormalizowany adres API z końcowym ukośnikiem.
 - Adapter pobiera `GET <baseUrl>shops?display=full&output_format=JSON&limit=1`. Zgodnie z ustaleniem wybieramy pierwszy zwrócony sklep, bez selektora multistore. Tak samo działa ponowne `checkConnection`; nie przypinamy odczytu do poprzednio zapisanego ID sklepu.
@@ -152,7 +152,7 @@ Adresy marketplace nie są przechowywane w `.env` ani wybierane automatycznie we
 
 ## Wspólna walidacja duplikatów
 
-Przed zapisem `MarketplaceIntegrationService.createIntegration` wywołuje `MarketplaceIntegrationRepository.findExisting`. Sprawdzamy kanał, środowisko, rynek i adres API. Dla kont ze zdalnym ID sprawdzamy dodatkowo to ID, a przy jego braku nazwę użytkownika bez rozróżniania wielkości liter (eMAG). Usunięte wpisy są pomijane. Duplikat zwraca HTTP 409 dla każdego dostawcy. To zwykła walidacja w aplikacji, zgodna z pozostałymi modułami; nie dodajemy specjalnych blokad SQL ani migracji.
+Przed zapisem `MarketplaceAccountsService.createIntegration` wywołuje `MarketplaceAccountsRepository.findExisting`. Sprawdzamy kanał, środowisko, rynek i adres API. Dla kont ze zdalnym ID sprawdzamy dodatkowo to ID, a przy jego braku nazwę użytkownika bez rozróżniania wielkości liter (eMAG). Usunięte wpisy są pomijane. Duplikat zwraca HTTP 409 dla każdego dostawcy. To zwykła walidacja w aplikacji, zgodna z pozostałymi modułami; nie dodajemy specjalnych blokad SQL ani migracji.
 
 ## Sprawdzanie połączenia i odświeżanie danych
 
