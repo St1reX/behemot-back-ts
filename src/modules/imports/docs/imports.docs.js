@@ -108,6 +108,25 @@ module.exports = {
                 responses: { ...optimaReportResponse, 422: { description: 'Nieprawidłowy identyfikator przebiegu.' } },
             },
         },
+        '/imports/optima/status': {
+            get: {
+                tags: ['Imports'], summary: 'Sprawdzenie połączenia z bazą Optimy', security,
+                description: 'Dostępne dla zalogowanego użytkownika. Wykonuje SELECT 1 przez istniejącą pulę SQL Server. Nie zwraca konfiguracji ani szczegółów błędów połączenia.',
+                responses: {
+                    200: { description: 'Baza dostępna.', content: { 'application/json': { schema: {
+                        type: 'object', properties: { status: { type: 'string', enum: ['ok'] }, components: {
+                            type: 'object', properties: { database: { type: 'string', enum: ['ok'] } },
+                        } },
+                    } } } },
+                    503: { description: 'Baza niedostępna lub brak konfiguracji.', content: { 'application/json': { schema: {
+                        type: 'object', properties: { status: { type: 'string', enum: ['error'] }, components: {
+                            type: 'object', properties: { database: { type: 'string', enum: ['error'] } },
+                        } },
+                    } } } },
+                    401: { description: 'Brak sesji.' },
+                },
+            },
+        },
         '/imports/bolma/status': {
             get: {
                 tags: ['Imports'], summary: 'Sprawdzenie połączenia z katalogiem Bolmy', security,

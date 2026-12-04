@@ -7,6 +7,7 @@ import { CreateProductDTO, UpdateProductDTO } from '../schemas/product.schema';
 const productSelect = {
     id: true,
     isLegacy: true,
+    isManagedByBehemot: true,
     contentVersion: true,
     imagesUrls: true,
     descriptionImagesUrls: true,
@@ -151,7 +152,7 @@ export class ProductRepository {
             const { productFitments, ...data } = productData;
             const fitments = await validateProductFitments(tx, productFitments ?? []);
             return tx.product.create({
-                data: { ...data, isLegacy: false, contentVersion: PRODUCT_CONTENT_VERSIONS.INITIAL, productFitments: { create: fitments.map(({ id: _id, ...fitment }) => fitment) } },
+                data: { ...data, isLegacy: false, isManagedByBehemot: data.isManagedByBehemot ?? true, contentVersion: PRODUCT_CONTENT_VERSIONS.INITIAL, productFitments: { create: fitments.map(({ id: _id, ...fitment }) => fitment) } },
                 select: productSelect,
             });
         });

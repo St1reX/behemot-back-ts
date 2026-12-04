@@ -89,6 +89,7 @@ W przypadku instancji nazwanej należy podać jej rzeczywisty port TCP. Brak ust
 
 ### API, postęp i raporty
 
+- `GET /imports/optima/status` — status połączenia dla zalogowanego użytkownika (kafelek pulpitu). Wykonuje `SELECT 1` przez istniejącą pulę SQL Server, korzystając z jej limitów czasu połączenia i zapytań. Zwraca 200 i `status: ok` lub 503 i `status: error`, bez ujawniania danych dostępowych; brak konfiguracji oznacza niedostępność.
 - `GET /imports/optima/configuration` — konfiguracja bez sekretów i bez łączenia się z SQL Server, `INTEGRATION:READ`.
 - `POST /imports/optima/products` — `{ confirmed: true }`, wymaga `INTEGRATION:READ`, `INTEGRATION:UPDATE`, `PRODUCT:UPDATE`. Odpowiedź `application/x-ndjson`.
 - `GET /imports/optima/products/report/latest` — najnowszy gotowy XLSX, `INTEGRATION:READ`.

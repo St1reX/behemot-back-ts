@@ -15,6 +15,15 @@ import { bolmaImportConfiguration, optimaImportConfiguration } from './config/im
 import type { ImportSource, BolmaConfiguration, ProductImportResult, OptimaConfiguration, ProductImportProgress, ProductImportCompletion } from './types/imports.types';
 
 export class ImportsService {
+    static async getOptimaStatus() {
+        try {
+            await OptimaImportRepository.checkConnection();
+            return { status: 'ok', components: { database: 'ok' } } as const;
+        } catch {
+            return { status: 'error', components: { database: 'error' } } as const;
+        }
+    }
+
     static async getBolmaStatus() {
         try {
             await BolmaImportRepository.checkConnection();

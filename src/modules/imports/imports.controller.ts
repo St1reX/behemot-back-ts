@@ -6,6 +6,16 @@ import { appWinston } from '../../config/logger/appWinston';
 import { createNdjsonStream } from '../../shared/utils/ndjsonStream';
 
 export class ImportsController {
+    static async getOptimaStatus(_req: Request, res: Response, next: NextFunction) {
+        try {
+            const status = await ImportsService.getOptimaStatus();
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(status.status === 'ok' ? 200 : 503).json(status);
+        } catch (error) {
+            next(error);
+        }
+    }
+
     static async getBolmaStatus(_req: Request, res: Response, next: NextFunction) {
         try {
             const status = await ImportsService.getBolmaStatus();

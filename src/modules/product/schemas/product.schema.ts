@@ -11,6 +11,7 @@ const imageUrlSchema = z.string().url().refine((url) => /^https?:\/\//i.test(url
 export const ProductIdSchema = IdParamsSchema;
 
 export const CreateProductSchema = z.object({
+    isManagedByBehemot: z.boolean().optional(),
     imagesUrls: z.array(imageUrlSchema),
     descriptionImagesUrls: z.array(imageUrlSchema),
     price: decimalSchema,
@@ -68,7 +69,7 @@ export const CreateProductRequestSchema = z.preprocess((body, context) => {
 export const UpdateProductRequestSchema = CreateProductRequestSchema;
 
 // Internal import contract; it is deliberately not exposed by product routes.
-export const ImportProductSchema = CreateProductSchema.extend({
+export const ImportProductSchema = CreateProductSchema.omit({ isManagedByBehemot: true }).extend({
     price: decimalSchema.nullable().default(null),
     quantity: z.number().int().nonnegative().nullable().default(null),
     side: z.nativeEnum(ProductSide).nullable().default(null),

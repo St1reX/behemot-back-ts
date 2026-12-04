@@ -17,6 +17,7 @@ const fitmentInput = object({
 });
 fitmentInput.required = ['isPrimary'];
 const body = object({
+  isManagedByBehemot: { type: 'boolean', description: 'Management mode, independent of imported origin. Defaults to true on creation through the product API. Omission on update preserves the current value. Does not trigger marketplace synchronization yet.' },
   imagesUrls: { type: 'array', items: { ...text, format: 'uri' } },
   descriptionImagesUrls: { type: 'array', items: { ...text, format: 'uri' } },
   price: decimal,
@@ -32,7 +33,7 @@ const body = object({
   warehouseId: uuid, listingTemplateId: uuid, departmentId: uuid, producerId: uuid,
   productFitments: { type: 'array', items: fitmentInput, description: 'Optional full replacement of fitments, saved atomically with the product. Keep IDs of existing fitments. A non-empty list must have exactly one primary fitment.' },
 });
-body.required = body.required.filter((field) => !['customSummary', 'customDescription', 'productFitments'].includes(field));
+body.required = body.required.filter((field) => !['isManagedByBehemot', 'customSummary', 'customDescription', 'productFitments'].includes(field));
 const fields = { ...body.properties };
 for (const field of ['warehouseId', 'listingTemplateId', 'departmentId', 'producerId']) {
   delete fields[field];

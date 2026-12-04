@@ -14,6 +14,11 @@ import type { RowDataPacket } from 'mysql2/promise';
 import { env } from '../../../config/env';
 
 export class OptimaImportRepository {
+    static async checkConnection(): Promise<void> {
+        const pool = await getOptimaDatabasePool();
+        await pool.request().query('SELECT 1');
+    }
+
     static async readTargetSkus(): Promise<string[]> {
         const [rows] = await bolmaDatabasePool.query<(RowDataPacket & { sku: string | null })[]>({
             sql: 'SELECT DISTINCT nr_kat AS sku FROM products WHERE status = ?',

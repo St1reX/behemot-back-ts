@@ -3,6 +3,7 @@ import type { MarketplaceIntegrationChannel, IntegrationSyncStatus, ListingPubli
 export interface ProductResponse {
     id: string;
     isLegacy: boolean;
+    isManagedByBehemot: boolean;
     contentVersion: number;
     title: string | null;
     summary: string | null;

@@ -290,6 +290,7 @@ model Product {
   id String @id @default(uuid())
 
   isLegacy Boolean @default(false)
+  isManagedByBehemot Boolean @default(false)
   contentVersion Int @default(1)
 
   imagesUrls            String[]

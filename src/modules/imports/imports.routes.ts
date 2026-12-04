@@ -10,6 +10,7 @@ const router = Router();
 
 router.use(requireAuth);
 router.get('/bolma/status', ImportsController.getBolmaStatus);
+router.get('/optima/status', ImportsController.getOptimaStatus);
 router.use(requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.READ}`));
 router.get('/bolma/configuration', ImportsController.getBolmaConfiguration);
 router.post('/bolma/products', ...importsAccess.importBolmaProducts, ImportsController.importBolmaProducts);
