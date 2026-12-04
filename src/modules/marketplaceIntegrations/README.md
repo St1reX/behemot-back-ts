@@ -6,16 +6,17 @@ Ten dokument opisuje uzgodniony podział modułu. Przed dodaniem obsługi kolejn
 
 Panel pobiera konta marketplace oraz konfigurację Bolmy osobnymi zapytaniami. Dostępne są połączenie MySQL Bolmy, dodawanie kont Allegro, ERLI, PrestaShop i eMAG oraz usuwanie kont marketplace z ich ofertami. Asynchroniczny kontrakt `MarketplaceAdapter.prepareConfiguration()` obejmuje walidację tokenu, pobranie danych sklepu z API i przygotowanie szyfrowanej konfiguracji. Konto jest zapisywane ze statusem `CONNECTED` dopiero po sukcesie odczytu danych konta z API dostawcy.
 
-Ponowna weryfikacja i odświeżanie danych istniejących kont Allegro, ERLI, PrestaShop i eMAG są dostępne przez wspólny kontrakt `MarketplaceAdapter.checkConnection(context)`. Adaptery współdzielą odczyt i mapowanie danych konta przy dodawaniu i sprawdzaniu połączenia. Allegro obsługuje OAuth2 Authorization Code i automatyczne odświeżanie tokenów przy korzystaniu z integracji; pozostałe kanały korzystają z własnych danych dostępowych. Synchronizacja ofert nie jest jeszcze zaimplementowana.
+Ponowna weryfikacja i odświeżanie danych istniejących kont Allegro, ERLI, PrestaShop i eMAG są dostępne przez wspólny kontrakt `MarketplaceAdapter.checkConnection(context)`. Adaptery współdzielą odczyt i mapowanie danych konta przy dodawaniu i sprawdzaniu połączenia. Allegro obsługuje OAuth2 Authorization Code i automatyczne odświeżanie tokenów przy korzystaniu z integracji; pozostałe kanały korzystają z własnych danych dostępowych. Allegro umożliwia ręczne pobranie ofert i zbudowanie lokalnych powiązań z produktami. Aktualizowanie zdalnych ofert pozostaje wyłączone.
 
 ```text
 modules/
 ├── imports/                       # import katalogu produktów, obecnie z MySQL Bolmy
 └── marketplaceIntegrations/
-    ├── marketplaceIntegration.routes.ts
+    ├── routes/
+    │   ├── marketplaceIntegration.routes.ts
+    │   └── allegro.routes.ts      # /marketplace-integrations/allegro/*
     ├── marketplaceIntegration.controller.ts
     ├── marketplaceIntegration.service.ts
-    ├── allegro.routes.ts          # /marketplace-integrations/allegro/*
     ├── marketplaceAdapter.factory.ts
     ├── docs/
     ├── repositories/
@@ -65,8 +66,22 @@ Opcjonalna metoda `MarketplaceAdapter.getListings(context, options)` pobiera jed
 
 - `AllegroAdapter.getListings()` korzysta z istniejącego `withAccessToken()` oraz `AllegroApiClient.getOffers()`, który wykonuje [GET /sale/offers](https://developer.allegro.pl/documentation/#operation/searchOffersUsingGET). Domyślna strona ma 1000 ofert, początkowy offset to 0. Parametry i odpowiedź są walidowane przez Zod. Nie filtrujemy statusów publikacji, więc uwzględniamy także oferty zakończone i nieaktywne.
 - Wynik zawiera `listings` z `externalId` (ID oferty) i `externalReference` (sygnatura `external.id`, a nie ID oferty), `totalCount` oraz `nextOffset`. Wartość `nextOffset = null` oznacza koniec listy. Brak sygnatury daje `externalReference = null`; nie pomijamy takiej oferty. Sygnatura może posłużyć do dopasowania SKU, ale jej znaczenie musi wynikać z danych konta.
-- Każde wywołanie pobiera tylko jedną stronę. Nie ma pętli pobierającej całe konto, zapisu `ProductExternalListing`, nowego endpointu ani automatycznego uruchamiania pobierania. Błąd `429` jest przekazywany do wywołującego przez istniejącą obsługę błędów; metoda nie wykonuje natychmiastowych ponowień.
+- Każde wywołanie adaptera pobiera tylko jedną stronę. Błąd `429` jest przekazywany do wywołującego przez istniejącą obsługę błędów; adapter nie wykonuje natychmiastowych ponowień.
 - OAuth prosi o `allegro:api:sale:offers:read` obok odczytu profilu. Istniejące konta autoryzowane wyłącznie do profilu wymagają ponownego połączenia i zgody na odczyt ofert. Odświeżenie tokenu nie rozszerza zakresu zgody.
+
+### Ręczna synchronizacja ofert konta marketplace
+
+`POST /marketplace-integrations/:id/listings/synchronize` wymaga `INTEGRATION:UPDATE` oraz `PRODUCT:UPDATE`. Przycisk „Synchronizuj oferty” i komponent postępu są wspólne dla kont marketplace. `MarketplaceIntegrationController.synchronizeListings()` korzysta ze wspólnego `createNdjsonStream`; zdarzenia `progress`, `complete`, `heartbeat` i `error` są odczytywane przez istniejący frontendowy `readNdjsonStream`. Po zakończeniu panel odświeża produkty, listę kont i audyt. Bez XLSX i bez uruchamiania synchronizacji przy starcie serwera. Osobne trasy Allegro służą wyłącznie OAuth.
+
+`MarketplaceIntegrationService.synchronizeListings()` odczytuje zapisane konto i wybiera adapter przez `createMarketplaceAdapter(integration.channel)`. Przekazuje kontekst konta oraz offset do `adapter.getListings()`, a wielkość strony pozostawia adapterowi. Obecnie odczyt ofert implementuje tylko Allegro; pozostałe kanały zwracają HTTP 400 z komunikatem o braku obsługi, przed rozpoczęciem strumienia. Dodanie obsługi kolejnego kanału wymaga implementacji `getListings()` w jego adapterze, bez nowych tras, serwisu synchronizacji lub komponentu postępu.
+
+`MarketplaceIntegrationRepository.linkListings()` zapisuje powiązania na kanale danego konta w transakcjach po 100 ofert. Dopasowanie jest dokładne po SKU i `externalReference` po usunięciu skrajnych spacji; bez dopasowania po tytule lub EAN. Adapter odpowiada za wskazanie identyfikatora używanego jako SKU; w Allegro jest to sygnatura `external.id`. Istniejące powiązania pozostają bez zmian, a identyfikator wskazujący inny aktywny produkt jest konfliktem. Nie przywracamy usuniętych powiązań, nie tworzymy produktów ani powiązań dla nieznanych SKU i nie wysyłamy zmian do marketplace. Flagi legacy, wersje treści, stan synchronizacji treści i dopasowania pojazdów pozostają bez zmian.
+
+Podsumowanie zawiera liczbę nowych i istniejących powiązań, brakujących SKU, niedopasowanych produktów i konfliktów oraz pierwsze 20 przykładów pominięć. Zapisy nowych powiązań i wpisy audytu produktu są zatwierdzane razem. Powtórzenie przebiegu nie dubluje istniejących ofert. Nie usuwamy powiązań nieobecnych w pobranej liście. Lista z paginacją offsetową może zmieniać się podczas pobierania; powtórzone ID są pomijane, ale przebieg nie jest migawką konta z jednej chwili.
+
+Synchronizacja nie ma obecnie blokady równoległych przebiegów. Transakcje blokują konto i dopasowane produkty na czas zapisu. Pomiędzy stronami jest co najmniej 250 ms przerwy. Po `429` serwis ponawia tę samą stronę maksymalnie trzy razy z opóźnieniami 60, 120 i 180 sekund; postęp informuje o oczekiwaniu. Nie zastępuje to wspólnego limitera wszystkich operacji korzystających z tego samego Client ID. Zamknięcie połączenia przerywa kolejne operacje; wcześniej zatwierdzone powiązania pozostają w bazie. Modal blokuje zamykanie i nawigację podczas przebiegu. Ostatni pomyślny przebieg aktualizuje `lastSuccessfulSyncAt`; przerwany zapisuje bezpieczną diagnostykę błędu.
+
+Pliki tras są w `marketplaceIntegrations/routes/`. Loader i generator OpenAPI pomijają dokładny segment katalogu `routes`, więc adresy nadal zaczynają się od `/marketplace-integrations`. Logi tras używają separatorów URL również na Windows.
 
 ## Dodawanie kolejnego dostawcy
 

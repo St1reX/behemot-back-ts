@@ -10,7 +10,6 @@ export async function loadRoutes(app: Express) {
         cwd: modulesPath,
         absolute: true,
     });
-    console.log(routeFiles);
 
     for (const file of routeFiles) {
         try {
@@ -20,6 +19,7 @@ export async function loadRoutes(app: Express) {
                 let routePath = path
                     .relative(modulesPath, path.dirname(file))
                     .split(path.sep)
+                    .filter((segment) => segment !== 'routes')
                     .join('/');
                 const router = moduleRoutes.default;
 
@@ -35,9 +35,9 @@ export async function loadRoutes(app: Express) {
                         const methods = Object.keys(layer.route.methods)
                             .map((method) => `[${method.toUpperCase()}]`)
                             .join(', ');
-                        const fullPath = path
+                        const fullPath = path.posix
                             .join('/', routePath, layer.route.path)
-                            .replace(/\/$/, '');
+                            .replace(/\/$/, '') || '/';
                         appWinston.info(`Registering ${methods} ${fullPath}`);
                     }
                 });

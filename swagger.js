@@ -33,7 +33,8 @@ const endpointsFiles = fg.sync('./src/modules/**/*.routes.ts');
 // Compare source declarations without importing routes (which would connect to services).
 const declaredOperations = new Set(['get /metrics']);
 for (const file of endpointsFiles) {
-  const modulePath = path.relative('./src/modules', path.dirname(file)).split(path.sep).join('/')
+  const modulePath = path.relative('./src/modules', path.dirname(file)).split(path.sep)
+    .filter((segment) => segment !== 'routes').join('/')
     .replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
   const source = fs.readFileSync(file, 'utf8');
   for (const [, method, route] of source.matchAll(/router\.(get|post|put|patch|delete)\(\s*['"]([^'"]+)['"]/g)) {

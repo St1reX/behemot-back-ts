@@ -4,8 +4,16 @@ import { requirePrivilege } from '../../../middlewares/auth/requirePrivilege';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import { MarketplaceIntegrationController } from '../marketplaceIntegration.controller';
+import { marketplaceIntegrationAccess } from '../access/marketplaceIntegration.access';
 
 const router = Router();
+
+router.post(
+    '/:id/listings/synchronize',
+    requireAuth,
+    ...marketplaceIntegrationAccess.synchronizeListings,
+    MarketplaceIntegrationController.synchronizeListings,
+);
 
 router.get(
     '/',
