@@ -33,4 +33,19 @@ export interface PreparedMarketplaceConfiguration extends MarketplaceAccountData
 export interface MarketplaceAdapter {
     prepareConfiguration(input: unknown, integrationId: string): Promise<PreparedMarketplaceConfiguration>;
     checkConnection(context: MarketplaceConnectionContext): Promise<MarketplaceAccountData>;
+    getListings?(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
+}
+
+export interface MarketplaceListingsPageOptions {
+    limit?: number;
+    offset?: number;
+}
+
+export interface MarketplaceListingsPage {
+    listings: {
+        externalId: string;
+        externalReference: string | null;
+    }[];
+    totalCount: number;
+    nextOffset: number | null;
 }

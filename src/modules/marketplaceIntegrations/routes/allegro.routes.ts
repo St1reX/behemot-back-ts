@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { requireAuth } from '../../middlewares/auth/requireAuth';
-import { requirePrivilege } from '../../middlewares/auth/requirePrivilege';
-import { ACTIONS } from '../../shared/constants/actions';
-import { ENTITIES } from '../../shared/constants/entities';
-import { AllegroController } from './adapters/allegro/oauth/allegro.controller';
+import { requireAuth } from '../../../middlewares/auth/requireAuth';
+import { requirePrivilege } from '../../../middlewares/auth/requirePrivilege';
+import { ACTIONS } from '../../../shared/constants/actions';
+import { ENTITIES } from '../../../shared/constants/entities';
+import { AllegroController } from '../adapters/allegro/oauth/allegro.controller';
 
 const router = Router();
 

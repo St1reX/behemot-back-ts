@@ -1,9 +1,16 @@
 import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import { encryptSecret } from '../../../../shared/utils/secretEncryption';
-import { MarketplaceAccountData, MarketplaceAdapter, MarketplaceConnectionContext, PreparedMarketplaceConfiguration } from '../../types/marketplaceAdapter.types';
+import type {
+    MarketplaceAccountData,
+    MarketplaceAdapter,
+    MarketplaceConnectionContext,
+    MarketplaceListingsPage,
+    MarketplaceListingsPageOptions,
+    PreparedMarketplaceConfiguration,
+} from '../../types/marketplaceAdapter.types';
 import { AllegroApiClient } from './allegro.apiClient';
 import { AllegroOAuthApiClient } from './oauth/allegroOAuth.apiClient';
-import { AllegroConfigurationSchema } from './allegro.schema';
+import { AllegroConfigurationSchema, AllegroOffersQuerySchema } from './allegro.schema';
 import { AllegroOAuthService } from './oauth/allegroOAuth.service';
 
 export class AllegroAdapter implements MarketplaceAdapter {
@@ -38,6 +45,24 @@ export class AllegroAdapter implements MarketplaceAdapter {
             externalAccountId: user.id,
             externalUsername: user.login,
             settings: {},
+        };
+    }
+
+    async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {
+        const integrationId = this.ensureIntegrationId(context.integrationId);
+        const query = AllegroOffersQuerySchema.parse(options);
+        const page = await AllegroOAuthService.withAccessToken(integrationId, (baseUrl, accessToken) =>
+            AllegroApiClient.getOffers(baseUrl, accessToken, query),
+        );
+        const nextOffset = query.offset + page.count;
+
+        return {
+            listings: page.offers.map((offer) => ({
+                externalId: offer.id,
+                externalReference: offer.external?.id ?? null,
+            })),
+            totalCount: page.totalCount,
+            nextOffset: page.count > 0 && nextOffset < page.totalCount ? nextOffset : null,
         };
     }
 

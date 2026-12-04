@@ -83,7 +83,7 @@ module.exports = {
         '/marketplace-integrations/allegro/authorize': {
             post: {
                 tags: ['MarketplaceIntegrations'], summary: 'Start Allegro OAuth2 Authorization Code',
-                description: 'Requires both INTEGRATION:CREATE and INTEGRATION:UPDATE, enforced by route middleware. Requires API base URL, Client ID and Client Secret from the form. Returns an Allegro authorization URL. Credentials and the server-generated redirect URI are held in encrypted, session-bound state for up to 10 minutes, consumed once, then credentials are stored encrypted on the verified integration. Requests only allegro:api:profile:read. No application credentials are read from the environment.',
+                description: 'Requires both INTEGRATION:CREATE and INTEGRATION:UPDATE, enforced by route middleware. Requires API base URL, Client ID and Client Secret from the form. Returns an Allegro authorization URL. Credentials and the server-generated redirect URI are held in encrypted, session-bound state for up to 10 minutes, consumed once, then credentials are stored encrypted on the verified integration. Requests allegro:api:profile:read and allegro:api:sale:offers:read. Existing profile-only connections require reauthorization to read offers. No application credentials are read from the environment.',
                 security: [{ cookieAuth: [] }],
                 requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/AllegroAuthorization' } } } },
                 responses: {
