@@ -1,4 +1,5 @@
 import type { MarketplaceConnectionContext } from '../../providers/types/marketplaceConnection.types';
+import type { ListingPublicationStatus } from '@prisma/client';
 
 export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
@@ -13,6 +14,8 @@ export interface MarketplaceListingsPage {
     listings: {
         externalId: string;
         externalReference: string | null;
+        externalUrl: string | null;
+        publicationStatus: ListingPublicationStatus;
     }[];
     totalCount: number;
     nextOffset: number | null;

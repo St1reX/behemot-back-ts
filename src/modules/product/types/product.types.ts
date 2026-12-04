@@ -1,4 +1,4 @@
-import type { MarketplaceIntegrationChannel, IntegrationSyncStatus, ProductSide, Prisma } from '@prisma/client';
+import type { MarketplaceIntegrationChannel, IntegrationSyncStatus, ListingPublicationStatus, ProductSide, Prisma } from '@prisma/client';
 
 export interface ProductResponse {
     id: string;
@@ -51,6 +51,9 @@ export interface ProductResponse {
         lastSyncedContentVersion: number | null;
         channel: MarketplaceIntegrationChannel;
         externalId: string | null;
+        externalUrl: string | null;
+        publicationStatus: ListingPublicationStatus;
+        lastImportedAt: Date | null;
         syncStatus: IntegrationSyncStatus;
         lastSyncedAt: Date | null;
         lastError: string | null;

@@ -8,7 +8,7 @@ import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import type { MarketplaceListingsPage, MarketplaceListingsSyncCounts, MarketplaceListingsSyncIssue } from '../types/offers.types';
 
 export class MarketplaceOffersRepository {
-    static linkListings(integrationId: string, channel: MarketplaceIntegrationChannel, listings: MarketplaceListingsPage['listings'], userId: string) {
+    static linkListings(integrationId: string, channel: MarketplaceIntegrationChannel, listings: MarketplaceListingsPage['listings'], userId: string, importedAt: Date) {
         return prisma.$transaction(async (tx) => {
             // Serialize writes with account deletion and reconnection, without holding a transaction during API calls.
             const integrations = await tx.$queryRaw<{ id: string; channel: MarketplaceIntegrationChannel }[]>`
@@ -30,17 +30,26 @@ export class MarketplaceOffersRepository {
             }
             const existing = await tx.productExternalListing.findMany({
                 where: { integrationId, channel, externalId: { in: listings.map((listing) => listing.externalId) } },
-                select: { externalId: true, deletedAt: true, product: { select: { id: true, deletedAt: true } } },
+                select: {
+                    id: true, externalId: true, externalUrl: true, publicationStatus: true, lastImportedAt: true,
+                    deletedAt: true, product: { select: { id: true, deletedAt: true } },
+                },
             });
             const existingByExternalId = new Map(existing.map((listing) => [listing.externalId, listing]));
             const counts: MarketplaceListingsSyncCounts = { created: 0, existing: 0, missingSku: 0, unmatched: 0, conflict: 0 };
             const issues: MarketplaceListingsSyncIssue[] = [];
-            const creates: { id: string; productId: string; integrationId: string; channel: MarketplaceIntegrationChannel; externalId: string }[] = [];
+            const creates: Prisma.ProductExternalListingCreateManyInput[] = [];
+            const logs: Prisma.LogCreateManyInput[] = [];
 
             for (const listing of listings) {
                 const sku = listing.externalReference?.trim() || null;
                 const linked = existingByExternalId.get(listing.externalId);
                 const matches = sku ? productsBySku.get(sku) ?? [] : [];
+                const metadata = { externalUrl: listing.externalUrl, publicationStatus: listing.publicationStatus, lastImportedAt: importedAt };
+                const snapshot = {
+                    integrationId, externalId: listing.externalId, externalUrl: listing.externalUrl,
+                    publicationStatus: listing.publicationStatus, lastImportedAt: importedAt.toISOString(),
+                };
                 let issue: string | undefined;
                 if (linked) {
                     if (linked.deletedAt || linked.product.deletedAt) {
@@ -50,6 +59,24 @@ export class MarketplaceOffersRepository {
                         counts.conflict++;
                         issue = 'Sygnatura wskazuje inny produkt niż istniejące powiązanie. Nie zmieniono powiązania.';
                     } else {
+                        const shouldRefresh = !linked.lastImportedAt || linked.lastImportedAt.getTime() <= importedAt.getTime();
+                        if (shouldRefresh) {
+                            await tx.productExternalListing.update({ where: { id: linked.id, deletedAt: null }, data: metadata });
+                        }
+                        // The import date changes on every read; audit changes to the offer data only.
+                        if (shouldRefresh && (linked.externalUrl !== listing.externalUrl || linked.publicationStatus !== listing.publicationStatus)) {
+                            logs.push({
+                                userId, entityName: ENTITIES.PRODUCT, entityId: linked.product.id,
+                                action: ACTIONS.UPDATE, operationStatus: 'SUCCESS',
+                                comment: `Odświeżono dane oferty ${channel} powiązanej z produktem.`,
+                                dataBefore: { externalListing: {
+                                    id: linked.id, integrationId, externalId: listing.externalId,
+                                    externalUrl: linked.externalUrl, publicationStatus: linked.publicationStatus,
+                                    lastImportedAt: linked.lastImportedAt?.toISOString() ?? null,
+                                } },
+                                dataAfter: { externalListing: { id: linked.id, ...snapshot } },
+                            });
+                        }
                         counts.existing++;
                     }
                 } else if (!sku) {
@@ -62,7 +89,15 @@ export class MarketplaceOffersRepository {
                     counts.conflict++;
                     issue = 'SKU jest niejednoznaczne lub wskazuje usunięty produkt.';
                 } else {
-                    creates.push({ id: randomUUID(), productId: matches[0].id, integrationId, channel, externalId: listing.externalId });
+                    const id = randomUUID();
+                    creates.push({ id, productId: matches[0].id, integrationId, channel, externalId: listing.externalId, ...metadata });
+                    logs.push({
+                        userId, entityName: ENTITIES.PRODUCT, entityId: matches[0].id,
+                        action: ACTIONS.UPDATE, operationStatus: 'SUCCESS',
+                        comment: `Powiązano istniejącą ofertę ${channel} z produktem po SKU.`,
+                        dataBefore: { externalListing: null },
+                        dataAfter: { externalListing: { id, ...snapshot } },
+                    });
                     counts.created++;
                 }
                 if (issue && issues.length < 20) issues.push({ externalId: listing.externalId, sku, message: issue });
@@ -70,13 +105,8 @@ export class MarketplaceOffersRepository {
 
             if (creates.length) {
                 await tx.productExternalListing.createMany({ data: creates });
-                await tx.log.createMany({ data: creates.map((listing) => ({
-                    userId, entityName: ENTITIES.PRODUCT, entityId: listing.productId, action: ACTIONS.UPDATE, operationStatus: 'SUCCESS',
-                    comment: `Powiązano istniejącą ofertę ${channel} z produktem po SKU.`,
-                    dataBefore: { externalListing: null },
-                    dataAfter: { externalListing: { id: listing.id, integrationId, externalId: listing.externalId } },
-                })) });
             }
+            if (logs.length) await tx.log.createMany({ data: logs });
             return { counts, issues };
         }, { timeout: 15_000 });
     }

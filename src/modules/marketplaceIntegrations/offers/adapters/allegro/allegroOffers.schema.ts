@@ -11,6 +11,9 @@ export const AllegroOffersQuerySchema = z.object({
 export const AllegroOffersSchema = z.object({
     offers: z.array(z.object({
         id: z.string().min(1).max(255),
+        publication: z.object({
+            status: z.enum(['INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED']),
+        }),
         external: z.object({
             id: z.string().max(100).nullish(),
         }).nullish(),

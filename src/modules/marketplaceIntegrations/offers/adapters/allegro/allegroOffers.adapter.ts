@@ -18,6 +18,10 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
             listings: page.offers.map((offer) => ({
                 externalId: offer.id,
                 externalReference: offer.external?.id ?? null,
+                externalUrl: offer.publication.status === 'ACTIVE' || offer.publication.status === 'ENDED'
+                    ? `https://allegro.pl/oferta/${encodeURIComponent(offer.id)}`
+                    : null,
+                publicationStatus: offer.publication.status,
             })),
             totalCount: page.totalCount,
             nextOffset: page.count > 0 && nextOffset < page.totalCount ? nextOffset : null,

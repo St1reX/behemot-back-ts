@@ -59,29 +59,40 @@ Jedna funkcja `createMarketplaceAdapter(channel)` wybiera zestaw adapterów kana
 - Kontekst połączenia jest wspólnym typem z `providers/types/`. Dane dostępowe dotyczą konkretnego konta; nie tworzymy globalnego adaptera z tokenem kanału.
 - Zaszyfrowane pola oraz surowe odpowiedzi dostawców nie trafiają do panelu i audytu. Zróżnicowane `settings` są walidowane schematami właściwego dostawcy.
 
-Wspólne modele `MarketplaceIntegration` i `ProductExternalListing` pozostają bez zmian. Repozytorium kont obsługuje dane kont, a repozytorium ofert powiązania produktów. Operacje ofert korzystają z repozytorium kont do odczytu konfiguracji i zapisu diagnostyki przebiegu. Bolma i Optima pozostają niezależnym modułem `imports`.
+Wspólny model `MarketplaceIntegration` przechowuje konta, a `ProductExternalListing` powiązania i podstawowe dane ofert bez kopiowania ich treści. Repozytorium kont obsługuje dane kont, a repozytorium ofert powiązania produktów. Operacje ofert korzystają z repozytorium kont do odczytu konfiguracji i zapisu diagnostyki przebiegu. Bolma i Optima pozostają niezależnym modułem `imports`.
 
 ## Synchronizacja ofert
 
 `POST /marketplace-integrations/:id/listings/synchronize` wymaga `INTEGRATION:UPDATE` i `PRODUCT:UPDATE`. `MarketplaceOffersController` używa wspólnego `createNdjsonStream`, a `MarketplaceOffersService` wybiera `createMarketplaceAdapter(channel).offers`. Brak adaptera ofert daje HTTP 400 przed rozpoczęciem strumienia.
 
-Adapter Allegro pobiera `GET /sale/offers` stronami po 1000 pozycji i mapuje je na wspólny kontrakt: `externalId`, `externalReference`, `totalCount` i `nextOffset`. Brak sygnatury daje `externalReference = null`. Odczyt uwzględnia wszystkie statusy publikacji. Stronicowanie pozostaje odpowiedzialnością adaptera; serwis przekazuje offset, nie wymusza wielkości strony.
+Adapter Allegro pobiera `GET /sale/offers` stronami po 1000 pozycji i mapuje je na wspólny kontrakt: `externalId`, `externalReference`, `externalUrl`, `publicationStatus`, `totalCount` i `nextOffset`. Brak sygnatury daje `externalReference = null`. Odczyt uwzględnia wszystkie statusy publikacji. Stronicowanie pozostaje odpowiedzialnością adaptera; serwis przekazuje offset, nie wymusza wielkości strony.
 
-`MarketplaceOffersRepository.linkListings()` zapisuje powiązania w transakcjach po 100 ofert. Dopasowanie jest dokładne po SKU i zewnętrznym identyfikatorze po przycięciu skrajnych spacji; w Allegro jest nim sygnatura `external.id`. Istniejące powiązania nie są przepinane. Brak produktu, brak SKU, niejednoznaczność i usunięte rekordy trafiają do podsumowania. Synchronizacja nie tworzy produktów ani nie zmienia danych na marketplace.
+`MarketplaceOffersRepository.linkListings()` zapisuje powiązania w transakcjach po 100 ofert. Dopasowanie jest dokładne po SKU i zewnętrznym identyfikatorze po przycięciu skrajnych spacji; w Allegro jest nim sygnatura `external.id`. Istniejące powiązania nie są przepinane; ich link, status publikacji i data importu są odświeżane przy kolejnym pobraniu. Brak produktu, brak SKU, niejednoznaczność i usunięte rekordy trafiają do podsumowania. Synchronizacja nie tworzy produktów ani nie zmienia danych na marketplace.
 
-Zachowujemy dotychczasowe statusy, wersje treści, flagi legacy i dopasowania pojazdów. Rozdzielenie ich znaczenia i rozbudowa modelu oferty są osobnymi etapami prac.
+Zachowujemy dotychczasowe statusy, wersje treści, flagi legacy i dopasowania pojazdów. Rozdzielenie znaczenia statusu synchronizacji treści i wersjonowania pozostaje kolejnym etapem prac.
 
 Strumień emituje `progress`, `complete`, `heartbeat` i `error`. Podsumowanie zawiera liczniki i pierwsze 20 przykładów pominięć. Zapisy nowych powiązań oraz audyt produktu są zatwierdzane razem. Powtórzenie przebiegu nie dubluje istniejących ofert; nie usuwa też powiązań nieobecnych w pobranej liście. Paginacja offsetowa nie daje migawki konta z jednej chwili, dlatego pomijamy powtórzone ID.
 
 Synchronizacja nie ma blokady równoległych przebiegów. Transakcje nadal chronią zapis i sprawdzają konto. Między stronami jest co najmniej 250 ms przerwy; po HTTP 429 serwis ponawia tę samą stronę maksymalnie trzy razy po 60, 120 i 180 sekundach. Rozłączenie przerywa kolejne operacje bez cofania wcześniej zatwierdzonych powiązań. Ostatni pomyślny przebieg aktualizuje `lastSuccessfulSyncAt`; niepowodzenie zapisuje bezpieczną diagnostykę.
 
+## Podstawowe dane oferty
+
+`ProductExternalListing` przechowuje `externalUrl` (opcjonalny link publiczny), `publicationStatus` (`UNKNOWN`, `INACTIVE`, `ACTIVATING`, `ACTIVE`, `ENDED`) oraz `lastImportedAt` (czas odczytu metadanych z marketplace, zapisany po zatwierdzeniu transakcji). Te pola nie potwierdzają zgodności ani wysłania treści produktu. Nie zmieniamy przy imporcie `syncStatus`, `lastSyncedAt` ani `lastSyncedContentVersion`.
+
+Link przygotowuje adapter. Allegro używa `https://allegro.pl/oferta/{id}` dla ofert aktywnych i zakończonych; szkice i oferty oczekujące na publikację mają `externalUrl = null`. Sam frontend nie składa linków z ID. Wszystkie dane pochodzą z dotychczasowego `GET /sale/offers`; nie wykonujemy dodatkowych zapytań dla poszczególnych ofert.
+
+Metadane nowych powiązań oraz odświeżenia istniejących są zapisywane razem z audytem produktu. Sama zmiana daty importu nie tworzy kolejnego wpisu audytu. Starszy odczyt nie nadpisuje nowszej daty i metadanych, jeśli dwa przebiegi się nakładają. Konflikty SKU i usunięte powiązania pozostają bez zmian. Licznik `existing` w strumieniu odpowiada istniejącym powiązaniom uwzględnionym w odświeżeniu.
+
+Migracja `20261204120000_external_listing_metadata` dodaje kolumny bez odgadywania danych historycznych: `publicationStatus = UNKNOWN`, a `externalUrl` i `lastImportedAt` pozostają puste do następnego importu. Należy wdrożyć migrację przed uruchomieniem API korzystającego z nowego klienta Prisma.
+
+Widok produktu pokazuje status publikacji, datę importu i przycisk otwarcia dostępnego linku. Liczba aktywnych ofert wynika z `publicationStatus = ACTIVE`, a nie z obecności identyfikatora oferty. Zakończone oferty nadal pozostają powiązane z produktem.
+
 ## Frontend
 
-Zachowujemy istniejący podział projektu na `pages`, `api` i `types`. W każdym z odpowiednich katalogów integracji istnieją obszary `accounts` i `offers`:
+W `api/marketplaceIntegrations/` i `types/marketplaceIntegrations/` pozostaje podział na `accounts` i `offers`. Katalog stron jest prostszy: strona integracji i jej komponenty, bez odtwarzania podziału backendu:
 
-- `pages/integrations/marketplace/accounts/` zawiera stronę kont, ich szczegóły i formularze konfiguracji dostawców.
-- `pages/integrations/marketplace/offers/components/MarketplaceOffersSync.tsx` zawiera wspólny postęp i podsumowanie synchronizacji, osadzane w szczegółach konta.
-- `pages/integrations/marketplace/providers/MarketplaceLogo.tsx` jest wspólną prezentacją dostawcy.
+- `pages/integrations/marketplace/MarketplaceIntegrationsPage.tsx` zawiera stronę integracji.
+- `pages/integrations/marketplace/components/` zawiera szczegóły konta, synchronizację ofert, logo i formularze konfiguracji dostawców. Formularze zachowują katalogi `allegro`, `erli`, `emag` i `prestashop`.
 - `api/marketplaceIntegrations/accounts/` zawiera klienta kont i klientów konfiguracji poszczególnych platform, a `offers/` klienta synchronizacji i czytnik zdarzeń NDJSON oparty na istniejącym `readNdjsonStream`.
 - `types/marketplaceIntegrations/accounts/` i `offers/` zawierają kontrakty swoich obszarów; wspólny schemat URL jest w `providers/`.
 
@@ -119,7 +130,7 @@ Przy dodawaniu obsługi ofert kolejnego dostawcy zaimplementuj `MarketplaceOffer
 - [ERLI wymaga klucza API w nagłówku Authorization: Bearer](https://erli.pl/svc/shop-api/doc/). Klient ma limit czasu 10 sekund, nie podąża za przekierowaniami i nie ujawnia tokenu ani surowej odpowiedzi w błędach. Odrzucony token zwraca lokalne `422`, bez wylogowywania użytkownika panelu; limit ERLI zwraca `429`.
 - Przy błędzie API lub walidacji odpowiedzi nowe konto nie jest zapisywane. Ponowne dodanie tego samego sklepu odrzuca wspólna walidacja duplikatów.
 - Repozytorium zwraca wyłącznie jawną projekcję bez sekretów. Odpowiedź API i log audytowy nie zawierają tokenu ani jego szyfrogramu.
-- Frontend ma osobny formularz `accounts/components/erli/ErliConfigurationDialog.tsx`, korzystający ze wspólnych komponentów shadcn/ui. Formularze kolejnych dostawców mogą przyjmować inne dane; nie buduj jednego formularza z rosnącą liczbą warunkowych parametrów.
+- Frontend ma osobny formularz `components/erli/ErliConfigurationDialog.tsx`, korzystający ze wspólnych komponentów shadcn/ui. Formularze kolejnych dostawców mogą przyjmować inne dane; nie buduj jednego formularza z rosnącą liczbą warunkowych parametrów.
 - Uprawnienie `INTEGRATION:CREATE` jest częścią wspólnej konfiguracji uprawnień. Nie dodajemy osobnej migracji danych dla jego przypisania; obowiązuje istniejący mechanizm seedowania i zarządzania rolami.
 - Klienci HTTP frontendu są rozdzieleni: `src/api/marketplaceIntegrations/accounts/MarketplaceAccountsApiClient.ts` odpowiada za odczyt kont marketplace, sprawdzanie połączenia i usuwanie, `accounts/erli/ErliAccountsApiClient.ts` za operacje ERLI, `accounts/prestashop/PrestashopAccountsApiClient.ts` za operacje PrestaShop, a `src/api/imports/ImportsApiClient.ts` za operacje Bolmy. Kolejnych dostawców dodawaj w osobnych podfolderach.
 
@@ -170,7 +181,7 @@ Przycisk „Sprawdź połączenie i odśwież dane” jest dostępny w szczegó�
 
 Jedna transakcja ustawia `deletedAt` na integracji, powiązanych `ProductExternalListing` oraz `ProductExternalListingFitment`. Oferty nie blokują usunięcia; usuwamy je razem z integracją. Same produkty i ich `ProductFitment` pozostają. Integracja zostaje wyłączona, wszystkie pola tokenów, klucza API i hasła są czyszczone. Audyt zapisuje wyłącznie bezpieczną projekcję konta.
 
-Frontend korzysta ze wspólnego `IntegrationDeleteDialog` i po sukcesie unieważnia zapytania integracji oraz produktów, aby usunięte oferty zniknęły także z widoków produktów. Nie dodajemy migracji danych dla przypisania uprawnienia; obowiązuje istniejący mechanizm zarządzania rolami.
+Frontend korzysta ze wspólnego `MarketplaceAccountDeleteDialog` i po sukcesie unieważnia zapytania integracji oraz produktów, aby usunięte oferty zniknęły także z widoków produktów. Nie dodajemy migracji danych dla przypisania uprawnienia; obowiązuje istniejący mechanizm zarządzania rolami.
 
 ## Szyfrowanie sekretów
 

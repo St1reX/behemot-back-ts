@@ -61,6 +61,14 @@ enum IntegrationSyncStatus {
   FAILED
 }
 
+enum ListingPublicationStatus {
+  UNKNOWN
+  INACTIVE
+  ACTIVATING
+  ACTIVE
+  ENDED
+}
+
 model MarketplaceIntegration {
   id String @id @default(uuid())
 
@@ -357,6 +365,9 @@ model ProductExternalListing {
 
   channel    MarketplaceIntegrationChannel
   externalId String?
+  externalUrl String?
+  publicationStatus ListingPublicationStatus @default(UNKNOWN)
+  lastImportedAt DateTime?
   integrationId String
   integration MarketplaceIntegration @relation(fields: [integrationId, channel], references: [id, channel], onDelete: Restrict)
 

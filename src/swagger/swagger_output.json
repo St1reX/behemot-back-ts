@@ -6626,7 +6626,7 @@
           "MarketplaceIntegrations"
         ],
         "summary": "Synchronize marketplace offer links with local products",
-        "description": "Requires INTEGRATION:UPDATE and PRODUCT:UPDATE. Resolves the channel and credentials from the saved integration and uses its adapter.getListings method. Only Allegro implements offer retrieval currently; unsupported channels return 400 before the stream starts. Adapter results provide offer IDs, SKU references and pagination; page size is selected by the adapter. Creates missing ProductExternalListing links on the integration channel without changing remote offers, product content, legacy flags or content sync status. Retains existing links; conflicting or deleted links and unknown SKU are reported without reassignment. Concurrent synchronization runs are not currently prevented. Retries a rate-limited page at most three times after 60, 120 and 180 seconds. Disconnect stops further batches; committed links remain. The stream emits progress, complete, heartbeat and error events. HTTP 200 alone does not confirm success: inspect complete.completed and complete.error. Completion includes counters and the first 20 skipped-offer examples. Allegro profile-only OAuth connections require reauthorization.",
+        "description": "Requires INTEGRATION:UPDATE and PRODUCT:UPDATE. Resolves the channel and credentials from the saved integration and uses its adapter.offers.getListings method. Only Allegro implements offer retrieval currently; unsupported channels return 400 before the stream starts. Adapter results provide offer IDs, SKU references and pagination; page size is selected by the adapter. Creates missing ProductExternalListing links on the integration channel without changing remote offers, product content, legacy flags or content sync status. Refreshes externalUrl, publicationStatus and lastImportedAt on existing valid links without reassigning products or altering content sync fields. Conflicting or deleted links and unknown SKU are reported without reassignment. The existing counter includes refreshed links. Concurrent synchronization runs are not currently prevented. Retries a rate-limited page at most three times after 60, 120 and 180 seconds. Disconnect stops further batches; committed links remain. The stream emits progress, complete, heartbeat and error events. HTTP 200 alone does not confirm success: inspect complete.completed and complete.error. Completion includes counters and the first 20 skipped-offer examples. Allegro profile-only OAuth connections require reauthorization.",
         "security": [
           {
             "cookieAuth": []
@@ -17018,6 +17018,74 @@
                               }
                             }
                           },
+                          "externalUrl": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "example": "string"
+                              },
+                              "format": {
+                                "type": "string",
+                                "example": "uri"
+                              },
+                              "nullable": {
+                                "type": "boolean",
+                                "example": true
+                              },
+                              "description": {
+                                "type": "string",
+                                "example": "Public offer URL supplied by the marketplace adapter. Null if unavailable."
+                              }
+                            }
+                          },
+                          "publicationStatus": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "example": "string"
+                              },
+                              "enum": {
+                                "type": "array",
+                                "example": [
+                                  "UNKNOWN",
+                                  "INACTIVE",
+                                  "ACTIVATING",
+                                  "ACTIVE",
+                                  "ENDED"
+                                ],
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "description": {
+                                "type": "string",
+                                "example": "Last imported publication status, independent of content synchronization. Historical links start as UNKNOWN."
+                              }
+                            }
+                          },
+                          "lastImportedAt": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "example": "string"
+                              },
+                              "format": {
+                                "type": "string",
+                                "example": "date-time"
+                              },
+                              "nullable": {
+                                "type": "boolean",
+                                "example": true
+                              },
+                              "description": {
+                                "type": "string",
+                                "example": "When offer metadata was last read from the marketplace and stored successfully. Null for historical links until imported."
+                              }
+                            }
+                          },
                           "lastSyncedAt": {
                             "type": "object",
                             "properties": {
@@ -17060,6 +17128,9 @@
                           "channel",
                           "externalId",
                           "syncStatus",
+                          "externalUrl",
+                          "publicationStatus",
+                          "lastImportedAt",
                           "lastSyncedAt",
                           "lastError"
                         ],

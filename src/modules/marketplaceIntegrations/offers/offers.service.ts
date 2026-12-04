@@ -80,6 +80,7 @@ export class MarketplaceOffersService {
                     }
                 }
                 total = Math.max(page.totalCount, processed);
+                const importedAt = new Date();
                 progress('linking');
                 const listings = page.listings.filter((listing) => {
                     if (seen.has(listing.externalId)) return false;
@@ -89,7 +90,7 @@ export class MarketplaceOffersService {
                 for (let index = 0; index < listings.length; index += 100) {
                     ensureActive();
                     const batch = listings.slice(index, index + 100);
-                    const result = await MarketplaceOffersRepository.linkListings(integrationId, integration.channel, batch, userId);
+                    const result = await MarketplaceOffersRepository.linkListings(integrationId, integration.channel, batch, userId, importedAt);
                     for (const key of Object.keys(counts) as (keyof typeof counts)[]) counts[key] += result.counts[key];
                     issues.push(...result.issues.slice(0, 20 - issues.length));
                     processed += batch.length;
