@@ -47,7 +47,7 @@ export class MarketplaceOffersService {
         const issues: MarketplaceListingsSyncCompletion['issues'] = [];
         const seen = new Set<string>();
         let processed = 0;
-        let total = 0;
+        let total: number | null = 0;
         let offset = 0;
         let completed = false;
         let errorMessage: string | undefined;
@@ -79,7 +79,7 @@ export class MarketplaceOffersService {
                         progress('loading');
                     }
                 }
-                total = Math.max(page.totalCount, processed);
+                total = page.totalCount === null ? null : Math.max(page.totalCount, processed);
                 const importedAt = new Date();
                 progress('linking');
                 const listings = page.listings.filter((listing) => {
@@ -94,7 +94,7 @@ export class MarketplaceOffersService {
                     for (const key of Object.keys(counts) as (keyof typeof counts)[]) counts[key] += result.counts[key];
                     issues.push(...result.issues.slice(0, 20 - issues.length));
                     processed += batch.length;
-                    total = Math.max(total, processed);
+                    if (total !== null) total = Math.max(total, processed);
                     progress('linking');
                 }
                 if (page.nextOffset === null) break;
@@ -105,6 +105,7 @@ export class MarketplaceOffersService {
                 await wait(250);
             }
             ensureActive();
+            if (total === null) total = processed;
             completed = true;
         } catch (error) {
             errorMessage = error instanceof AppError ? error.message : 'Nie udało się zakończyć synchronizacji ofert. Zapisane powiązania pozostają w bazie; możesz ponowić synchronizację.';

@@ -6,13 +6,14 @@ import { ErliAccountsAdapter } from './accounts/adapters/erli/erliAccounts.adapt
 import { EmagAccountsAdapter } from './accounts/adapters/emag/emagAccounts.adapter';
 import { PrestashopAccountsAdapter } from './accounts/adapters/prestashop/prestashopAccounts.adapter';
 import { AllegroOffersAdapter } from './offers/adapters/allegro/allegroOffers.adapter';
+import { ErliOffersAdapter } from './offers/adapters/erli/erliOffers.adapter';
 
 export function createMarketplaceAdapter(channel: MarketplaceIntegrationChannel): MarketplaceAdapter {
     switch (channel) {
         case MarketplaceIntegrationChannel.ALLEGRO:
             return { accounts: new AllegroAccountsAdapter(), offers: new AllegroOffersAdapter() };
         case MarketplaceIntegrationChannel.ERLI:
-            return { accounts: new ErliAccountsAdapter() };
+            return { accounts: new ErliAccountsAdapter(), offers: new ErliOffersAdapter() };
         case MarketplaceIntegrationChannel.EMAG:
             return { accounts: new EmagAccountsAdapter() };
         case MarketplaceIntegrationChannel.PRESTASHOP:

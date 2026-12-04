@@ -25,7 +25,9 @@ marketplaceIntegrations/
 │   ├── types/offers.types.ts
 │   ├── access/offers.access.ts
 │   ├── docs/offers.docs.js
-│   └── adapters/allegro/          # adapter, klient API i schematy ofert
+│   └── adapters/
+│       ├── allegro/              # adapter, klient API i schematy ofert
+│       └── erli/
 ├── providers/
 │   ├── allegro/                  # wspólne błędy, parser odpowiedzi i oAuth/
 │   ├── erli/                     # wspólne błędy i parser odpowiedzi
@@ -50,7 +52,7 @@ Pliki tras pozostają na poziomie modułu, ponieważ loader wyprowadza prefiks U
 Jedna funkcja `createMarketplaceAdapter(channel)` wybiera zestaw adapterów kanału. Zwraca `accounts: MarketplaceAccountsAdapter` oraz opcjonalne `offers: MarketplaceOffersAdapter`. Interfejsy operacji należą do odpowiednich obszarów; interfejs na poziomie modułu tylko je zestawia.
 
 - Adapter kont implementuje `prepareConfiguration(input, integrationId)` i `checkConnection(context)`.
-- Adapter ofert implementuje `getListings(context, options)`. Na razie ma go wyłącznie Allegro; pozostałe kanały nie dostają pustych implementacji.
+- Adapter ofert implementuje `getListings(context, options)`. Obsługują go Allegro i ERLI; pozostałe kanały nie dostają pustych implementacji.
 - Każdy obszar ma własne implementacje adapterów, jawne metody klienta HTTP i schematy odpowiedzi w `adapters/<channel>/`. Allegro ma osobne `AllegroAccountsApiClient.getUser()` i `AllegroOffersApiClient.getOffers()`.
 - `providers/<channel>/` współdzieli obsługę błędów i parsowanie odpowiedzi, ale nie jest uniwersalnym klientem HTTP. Każde żądanie pozostaje jawne w kliencie właściwego obszaru, z timeoutem 10 sekund i `redirect: 'error'`.
 - Proces podłączenia konta Allegro jest w całości w `accounts/adapters/allegro/oAuth/`: kontroler, `AllegroOAuthService`, stan sesji, adres autoryzacji i wymiana kodu przez `AllegroOAuthApiClient`. Kontroler zleca zapis konta `MarketplaceAccountsService`.
@@ -66,6 +68,12 @@ Wspólny model `MarketplaceIntegration` przechowuje konta, a `ProductExternalLis
 `POST /marketplace-integrations/:id/listings/synchronize` wymaga `INTEGRATION:UPDATE` i `PRODUCT:UPDATE`. `MarketplaceOffersController` używa wspólnego `createNdjsonStream`, a `MarketplaceOffersService` wybiera `createMarketplaceAdapter(channel).offers`. Brak adaptera ofert daje HTTP 400 przed rozpoczęciem strumienia.
 
 Adapter Allegro pobiera `GET /sale/offers` stronami po 1000 pozycji i mapuje je na wspólny kontrakt: `externalId`, `externalReference`, `externalUrl`, `publicationStatus`, `totalCount` i `nextOffset`. Brak sygnatury daje `externalReference = null`. Odczyt uwzględnia wszystkie statusy publikacji. Stronicowanie pozostaje odpowiedzialnością adaptera; serwis przekazuje offset, nie wymusza wielkości strony.
+
+Adapter ERLI pobiera [POST /products/_search](https://erli.pl/svc/shop-api/doc/reference/#/product/post_products__search) stronami po 200 pozycji, bez filtra statusu. Żąda tylko pól używanych do powiązań i metadanych. `externalId` zachowuje identyfikator używany w API ERLI, a `externalReference` pochodzi wyłącznie z `sku`; brak SKU trafia do wspólnego podsumowania pominięć. `marketplaceId` służy do paginacji i linku publicznego. Sortowanie rosnąco po tym unikalnym ID pozwala przekazywać ostatnie `marketplaceId` jako `pagination.after` przez istniejące `nextOffset` / `offset`. Adapter sprawdza rosnącą kolejność ID. Pełna strona wymaga pobrania kolejnej, również gdy ta okaże się pusta.
+
+ERLI nie zwraca łącznej liczby wyników. `totalCount` adaptera i `total` postępu mogą więc mieć wartość `null`. Panel pokazuje wtedy nieokreślony postęp i liczbę przetworzonych ofert. Po pomyślnym zakończeniu serwis ustawia `total = processed`; przerwany przebieg zachowuje nieznaną sumę. Allegro nadal podaje pełną liczbę ofert.
+
+Status ERLI `active` mapujemy na `ACTIVE`, `inactive` na `INACTIVE`, a `null` na `UNKNOWN`; archiwizacja ma pierwszeństwo i daje `ENDED`. Status publikacji nie potwierdza dostępności zakupu ani stanu magazynowego. Dla niezarchiwizowanej oferty z niepustym `slug` adapter składa link `https://erli.pl/produkt/{slug},{marketplaceId}`. Synchronizacja działa na rynku bazowym sklepu, tak jak odczyt konta; nie wykonuje dodatkowych zapytań dla pojedynczych ofert.
 
 `MarketplaceOffersRepository.linkListings()` zapisuje powiązania w transakcjach po 100 ofert. Dopasowanie jest dokładne po SKU i zewnętrznym identyfikatorze po przycięciu skrajnych spacji; w Allegro jest nim sygnatura `external.id`. Istniejące powiązania nie są przepinane; ich link, status publikacji i data importu są odświeżane przy kolejnym pobraniu. Brak produktu, brak SKU, niejednoznaczność i usunięte rekordy trafiają do podsumowania. Synchronizacja nie tworzy produktów ani nie zmienia danych na marketplace.
 

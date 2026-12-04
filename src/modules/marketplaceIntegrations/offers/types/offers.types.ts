@@ -7,6 +7,7 @@ export interface MarketplaceOffersAdapter {
 
 export interface MarketplaceListingsPageOptions {
     limit?: number;
+    /** Position returned by nextOffset: a row offset or a numeric provider cursor. */
     offset?: number;
 }
 
@@ -17,7 +18,7 @@ export interface MarketplaceListingsPage {
         externalUrl: string | null;
         publicationStatus: ListingPublicationStatus;
     }[];
-    totalCount: number;
+    totalCount: number | null;
     nextOffset: number | null;
 }
 
@@ -38,7 +39,7 @@ export interface MarketplaceListingsSyncIssue {
 export interface MarketplaceListingsSyncProgress {
     stage: 'loading' | 'linking' | 'waiting';
     processed: number;
-    total: number;
+    total: number | null;
     counts: MarketplaceListingsSyncCounts;
     message?: string;
 }
@@ -46,7 +47,7 @@ export interface MarketplaceListingsSyncProgress {
 export interface MarketplaceListingsSyncCompletion {
     completed: boolean;
     processed: number;
-    total: number;
+    total: number | null;
     counts: MarketplaceListingsSyncCounts;
     issues: MarketplaceListingsSyncIssue[];
     startedAt: string;

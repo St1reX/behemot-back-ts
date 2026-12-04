@@ -1,0 +1,54 @@
+import { IntegrationEnvironment } from '@prisma/client';
+import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
+import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
+import { ApiBaseUrlSchema } from '../../../providers/schemas/apiBaseUrl.schema';
+import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import { ErliOffersApiClient } from './erliOffers.apiClient';
+import { ErliOffersQuerySchema } from './erliOffers.schema';
+
+export class ErliOffersAdapter implements MarketplaceOffersAdapter {
+    async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const query = ErliOffersQuerySchema.parse(options);
+        const offers = await ErliOffersApiClient.getOffers(baseUrl, apiKey, query);
+
+        // ERLI uses the last marketplaceId as a numeric cursor, rather than a row offset.
+        let lastMarketplaceId = query.offset;
+        for (const offer of offers) {
+            if (offer.marketplaceId <= lastMarketplaceId) {
+                throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'ERLI zwróciło nieprawidłową paginację ofert.');
+            }
+            lastMarketplaceId = offer.marketplaceId;
+        }
+        const hasNextPage = offers.length === query.limit;
+
+        return {
+            listings: offers.map((offer) => ({
+                externalId: offer.externalId,
+                externalReference: offer.sku ?? null,
+                externalUrl: offer.slug && !offer.archived
+                    ? `https://erli.pl/produkt/${encodeURIComponent(offer.slug)},${offer.marketplaceId}`
+                    : null,
+                publicationStatus: offer.archived ? 'ENDED'
+                    : offer.status === 'active' ? 'ACTIVE'
+                    : offer.status === 'inactive' ? 'INACTIVE' : 'UNKNOWN',
+            })),
+            totalCount: null,
+            nextOffset: hasNextPage ? lastMarketplaceId : null,
+        };
+    }
+
+    private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {
+        if (!context.apiKey) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma zapisanego tokenu API ERLI.');
+        }
+        if (context.environment !== IntegrationEnvironment.PRODUCTION) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Środowisko testowe ERLI nie jest jeszcze obsługiwane.');
+        }
+        const parsedUrl = ApiBaseUrlSchema.safeParse(context.baseUrl);
+        if (!parsedUrl.success) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego adresu API ERLI.');
+        }
+        return { baseUrl: parsedUrl.data, apiKey: context.apiKey };
+    }
+}
