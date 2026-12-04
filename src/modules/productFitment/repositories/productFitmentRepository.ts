@@ -88,7 +88,7 @@ export class ProductFitmentRepository {
             await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${productFitmentData.productId} FOR UPDATE`;
             const [fitment] = await validateProductFitments(tx, [productFitmentData]);
             const { id: _id, ...data } = fitment;
-            await tx.product.updateMany({ where: { id: productFitmentData.productId, deletedAt: null, isLegacy: false }, data: { contentVersion: { increment: 1 } } });
+            await tx.product.updateMany({ where: { id: productFitmentData.productId, deletedAt: null }, data: { contentVersion: { increment: 1 } } });
             return tx.productFitment.create({ data: { ...data, productId: productFitmentData.productId }, select: productFitmentSelect });
         });
     }
@@ -98,7 +98,7 @@ export class ProductFitmentRepository {
             await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${productFitmentData.productId} FOR UPDATE`;
             const [fitment] = await validateProductFitments(tx, [productFitmentData]);
             const { id: _id, ...data } = fitment;
-            await tx.product.updateMany({ where: { id: productFitmentData.productId, deletedAt: null, isLegacy: false }, data: { contentVersion: { increment: 1 } } });
+            await tx.product.updateMany({ where: { id: productFitmentData.productId, deletedAt: null }, data: { contentVersion: { increment: 1 } } });
             return tx.productFitment.update({ where: { id: productFitmentId, deletedAt: null }, data: { ...data, productId: productFitmentData.productId }, select: productFitmentSelect });
         });
     }
@@ -115,7 +115,7 @@ export class ProductFitmentRepository {
                 productFitmentId, deletedAt: null, externalListing: { deletedAt: null },
             } });
             if (linked) throw new AppError(ErrorNames.CONFLICT, 409, 'Dopasowanie jest powiązane z ofertą zewnętrzną.');
-            await tx.product.updateMany({ where: { id: fitment.productId, deletedAt: null, isLegacy: false }, data: { contentVersion: { increment: 1 } } });
+            await tx.product.updateMany({ where: { id: fitment.productId, deletedAt: null }, data: { contentVersion: { increment: 1 } } });
             return tx.productFitment.update({ where: { id: productFitmentId, deletedAt: null }, data: { deletedAt: new Date() } });
         });
     }

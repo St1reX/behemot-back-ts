@@ -182,7 +182,7 @@ export class ProductRepository {
                     else await tx.productFitment.create({ data: { ...fitment, productId } });
                 }
             }
-            return tx.product.update({ where: { id: productId, deletedAt: null }, data: { ...data, isLegacy: false, contentVersion: { increment: 1 } }, select: productSelect });
+            return tx.product.update({ where: { id: productId, deletedAt: null }, data: { ...data, contentVersion: { increment: 1 } }, select: productSelect });
         });
     }
 

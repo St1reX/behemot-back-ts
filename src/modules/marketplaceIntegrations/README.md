@@ -69,7 +69,7 @@ Adapter Allegro pobiera `GET /sale/offers` stronami po 1000 pozycji i mapuje je 
 
 `MarketplaceOffersRepository.linkListings()` zapisuje powiązania w transakcjach po 100 ofert. Dopasowanie jest dokładne po SKU i zewnętrznym identyfikatorze po przycięciu skrajnych spacji; w Allegro jest nim sygnatura `external.id`. Istniejące powiązania nie są przepinane; ich link, status publikacji i data importu są odświeżane przy kolejnym pobraniu. Brak produktu, brak SKU, niejednoznaczność i usunięte rekordy trafiają do podsumowania. Synchronizacja nie tworzy produktów ani nie zmienia danych na marketplace.
 
-Zachowujemy dotychczasowe statusy, wersje treści, flagi legacy i dopasowania pojazdów. Rozdzielenie znaczenia statusu synchronizacji treści i wersjonowania pozostaje kolejnym etapem prac.
+Udany import tworzy powiązanie ze statusem `SYNCED`, pozostawiając `lastSyncedContentVersion = null` i `lastSyncedAt = null`: pobranie oferty nie potwierdza wysłania treści. Status `PENDING` jest ustawiany jawnie dla oczekującej operacji, nie jest domyślną wartością modelu. Odświeżanie metadanych istniejących ofert nie nadpisuje ich statusu operacji ani wersji wysłanej treści.
 
 Strumień emituje `progress`, `complete`, `heartbeat` i `error`. Podsumowanie zawiera liczniki i pierwsze 20 przykładów pominięć. Zapisy nowych powiązań oraz audyt produktu są zatwierdzane razem. Powtórzenie przebiegu nie dubluje istniejących ofert; nie usuwa też powiązań nieobecnych w pobranej liście. Paginacja offsetowa nie daje migawki konta z jednej chwili, dlatego pomijamy powtórzone ID.
 
@@ -77,7 +77,7 @@ Synchronizacja nie ma blokady równoległych przebiegów. Transakcje nadal chron
 
 ## Podstawowe dane oferty
 
-`ProductExternalListing` przechowuje `externalUrl` (opcjonalny link publiczny), `publicationStatus` (`UNKNOWN`, `INACTIVE`, `ACTIVATING`, `ACTIVE`, `ENDED`) oraz `lastImportedAt` (czas odczytu metadanych z marketplace, zapisany po zatwierdzeniu transakcji). Te pola nie potwierdzają zgodności ani wysłania treści produktu. Nie zmieniamy przy imporcie `syncStatus`, `lastSyncedAt` ani `lastSyncedContentVersion`.
+`ProductExternalListing` przechowuje `externalUrl` (opcjonalny link publiczny), `publicationStatus` (`UNKNOWN`, `INACTIVE`, `ACTIVATING`, `ACTIVE`, `ENDED`) oraz `lastImportedAt` (czas odczytu metadanych z marketplace, zapisany po zatwierdzeniu transakcji). Te pola nie potwierdzają zgodności ani wysłania treści produktu. Nowe powiązanie otrzymuje `syncStatus = SYNCED` jako wynik pobrania i powiązania; `lastSyncedAt` i `lastSyncedContentVersion` pozostają puste do rzeczywistego wysłania treści.
 
 Link przygotowuje adapter. Allegro używa `https://allegro.pl/oferta/{id}` dla ofert aktywnych i zakończonych; szkice i oferty oczekujące na publikację mają `externalUrl = null`. Sam frontend nie składa linków z ID. Wszystkie dane pochodzą z dotychczasowego `GET /sale/offers`; nie wykonujemy dodatkowych zapytań dla poszczególnych ofert.
 
@@ -86,6 +86,14 @@ Metadane nowych powiązań oraz odświeżenia istniejących są zapisywane razem
 Migracja `20261204120000_external_listing_metadata` dodaje kolumny bez odgadywania danych historycznych: `publicationStatus = UNKNOWN`, a `externalUrl` i `lastImportedAt` pozostają puste do następnego importu. Należy wdrożyć migrację przed uruchomieniem API korzystającego z nowego klienta Prisma.
 
 Widok produktu pokazuje status publikacji, datę importu i przycisk otwarcia dostępnego linku. Liczba aktywnych ofert wynika z `publicationStatus = ACTIVE`, a nie z obecności identyfikatora oferty. Zakończone oferty nadal pozostają powiązane z produktem.
+
+## Pochodzenie produktu i status operacji
+
+`Product.isLegacy` oznacza pochodzenie z importu. Zapis produktu ani edycja dopasowań nie usuwają tej informacji i nie przejmują zarządzania ofertami. Każda ręczna edycja produktu lub dopasowań zwiększa `contentVersion`, również dla produktów z importu. Istniejące importery nadal ograniczają aktualizacje do produktów z importu o wersji `0`, więc nie nadpisują produktów ręcznie edytowanych w panelu. Nie dodajemy kolejnej flagi.
+
+Widoki produktów i ofert nie mają komunikatów ani warunków zależnych od legacy. `ProductIntegrations` otrzymuje tylko oferty i wariant prezentacji. Pokazuje `PENDING` tylko na podstawie jawnego statusu operacji, a dla poprawnie pobranych powiązań bez wysłanej wersji treści pokazuje „Pobrano / powiązano”. Zmiana lokalnej wersji nie udaje zlecenia synchronizacji.
+
+Migracja `20261204140000_decouple_legacy_and_listing_sync` usuwa zależność ograniczenia wersji od flagi pochodzenia, pozostawiając wymóg nieujemnej wersji. Usuwa też domyślne `PENDING` i naprawia poprzedni domyślny status wyłącznie dla aktywnych powiązań z zapisaną datą importu i bez wysłanej wersji treści. Nie uzupełnia wersji wysłanej treści, daty jej synchronizacji ani historycznej flagi pochodzenia na podstawie domysłów. Wymaga wdrożenia przed zapisem edytowanego produktu z importu.
 
 ## Frontend
 

@@ -371,7 +371,7 @@ model ProductExternalListing {
   integrationId String
   integration MarketplaceIntegration @relation(fields: [integrationId, channel], references: [id, channel], onDelete: Restrict)
 
-  syncStatus  IntegrationSyncStatus @default(PENDING)
+  syncStatus  IntegrationSyncStatus
   lastSyncedAt DateTime?
   lastError    String?
   lastSyncedContentVersion Int?

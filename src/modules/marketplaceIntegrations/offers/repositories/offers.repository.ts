@@ -90,13 +90,16 @@ export class MarketplaceOffersRepository {
                     issue = 'SKU jest niejednoznaczne lub wskazuje usunięty produkt.';
                 } else {
                     const id = randomUUID();
-                    creates.push({ id, productId: matches[0].id, integrationId, channel, externalId: listing.externalId, ...metadata });
+                    creates.push({
+                        id, productId: matches[0].id, integrationId, channel, externalId: listing.externalId,
+                        syncStatus: 'SYNCED', lastSyncedContentVersion: null, ...metadata,
+                    });
                     logs.push({
                         userId, entityName: ENTITIES.PRODUCT, entityId: matches[0].id,
                         action: ACTIONS.UPDATE, operationStatus: 'SUCCESS',
                         comment: `Powiązano istniejącą ofertę ${channel} z produktem po SKU.`,
                         dataBefore: { externalListing: null },
-                        dataAfter: { externalListing: { id, ...snapshot } },
+                        dataAfter: { externalListing: { id, ...snapshot, syncStatus: 'SYNCED', lastSyncedContentVersion: null } },
                     });
                     counts.created++;
                 }

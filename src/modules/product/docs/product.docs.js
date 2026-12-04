@@ -42,7 +42,7 @@ const docs = createCrudDocs({
   path: '/product', name: 'Product', tag: 'Products', entity: 'PRODUCT', body,
   properties: {
     ...fields,
-    isLegacy: { type: 'boolean', readOnly: true },
+    isLegacy: { type: 'boolean', readOnly: true, description: 'Imported product origin. Retained after panel edits.' },
     contentVersion: { type: 'integer', minimum: 0, readOnly: true },
     quantity: { type: 'integer', minimum: 0, nullable: true, readOnly: true },
     side: { ...fields.side, nullable: true },
@@ -57,14 +57,14 @@ const docs = createCrudDocs({
     externalListings: { type: 'array', items: object({
       id: uuid, integrationId: uuid, integration: namedRelation,
       lastSyncedContentVersion: { type: 'integer', minimum: 1, nullable: true }, channel: { ...text, enum: ['ALLEGRO', 'EMAG', 'ERLI', 'PRESTASHOP'] },
-      externalId: { ...text, nullable: true }, syncStatus: { ...text, enum: ['PENDING', 'SYNCED', 'FAILED'] },
+      externalId: { ...text, nullable: true }, syncStatus: { ...text, enum: ['PENDING', 'SYNCED', 'FAILED'], description: 'Explicit operation status. A successful offer import is SYNCED with lastSyncedContentVersion left null; PENDING is reserved for an explicitly queued operation.' },
       externalUrl: { ...text, format: 'uri', nullable: true, description: 'Public offer URL supplied by the marketplace adapter. Null if unavailable.' },
       publicationStatus: { ...text, enum: ['UNKNOWN', 'INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED'], description: 'Last imported publication status, independent of content synchronization. Historical links start as UNKNOWN.' },
       lastImportedAt: { ...text, format: 'date-time', nullable: true, description: 'When offer metadata was last read from the marketplace and stored successfully. Null for historical links until imported.' },
       lastSyncedAt: { ...text, format: 'date-time', nullable: true }, lastError: { ...text, nullable: true },
     }) },
   },
-  description: 'The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A full panel save takes over a legacy product and atomically increments contentVersion. Quantity is read-only. A product and its fitments may have multiple active listings on the same integration account and channel. Each external offer identity is unique within its integration account; distinct offer IDs remain separate listings. Synchronization is disabled until real updates are implemented.',
+  description: 'The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Saving a product does not take ownership of external offers or enqueue synchronization. Quantity is read-only. A product and its fitments may have multiple active listings on the same integration account and channel. Each external offer identity is unique within its integration account; distinct offer IDs remain separate listings. Synchronization is disabled until real updates are implemented.',
   deleteDescription: 'Soft deletes the product together with its non-deleted fitments and cross-references.',
 });
 
