@@ -1,7 +1,7 @@
 import { IntegrationEnvironment } from '@prisma/client';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
-import { ApiBaseUrlSchema } from '../../../providers/schemas/apiBaseUrl.schema';
+import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.schema';
 import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { ErliOffersApiClient } from './erliOffers.apiClient';
 import { ErliOffersQuerySchema } from './erliOffers.schema';
@@ -45,10 +45,10 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         if (context.environment !== IntegrationEnvironment.PRODUCTION) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Środowisko testowe ERLI nie jest jeszcze obsługiwane.');
         }
-        const parsedUrl = ApiBaseUrlSchema.safeParse(context.baseUrl);
-        if (!parsedUrl.success) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego adresu API ERLI.');
+        const parsed = ErliConnectionSchema.safeParse({ baseUrl: context.baseUrl, apiKey: context.apiKey });
+        if (!parsed.success) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego adresu API lub tokenu API ERLI.');
         }
-        return { baseUrl: parsedUrl.data, apiKey: context.apiKey };
+        return parsed.data;
     }
 }

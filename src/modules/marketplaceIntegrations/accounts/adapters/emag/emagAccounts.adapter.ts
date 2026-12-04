@@ -4,11 +4,11 @@ import { encryptSecret } from '../../../../../shared/utils/secretEncryption';
 import type { MarketplaceAccountData, MarketplaceAccountsAdapter, PreparedMarketplaceConfiguration } from '../../types/accounts.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { EmagAccountsApiClient } from './emagAccounts.apiClient';
-import { EmagConfigurationSchema } from './emagAccounts.schema';
+import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
 
 export class EmagAccountsAdapter implements MarketplaceAccountsAdapter {
     async prepareConfiguration(input: unknown, integrationId: string): Promise<PreparedMarketplaceConfiguration> {
-        const configuration = EmagConfigurationSchema.parse(input);
+        const configuration = EmagConnectionSchema.parse(input);
         const account = await this.checkConnection({ ...configuration, environment: IntegrationEnvironment.PRODUCTION });
         return {
             ...account,
@@ -31,7 +31,7 @@ export class EmagAccountsAdapter implements MarketplaceAccountsAdapter {
         if (context.environment !== IntegrationEnvironment.PRODUCTION) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Środowisko testowe eMAG nie jest jeszcze obsługiwane.');
         }
-        const parsed = EmagConfigurationSchema.safeParse({
+        const parsed = EmagConnectionSchema.safeParse({
             baseUrl: context.baseUrl,
             market: context.market,
             username: context.username,

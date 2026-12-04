@@ -5,7 +5,7 @@ import type { MarketplaceAccountData, MarketplaceAccountsAdapter, PreparedMarket
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { ErliConfigurationSchema } from './erliAccounts.schema';
 import { ErliAccountsApiClient } from './erliAccounts.apiClient';
-import { ApiBaseUrlSchema } from '../../../providers/schemas/apiBaseUrl.schema';
+import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.schema';
 
 export class ErliAccountsAdapter implements MarketplaceAccountsAdapter {
     async prepareConfiguration(input: unknown, integrationId: string): Promise<PreparedMarketplaceConfiguration> {
@@ -41,10 +41,10 @@ export class ErliAccountsAdapter implements MarketplaceAccountsAdapter {
         if (context.environment !== IntegrationEnvironment.PRODUCTION) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Środowisko testowe ERLI nie jest jeszcze obsługiwane.');
         }
-        const parsedUrl = ApiBaseUrlSchema.safeParse(context.baseUrl);
-        if (!parsedUrl.success) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego adresu API ERLI.');
+        const parsed = ErliConnectionSchema.safeParse({ baseUrl: context.baseUrl, apiKey: context.apiKey });
+        if (!parsed.success) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego adresu API lub tokenu API ERLI.');
         }
-        return { baseUrl: parsedUrl.data, apiKey: context.apiKey };
+        return parsed.data;
     }
 }

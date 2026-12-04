@@ -1,6 +1,5 @@
 import { throwEmagError } from '../../../providers/emag/emag.errors';
-import { parseEmagResponse } from '../../../providers/emag/emag.response';
-import { EmagResponseSchema } from './emagAccounts.schema';
+import { EmagResponseSchema, parseEmagResponse } from '../../../providers/emag/emag.response';
 
 export class EmagAccountsApiClient {
     static async checkConnection(baseUrl: string, username: string, password: string): Promise<void> {

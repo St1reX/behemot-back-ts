@@ -1,10 +1,9 @@
 import { z } from 'zod';
-import { ApiBaseUrlSchema } from '../../../providers/schemas/apiBaseUrl.schema';
+import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.schema';
 
 export const ErliConfigurationSchema = z.object({
-    baseUrl: ApiBaseUrlSchema,
-    token: z.string().trim().min(1, 'Podaj token API ERLI.').max(8192, 'Token jest zbyt długi.')
-        .regex(/^\S+$/u, 'Token nie może zawierać białych znaków.'),
+    baseUrl: ErliConnectionSchema.shape.baseUrl,
+    token: ErliConnectionSchema.shape.apiKey,
 }).strict();
 
 export const ErliShopSchema = z.object({

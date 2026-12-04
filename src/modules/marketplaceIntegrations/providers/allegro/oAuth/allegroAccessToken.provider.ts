@@ -1,7 +1,7 @@
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import { decryptSecret, encryptSecret } from '../../../../../shared/utils/secretEncryption';
 import { MarketplaceAccountsRepository } from '../../../accounts/repositories/accounts.repository';
-import { ApiBaseUrlSchema } from '../../schemas/apiBaseUrl.schema';
+import { AllegroConnectionSchema } from '../allegroConnection.schema';
 import { AllegroTokenApiClient } from './allegroToken.apiClient';
 import type { AllegroTokenIntegration } from './allegroToken.types';
 
@@ -30,11 +30,17 @@ export class AllegroAccessTokenProvider {
                 return { baseUrl: integration.baseUrl, accessToken };
             }
             const credentials = this.ensureRefreshCredentials(integration);
-            const clientId = decryptSecret(credentials.encryptedApiKey, `marketplace:${integrationId}:encryptedApiKey`);
-            const clientSecret = decryptSecret(credentials.encryptedPassword, `marketplace:${integrationId}:encryptedPassword`);
+            const connection = AllegroConnectionSchema.safeParse({
+                baseUrl: integration.baseUrl,
+                clientId: decryptSecret(credentials.encryptedApiKey, `marketplace:${integrationId}:encryptedApiKey`),
+                clientSecret: decryptSecret(credentials.encryptedPassword, `marketplace:${integrationId}:encryptedPassword`),
+            });
+            if (!connection.success) {
+                throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja Allegro nie ma poprawnych danych aplikacji. Połącz konto ponownie.');
+            }
             const refreshToken = decryptSecret(credentials.encryptedRefreshToken, `marketplace:${integrationId}:encryptedRefreshToken`);
             const issuedAt = Date.now();
-            const tokens = await AllegroTokenApiClient.refreshTokens(refreshToken, clientId, clientSecret);
+            const tokens = await AllegroTokenApiClient.refreshTokens(refreshToken, connection.data.clientId, connection.data.clientSecret);
             await MarketplaceAccountsRepository.updateTokens(integrationId, {
                 encryptedAccessToken: encryptSecret(tokens.access_token, `marketplace:${integrationId}:encryptedAccessToken`),
                 encryptedRefreshToken: encryptSecret(tokens.refresh_token, `marketplace:${integrationId}:encryptedRefreshToken`),
@@ -51,7 +57,7 @@ export class AllegroAccessTokenProvider {
         if (integration.environment !== 'PRODUCTION') {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Środowisko testowe Allegro nie jest jeszcze obsługiwane.');
         }
-        const baseUrl = ApiBaseUrlSchema.safeParse(integration.baseUrl);
+        const baseUrl = AllegroConnectionSchema.shape.baseUrl.safeParse(integration.baseUrl);
         if (!baseUrl.success) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja Allegro nie ma poprawnego adresu API.');
         }

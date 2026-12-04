@@ -1,6 +1,6 @@
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
-import { ApiBaseUrlSchema } from '../../../providers/schemas/apiBaseUrl.schema';
+import { PrestashopConnectionSchema } from '../../../providers/prestashop/prestashopConnection.schema';
 import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { PrestashopOffersApiClient } from './prestashopOffers.apiClient';
 import { PrestashopOffersQuerySchema } from './prestashopOffers.schema';
@@ -34,13 +34,13 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
         if (!context.apiKey) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma zapisanego klucza API PrestaShop.');
         }
-        const parsedUrl = ApiBaseUrlSchema.safeParse(context.baseUrl);
-        if (!parsedUrl.success) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego adresu API PrestaShop.');
+        const parsed = PrestashopConnectionSchema.safeParse({ baseUrl: context.baseUrl, apiKey: context.apiKey });
+        if (!parsed.success) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego adresu API lub klucza API PrestaShop.');
         }
         if (!context.externalAccountId || !/^[1-9]\d*$/.test(context.externalAccountId)) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego identyfikatora sklepu PrestaShop. Sprawdź połączenie i odśwież dane konta.');
         }
-        return { baseUrl: parsedUrl.data, apiKey: context.apiKey, shopId: context.externalAccountId };
+        return { ...parsed.data, shopId: context.externalAccountId };
     }
 }

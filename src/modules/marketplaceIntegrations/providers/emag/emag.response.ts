@@ -1,5 +1,10 @@
+import { z } from 'zod';
 import type { ZodType, ZodTypeDef } from 'zod';
 import { throwEmagResponseError } from './emag.errors';
+
+export const EmagResponseSchema = z.object({
+    isError: z.boolean(),
+});
 
 export async function parseEmagResponse<T extends { isError: boolean }>(response: Response, schema: ZodType<T, ZodTypeDef, unknown>): Promise<T> {
     if (!response.ok) {
@@ -7,7 +12,8 @@ export async function parseEmagResponse<T extends { isError: boolean }>(response
         throwEmagResponseError(response.status);
     }
 
-    const data = schema.parse(await response.json());
-    if (data.isError) throwEmagResponseError(response.status, data.isError);
-    return data;
+    const data: unknown = await response.json();
+    const result = EmagResponseSchema.parse(data);
+    if (result.isError) throwEmagResponseError(response.status, result.isError);
+    return schema.parse(data);
 }

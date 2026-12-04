@@ -8,6 +8,7 @@ import { PrestashopAccountsAdapter } from './accounts/adapters/prestashop/presta
 import { AllegroOffersAdapter } from './offers/adapters/allegro/allegroOffers.adapter';
 import { ErliOffersAdapter } from './offers/adapters/erli/erliOffers.adapter';
 import { PrestashopOffersAdapter } from './offers/adapters/prestashop/prestashopOffers.adapter';
+import { EmagOffersAdapter } from './offers/adapters/emag/emagOffers.adapter';
 
 export function createMarketplaceAdapter(channel: MarketplaceIntegrationChannel): MarketplaceAdapter {
     switch (channel) {
@@ -16,7 +17,7 @@ export function createMarketplaceAdapter(channel: MarketplaceIntegrationChannel)
         case MarketplaceIntegrationChannel.ERLI:
             return { accounts: new ErliAccountsAdapter(), offers: new ErliOffersAdapter() };
         case MarketplaceIntegrationChannel.EMAG:
-            return { accounts: new EmagAccountsAdapter() };
+            return { accounts: new EmagAccountsAdapter(), offers: new EmagOffersAdapter() };
         case MarketplaceIntegrationChannel.PRESTASHOP:
             return { accounts: new PrestashopAccountsAdapter(), offers: new PrestashopOffersAdapter() };
         default:

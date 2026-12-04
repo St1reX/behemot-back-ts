@@ -4,11 +4,11 @@ import { encryptSecret } from '../../../../../shared/utils/secretEncryption';
 import type { MarketplaceAccountData, MarketplaceAccountsAdapter, PreparedMarketplaceConfiguration } from '../../types/accounts.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { PrestashopAccountsApiClient } from './prestashopAccounts.apiClient';
-import { PrestashopBaseUrlSchema, PrestashopConfigurationSchema } from './prestashopAccounts.schema';
+import { PrestashopConnectionSchema } from '../../../providers/prestashop/prestashopConnection.schema';
 
 export class PrestashopAccountsAdapter implements MarketplaceAccountsAdapter {
     async prepareConfiguration(input: unknown, integrationId: string): Promise<PreparedMarketplaceConfiguration> {
-        const { baseUrl, apiKey } = PrestashopConfigurationSchema.parse(input);
+        const { baseUrl, apiKey } = PrestashopConnectionSchema.parse(input);
         const account = await this.checkConnection({ apiKey, baseUrl, environment: IntegrationEnvironment.PRODUCTION });
         return {
             ...account,
@@ -35,10 +35,10 @@ export class PrestashopAccountsAdapter implements MarketplaceAccountsAdapter {
         if (!context.apiKey) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma zapisanego klucza API PrestaShop.');
         }
-        const parsedUrl = PrestashopBaseUrlSchema.safeParse(context.baseUrl);
-        if (!parsedUrl.success) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego adresu HTTPS sklepu PrestaShop.');
+        const parsed = PrestashopConnectionSchema.safeParse({ baseUrl: context.baseUrl, apiKey: context.apiKey });
+        if (!parsed.success) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego adresu HTTPS sklepu lub klucza API PrestaShop.');
         }
-        return { baseUrl: parsedUrl.data, apiKey: context.apiKey };
+        return parsed.data;
     }
 }
