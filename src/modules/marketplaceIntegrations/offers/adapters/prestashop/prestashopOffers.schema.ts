@@ -36,7 +36,7 @@ export const PrestashopOfferDetailsSchema = z.object({ product: z.object({
     name: localizedText,
     description: localizedText.nullish(),
     description_short: localizedText.nullish(),
-    price: decimal,
+    price_tax_incl: decimal,
     id_category_default: nonnegativeIdentifier,
     associations: z.object({
         images: z.array(z.object({ id: identifierSchema })).optional(),
@@ -49,8 +49,9 @@ export const PrestashopOfferDetailsSchema = z.object({ product: z.object({
 export const PrestashopOfferCategorySchema = z.object({ category: z.object({ id: identifierSchema, name: localizedText }) });
 export const PrestashopOfferStockSchema = z.object({ stock_available: z.object({
     id_product: identifierSchema,
-    id_product_attribute: nonnegativeIdentifier,
-    quantity: z.union([z.string().regex(/^-?\d+$/), z.number().int()]).transform(Number),
+    // PrestaShop's JSON renderer filters out zero-valued fields with array_filter().
+    id_product_attribute: nonnegativeIdentifier.default('0'),
+    quantity: z.union([z.string().regex(/^-?\d+$/), z.number().int()]).transform(Number).default(0),
 }) });
 export const PrestashopProductFeaturesSchema = z.object({ product_features: z.array(z.object({ id: identifierSchema, name: localizedText })) });
 export const PrestashopProductFeatureValuesSchema = z.object({ product_feature_values: z.array(z.object({ id: identifierSchema, value: localizedText })) });

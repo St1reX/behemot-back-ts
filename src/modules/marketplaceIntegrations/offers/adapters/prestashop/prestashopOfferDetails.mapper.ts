@@ -35,8 +35,8 @@ export function mapPrestashopOfferDetails(product: PrestashopOfferDetails, baseU
         externalReference: product.reference ?? null,
         publicationStatus: product.active && product.state ? 'ACTIVE' : 'INACTIVE',
         category: product.id_category_default !== '0' ? { id: product.id_category_default, name: context.categoryName } : null,
-        // The product resource exposes the base price without tax, reductions or a currency code.
-        price: { amount: product.price, currency: null, label: 'Cena bazowa netto' },
+        // Calculated by PrestaShop for one item, with taxes and reductions in the default shop context.
+        price: { amount: product.price_tax_incl, currency: null, label: 'Cena brutto' },
         stock: context.quantity === null ? null : { available: context.quantity, unit: 'UNIT' },
         images: (product.associations?.images ?? []).map((image) => new URL(`../img/p/${image.id.split('').join('/')}/${image.id}.jpg`, baseUrl).toString()),
         summary: summary.trim() ? [{ items: [{ type: 'TEXT', content: sanitizeListingHtml(summary, true) }] }] : [],
@@ -45,7 +45,6 @@ export function mapPrestashopOfferDetails(product: PrestashopOfferDetails, baseU
         informationGroups: fields.length > 0 ? [{ title: 'Dane PrestaShop', fields }] : [],
         messages: [
             ...context.messages,
-            { type: 'warning', message: 'Cena bazowa netto jest podana w walucie sklepu, bez podatku i rabatów. Nie jest końcową ceną zakupu.' },
             ...(product.associations?.combinations?.length ? [{ type: 'warning' as const, message: 'Podgląd dotyczy produktu głównego. Poszczególne warianty mogą mieć inne ceny i stany.' }] : []),
         ],
     };

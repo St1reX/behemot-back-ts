@@ -8,7 +8,13 @@ import { PrestashopOfferDetailsSchema, PrestashopOfferCategorySchema, Prestashop
 
 export class PrestashopOffersApiClient {
     static getOffer(baseUrl: string, apiKey: string, shopId: string, externalId: string) {
-        return this.readDetailsResource(baseUrl, apiKey, shopId, `products/${encodeURIComponent(externalId)}`, PrestashopOfferDetailsSchema);
+        return this.readDetailsResource(baseUrl, apiKey, shopId, `products/${encodeURIComponent(externalId)}`, PrestashopOfferDetailsSchema, {
+            'price[price_tax_incl][use_tax]': '1',
+            'price[price_tax_incl][use_reduction]': '1',
+            'price[price_tax_incl][quantity]': '1',
+            'price[price_tax_incl][product_attribute]': '0',
+            'price[price_tax_incl][decimals]': '2',
+        });
     }
 
     static getCategory(baseUrl: string, apiKey: string, shopId: string, categoryId: string) {
@@ -20,18 +26,20 @@ export class PrestashopOffersApiClient {
     }
 
     static getFeatures(baseUrl: string, apiKey: string, shopId: string, ids: string[]) {
-        return this.readDetailsResource(baseUrl, apiKey, shopId, 'product_features', PrestashopProductFeaturesSchema, ids);
+        return this.readDetailsResource(baseUrl, apiKey, shopId, 'product_features', PrestashopProductFeaturesSchema, {
+            display: 'full', 'filter[id]': `[${[...new Set(ids)].join('|')}]`,
+        });
     }
 
     static getFeatureValues(baseUrl: string, apiKey: string, shopId: string, ids: string[]) {
-        return this.readDetailsResource(baseUrl, apiKey, shopId, 'product_feature_values', PrestashopProductFeatureValuesSchema, ids);
+        return this.readDetailsResource(baseUrl, apiKey, shopId, 'product_feature_values', PrestashopProductFeatureValuesSchema, {
+            display: 'full', 'filter[id]': `[${[...new Set(ids)].join('|')}]`,
+        });
     }
 
-    private static async readDetailsResource<T>(baseUrl: string, apiKey: string, shopId: string, resource: string, schema: ZodType<T, ZodTypeDef, unknown>, ids?: string[]) {
+    private static async readDetailsResource<T>(baseUrl: string, apiKey: string, shopId: string, resource: string, schema: ZodType<T, ZodTypeDef, unknown>, query: Record<string, string> = {}) {
         const url = new URL(resource, baseUrl);
-        url.search = new URLSearchParams({ output_format: 'JSON', id_shop: shopId,
-            ...(ids ? { display: 'full', 'filter[id]': `[${[...new Set(ids)].join('|')}]` } : {}),
-        }).toString();
+        url.search = new URLSearchParams({ ...query, output_format: 'JSON', id_shop: shopId }).toString();
         try {
             const response = await fetch(url, {
                 method: 'GET',
