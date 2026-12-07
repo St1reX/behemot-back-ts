@@ -5,10 +5,11 @@ export function escapeListingText(value: string): string {
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-export function sanitizeListingHtml(value: string): string {
+export function sanitizeListingHtml(value: string, allowImages = false): string {
     return sanitizeHtml(value, {
-        allowedTags: ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote'],
-        allowedAttributes: { ol: ['start'] },
+        allowedTags: ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote', ...(allowImages ? ['img'] : [])],
+        allowedAttributes: { ol: ['start'], ...(allowImages ? { img: ['src', 'alt'] } : {}) },
+        allowedSchemes: ['http', 'https'],
     });
 }
 

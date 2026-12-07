@@ -6,6 +6,10 @@ const syncCounters = object(Object.fromEntries(['created', 'existing', 'missingS
 const syncProgress = {
     processed: { type: 'integer', minimum: 0 }, total: { type: 'integer', minimum: 0, nullable: true }, counts: syncCounters,
 };
+const listingDescription = { type: 'array', items: object({ items: { type: 'array', items: { oneOf: [
+    object({ type: { ...text, enum: ['TEXT'] }, content: { ...text, description: 'Sanitized listing HTML.' } }),
+    object({ type: { ...text, enum: ['IMAGE'] }, url: { ...text, format: 'uri' } }),
+] } } }) };
 
 module.exports = {
     schemas: {
@@ -13,13 +17,13 @@ module.exports = {
             externalId: text, title: text, externalReference: nullableText,
             publicationStatus: { ...text, enum: ['UNKNOWN', 'INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED'] },
             category: { ...object({ id: text, name: nullableText }), nullable: true },
-            price: { ...object({ amount: text, currency: text }), nullable: true },
-            stock: { ...object({ available: { type: 'integer', minimum: 0 }, unit: text }), nullable: true },
+            price: { type: 'object', nullable: true, required: ['amount', 'currency'], properties: {
+                amount: text, currency: nullableText, label: { ...text, description: 'Optional price label, e.g. base net price. Null currency means the provider does not supply a currency code.' },
+            } },
+            stock: { ...object({ available: { type: 'integer' }, unit: text }), nullable: true },
             images: { type: 'array', items: { ...text, format: 'uri' } },
-            description: { type: 'array', items: object({ items: { type: 'array', items: { oneOf: [
-                object({ type: { ...text, enum: ['TEXT'] }, content: { ...text, description: 'Sanitized listing HTML.' } }),
-                object({ type: { ...text, enum: ['IMAGE'] }, url: { ...text, format: 'uri' } }),
-            ] } } }) },
+            summary: { ...listingDescription, nullable: true, description: 'Separate short description. Null when the channel has no separate summary field; an empty array means the supported field is empty.' },
+            description: listingDescription,
             parameterGroups: { type: 'array', items: object({ title: text, parameters: { type: 'array', items: object({
                 name: text, values: { type: 'array', items: text },
             }) } }) },
@@ -46,7 +50,7 @@ module.exports = {
         '/marketplace-integrations/{id}/listings/{listingId}': {
             get: {
                 tags: ['MarketplaceIntegrations'], summary: 'Read linked marketplace offer details',
-                description: 'Requires INTEGRATION:READ and PRODUCT:READ. listingId is the local ProductExternalListing UUID belonging to this integration and an active local product. Reads the saved remote offer ID through the account adapter, without storing offer content or modifying products and listings. Allegro reads GET /sale/product-offers/{offerId} and GET /sale/categories/{categoryId}, using the existing OAuth token provider. Returns a common read-only preview with sanitized text sections, images, parameters, catalogue product information and validation messages. Other channels currently return 400. Cache-Control: no-store.',
+                description: 'Requires INTEGRATION:READ and PRODUCT:READ. listingId is the local ProductExternalListing UUID belonging to this integration and an active local product. Reads the saved remote offer ID through the account adapter, without storing offer content or modifying products and listings. Allegro reads its product offer and category using OAuth. ERLI reads GET /products/{externalId} on the base market, converts integer prices from minor currency units, and displays categories, attributes and purchase restrictions. PrestaShop reads GET /products/{id}?output_format=JSON&id_shop={shopId}, uses the first non-empty name translation consistently across localized fields, and enriches it with category, base-product stock and feature dictionaries. Stock IDs come from shop-scoped product associations; variants are not fetched. Additional GET permissions are required for categories, stock_availables, product_features and product_feature_values. Enrichment errors become preview warnings. Product image URLs use the public img/p directory; API keys are never sent to the browser. The PrestaShop product price is labelled as the base net price in shop currency, without inventing a currency code or final tax-inclusive price. Returns a common read-only preview with sanitized descriptions, images, parameters and additional information. eMAG currently returns 400. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
                 parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
                 responses: {

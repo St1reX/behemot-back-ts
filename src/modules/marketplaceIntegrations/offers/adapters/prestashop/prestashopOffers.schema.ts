@@ -21,3 +21,39 @@ export const PrestashopOffersSchema = z.union([
     // The Webservice JSON renderer returns [] when a collection has no results.
     z.array(z.never()).length(0).transform(() => ({ products: [] })),
 ]);
+
+const nonnegativeIdentifier = z.union([z.string().regex(/^\d+$/), z.number().int().nonnegative().safe()]).transform(String);
+const localizedText = z.union([z.string(), z.array(z.object({ id: identifierSchema, value: z.string() }))]);
+const decimal = z.union([z.string().regex(/^-?\d+(\.\d+)?$/), z.number().finite()]).transform(String);
+
+export const PrestashopOfferDetailsSchema = z.object({ product: z.object({
+    id: identifierSchema,
+    reference: z.string().nullish(),
+    ean13: z.string().nullish(),
+    manufacturer_name: z.string().nullish(),
+    active: booleanSchema,
+    state: booleanSchema,
+    name: localizedText,
+    description: localizedText.nullish(),
+    description_short: localizedText.nullish(),
+    price: decimal,
+    id_category_default: nonnegativeIdentifier,
+    associations: z.object({
+        images: z.array(z.object({ id: identifierSchema })).optional(),
+        stock_availables: z.array(z.object({ id: identifierSchema, id_product_attribute: nonnegativeIdentifier })).optional(),
+        product_features: z.array(z.object({ id: identifierSchema, id_feature_value: identifierSchema })).optional(),
+        combinations: z.array(z.object({ id: identifierSchema })).optional(),
+    }).optional(),
+}) });
+
+export const PrestashopOfferCategorySchema = z.object({ category: z.object({ id: identifierSchema, name: localizedText }) });
+export const PrestashopOfferStockSchema = z.object({ stock_available: z.object({
+    id_product: identifierSchema,
+    id_product_attribute: nonnegativeIdentifier,
+    quantity: z.union([z.string().regex(/^-?\d+$/), z.number().int()]).transform(Number),
+}) });
+export const PrestashopProductFeaturesSchema = z.object({ product_features: z.array(z.object({ id: identifierSchema, name: localizedText })) });
+export const PrestashopProductFeatureValuesSchema = z.object({ product_feature_values: z.array(z.object({ id: identifierSchema, value: localizedText })) });
+
+export type PrestashopOfferDetails = z.infer<typeof PrestashopOfferDetailsSchema>['product'];
+export type PrestashopLocalizedText = z.infer<typeof localizedText>;

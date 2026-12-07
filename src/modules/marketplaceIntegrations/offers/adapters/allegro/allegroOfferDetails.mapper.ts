@@ -21,6 +21,7 @@ export function mapAllegroOfferDetails(offer: AllegroOfferDetails, categoryName:
         price: offer.sellingMode?.price ?? null,
         stock: offer.stock ?? null,
         images: offer.images ?? [],
+        summary: null,
         description: (offer.description?.sections ?? []).map((section) => ({
             items: section.items.map((item) => item.type === 'TEXT' ? { ...item, content: sanitizeListingHtml(item.content) } : item),
         })),

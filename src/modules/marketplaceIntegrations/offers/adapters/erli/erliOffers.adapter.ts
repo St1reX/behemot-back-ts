@@ -5,8 +5,18 @@ import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.sch
 import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { ErliOffersApiClient } from './erliOffers.apiClient';
 import { ErliOffersQuerySchema } from './erliOffers.schema';
+import { mapErliOfferDetails } from './erliOfferDetails.mapper';
 
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
+    async getListingDetails(context: MarketplaceConnectionContext, externalId: string) {
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
+        if (offer.externalId !== externalId) {
+            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'ERLI zwróciło inną ofertę niż żądana.');
+        }
+        return mapErliOfferDetails(offer);
+    }
+
     async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
         const query = ErliOffersQuerySchema.parse(options);

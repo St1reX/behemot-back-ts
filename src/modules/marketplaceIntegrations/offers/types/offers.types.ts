@@ -12,9 +12,10 @@ export interface MarketplaceListingDetails {
     externalReference: string | null;
     publicationStatus: ListingPublicationStatus;
     category: { id: string; name: string | null } | null;
-    price: { amount: string; currency: string } | null;
+    price: { amount: string; currency: string | null; label?: string } | null;
     stock: { available: number; unit: string } | null;
     images: string[];
+    summary: MarketplaceListingDetails['description'] | null;
     description: { items: ({ type: 'TEXT'; content: string } | { type: 'IMAGE'; url: string })[] }[];
     parameterGroups: { title: string; parameters: { name: string; values: string[] }[] }[];
     informationGroups: { title: string; fields: { label: string; value: string }[] }[];

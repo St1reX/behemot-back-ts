@@ -1,9 +1,28 @@
 import { throwErliError } from '../../../providers/erli/erli.errors';
 import { parseErliResponse } from '../../../providers/erli/erli.response';
-import { ErliOffersQuerySchema, ErliOffersSchema } from './erliOffers.schema';
+import { ErliOfferDetailsSchema, ErliOffersQuerySchema, ErliOffersSchema } from './erliOffers.schema';
+import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
 
 export class ErliOffersApiClient {
+    static async getOffer(baseUrl: string, token: string, externalId: string) {
+        try {
+            const response = await fetch(new URL(`products/${encodeURIComponent(externalId)}`, baseUrl), {
+                method: 'GET',
+                headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'Behemot/1.0' },
+                signal: AbortSignal.timeout(10_000),
+                redirect: 'error',
+            });
+            if (response.status === 404) {
+                await response.body?.cancel();
+                throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono oferty w ERLI.');
+            }
+            return await parseErliResponse(response, ErliOfferDetailsSchema);
+        } catch (error) {
+            throwErliError(error);
+        }
+    }
+
     static async getOffers(baseUrl: string, token: string, options: MarketplaceListingsPageOptions = {}) {
         const { limit, offset } = ErliOffersQuerySchema.parse(options);
 
