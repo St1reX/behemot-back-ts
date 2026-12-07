@@ -8,6 +8,13 @@ import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import type { MarketplaceListingsPage, MarketplaceListingsSyncCounts, MarketplaceListingsSyncIssue } from '../types/offers.types';
 
 export class MarketplaceOffersRepository {
+    static findLinkedListing(integrationId: string, listingId: string) {
+        return prisma.productExternalListing.findFirst({
+            where: { id: listingId, integrationId, deletedAt: null, product: { deletedAt: null }, integration: { deletedAt: null } },
+            select: { externalId: true, channel: true },
+        });
+    }
+
     static linkListings(integrationId: string, channel: MarketplaceIntegrationChannel, listings: MarketplaceListingsPage['listings'], userId: string, importedAt: Date) {
         return prisma.$transaction(async (tx) => {
             // Serialize writes with account deletion and reconnection, without holding a transaction during API calls.

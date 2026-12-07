@@ -4,8 +4,21 @@ import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceList
 import { AllegroOffersApiClient } from './allegroOffers.apiClient';
 import { AllegroOffersQuerySchema } from './allegroOffers.schema';
 import { AllegroAccessTokenProvider } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
+import { mapAllegroOfferDetails } from './allegroOfferDetails.mapper';
 
 export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
+    async getListingDetails(context: MarketplaceConnectionContext, externalId: string) {
+        const integrationId = this.ensureIntegrationId(context.integrationId);
+        return AllegroAccessTokenProvider.withAccessToken(integrationId, async (baseUrl, accessToken) => {
+            const offer = await AllegroOffersApiClient.getOffer(baseUrl, accessToken, externalId);
+            if (offer.id !== externalId) {
+                throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Allegro zwróciło inną ofertę niż żądana.');
+            }
+            const category = await AllegroOffersApiClient.getCategory(baseUrl, accessToken, offer.category.id);
+            return mapAllegroOfferDetails(offer, category.name);
+        });
+    }
+
     async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {
         const integrationId = this.ensureIntegrationId(context.integrationId);
         const query = AllegroOffersQuerySchema.parse(options);

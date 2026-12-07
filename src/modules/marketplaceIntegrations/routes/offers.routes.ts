@@ -5,6 +5,13 @@ import { marketplaceOffersAccess } from '../offers/access/offers.access';
 
 const router = Router();
 
+router.get(
+    '/:id/listings/:listingId',
+    requireAuth,
+    ...marketplaceOffersAccess.getListingDetails,
+    MarketplaceOffersController.getListingDetails,
+);
+
 router.post(
     '/:id/listings/synchronize',
     requireAuth,

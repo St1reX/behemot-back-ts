@@ -9,6 +9,23 @@ const syncProgress = {
 
 module.exports = {
     schemas: {
+        MarketplaceListingDetails: object({
+            externalId: text, title: text, externalReference: nullableText,
+            publicationStatus: { ...text, enum: ['UNKNOWN', 'INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED'] },
+            category: { ...object({ id: text, name: nullableText }), nullable: true },
+            price: { ...object({ amount: text, currency: text }), nullable: true },
+            stock: { ...object({ available: { type: 'integer', minimum: 0 }, unit: text }), nullable: true },
+            images: { type: 'array', items: { ...text, format: 'uri' } },
+            description: { type: 'array', items: object({ items: { type: 'array', items: { oneOf: [
+                object({ type: { ...text, enum: ['TEXT'] }, content: { ...text, description: 'Sanitized listing HTML.' } }),
+                object({ type: { ...text, enum: ['IMAGE'] }, url: { ...text, format: 'uri' } }),
+            ] } } }) },
+            parameterGroups: { type: 'array', items: object({ title: text, parameters: { type: 'array', items: object({
+                name: text, values: { type: 'array', items: text },
+            }) } }) },
+            informationGroups: { type: 'array', items: object({ title: text, fields: { type: 'array', items: object({ label: text, value: text }) } }) },
+            messages: { type: 'array', items: object({ type: { ...text, enum: ['error', 'warning'] }, message: text }) },
+        }),
         MarketplaceListingsSyncEvent: {
             oneOf: [
                 { type: 'object', required: ['type', 'stage', 'processed', 'total', 'counts'], properties: {
@@ -26,6 +43,24 @@ module.exports = {
         },
     },
     paths: {
+        '/marketplace-integrations/{id}/listings/{listingId}': {
+            get: {
+                tags: ['MarketplaceIntegrations'], summary: 'Read linked marketplace offer details',
+                description: 'Requires INTEGRATION:READ and PRODUCT:READ. listingId is the local ProductExternalListing UUID belonging to this integration and an active local product. Reads the saved remote offer ID through the account adapter, without storing offer content or modifying products and listings. Allegro reads GET /sale/product-offers/{offerId} and GET /sale/categories/{categoryId}, using the existing OAuth token provider. Returns a common read-only preview with sanitized text sections, images, parameters, catalogue product information and validation messages. Other channels currently return 400. Cache-Control: no-store.',
+                security: [{ cookieAuth: [] }],
+                parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
+                responses: {
+                    200: { description: 'Current offer preview.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingDetails' } } } },
+                    400: { description: 'Integration is disabled or offer details are not supported by this channel.' },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing INTEGRATION:READ or PRODUCT:READ.' },
+                    404: { description: 'Linked offer, active product, integration or remote offer not found.' },
+                    422: { description: 'Invalid identifiers or marketplace authorization rejected.' },
+                    429: { description: 'Marketplace rate limit exceeded.' },
+                    502: { description: 'Marketplace connection failed or returned an invalid response.' },
+                },
+            },
+        },
         '/marketplace-integrations/{id}/listings/synchronize': {
             post: {
                 tags: ['MarketplaceIntegrations'], summary: 'Synchronize marketplace offer links with local products',

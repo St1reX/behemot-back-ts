@@ -4,8 +4,20 @@ import { IdParamsSchema } from '../../../shared/schema/commonSchema';
 import { AppError } from '../../../errors/errorHandler';
 import { createNdjsonStream } from '../../../shared/utils/ndjsonStream';
 import type { MarketplaceListingsSyncEvent } from './types/offers.types';
+import { MarketplaceListingParamsSchema } from './schemas/offers.schema';
 
 export class MarketplaceOffersController {
+    static async getListingDetails(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id, listingId } = MarketplaceListingParamsSchema.parse(req.params);
+            const details = await MarketplaceOffersService.getListingDetails(id, listingId);
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(200).json(details);
+        } catch (error) {
+            next(error);
+        }
+    }
+
     static async synchronizeListings(req: Request, res: Response, next: NextFunction) {
         const stream = createNdjsonStream<MarketplaceListingsSyncEvent>(res, { type: 'heartbeat' });
         try {

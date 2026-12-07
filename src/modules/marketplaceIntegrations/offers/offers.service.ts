@@ -12,6 +12,34 @@ import { MarketplaceOffersRepository } from './repositories/offers.repository';
 import type { MarketplaceListingsPage, MarketplaceListingsSyncCompletion, MarketplaceListingsSyncProgress } from './types/offers.types';
 
 export class MarketplaceOffersService {
+    static async getListingDetails(integrationId: string, listingId: string) {
+        const listing = await MarketplaceOffersRepository.findLinkedListing(integrationId, listingId);
+        if (!listing?.externalId) {
+            throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono powiązanej oferty.');
+        }
+        const integration = await MarketplaceAccountsRepository.findForConnectionCheck(integrationId);
+        if (!integration || integration.channel !== listing.channel) {
+            throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono integracji oferty.');
+        }
+        if (!integration.isEnabled) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Integracja jest wyłączona.');
+        }
+        const adapter = createMarketplaceAdapter(integration.channel).offers;
+        if (!adapter?.getListingDetails) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Podgląd ofert tego kanału nie jest jeszcze obsługiwany.');
+        }
+        return adapter.getListingDetails({
+            integrationId,
+            externalAccountId: integration.externalAccountId,
+            environment: integration.environment,
+            baseUrl: integration.baseUrl,
+            username: integration.externalUsername,
+            market: integration.market,
+            apiKey: integration.encryptedApiKey ? decryptSecret(integration.encryptedApiKey, `marketplace:${integrationId}:encryptedApiKey`) : undefined,
+            password: integration.encryptedPassword ? decryptSecret(integration.encryptedPassword, `marketplace:${integrationId}:encryptedPassword`) : undefined,
+        }, listing.externalId);
+    }
+
     static async synchronizeListings(integrationId: string, userId: string, isDisconnected: () => boolean,
         onProgress: (progress: MarketplaceListingsSyncProgress) => void): Promise<MarketplaceListingsSyncCompletion> {
         const integration = await MarketplaceAccountsRepository.findForConnectionCheck(integrationId);

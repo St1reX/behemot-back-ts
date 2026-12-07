@@ -3,6 +3,22 @@ import type { ListingPublicationStatus } from '@prisma/client';
 
 export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
+    getListingDetails?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails>;
+}
+
+export interface MarketplaceListingDetails {
+    externalId: string;
+    title: string;
+    externalReference: string | null;
+    publicationStatus: ListingPublicationStatus;
+    category: { id: string; name: string | null } | null;
+    price: { amount: string; currency: string } | null;
+    stock: { available: number; unit: string } | null;
+    images: string[];
+    description: { items: ({ type: 'TEXT'; content: string } | { type: 'IMAGE'; url: string })[] }[];
+    parameterGroups: { title: string; parameters: { name: string; values: string[] }[] }[];
+    informationGroups: { title: string; fields: { label: string; value: string }[] }[];
+    messages: { type: 'error' | 'warning'; message: string }[];
 }
 
 export interface MarketplaceListingsPageOptions {
