@@ -1,17 +1,34 @@
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { PrestashopConnectionSchema } from '../../../providers/prestashop/prestashopConnection.schema';
-import type { MarketplaceOffersAdapter, MarketplaceListingDetails, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceOffersAdapter, MarketplaceListingDetails, MarketplaceListingPublication, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { PrestashopOffersApiClient } from './prestashopOffers.apiClient';
 import { PrestashopOffersQuerySchema } from './prestashopOffers.schema';
 import { getPrestashopTranslation, mapPrestashopOfferDetails } from './prestashopOfferDetails.mapper';
 
 export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
+    async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
+        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const active = status === 'ACTIVE';
+        await PrestashopOffersApiClient.updateOfferActive(baseUrl, apiKey, shopId, externalId, active);
+        const result = await this.getListingPublication(context, externalId);
+        if (result.publicationStatus !== (active ? 'ACTIVE' : 'INACTIVE')) {
+            return { ...result, error: 'PrestaShop nie potwierdził żądanego statusu produktu.' };
+        }
+        return result;
+    }
+
+    async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPublication> {
+        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const { product } = await PrestashopOffersApiClient.getOfferPublication(baseUrl, apiKey, shopId, externalId);
+        if (product.id !== externalId) {
+            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'PrestaShop zwrócił inny produkt niż żądany.');
+        }
+        return { publicationStatus: product.active && product.state ? 'ACTIVE' : 'INACTIVE', operationId: null, retryAfterMs: 0, error: null };
+    }
+
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails> {
         const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
-        if (!/^[1-9]\d*$/.test(externalId)) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nieprawidłowy identyfikator produktu PrestaShop.');
-        }
         const { product } = await PrestashopOffersApiClient.getOffer(baseUrl, apiKey, shopId, externalId);
         if (product.id !== externalId) {
             throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'PrestaShop zwrócił inny produkt niż żądany.');

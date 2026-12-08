@@ -8,13 +8,15 @@ export const PrestashopOffersQuerySchema = z.object({
 const identifierSchema = z.union([z.string().regex(/^[1-9]\d*$/), z.number().int().positive().safe()]).transform(String);
 const booleanSchema = z.union([z.boolean(), z.literal('0'), z.literal('1'), z.literal(0), z.literal(1)])
     .transform((value) => value === true || value === '1' || value === 1);
+// The PrestaShop Webservice JSON renderer can omit active when its value is 0.
+const productActiveSchema = booleanSchema.default(false);
 
 export const PrestashopOffersSchema = z.union([
     z.object({
         products: z.array(z.object({
             id: identifierSchema,
             reference: z.string().max(64).nullish(),
-            active: booleanSchema,
+            active: productActiveSchema,
             state: booleanSchema,
         })).max(200),
     }),
@@ -31,7 +33,7 @@ export const PrestashopOfferDetailsSchema = z.object({ product: z.object({
     reference: z.string().nullish(),
     ean13: z.string().nullish(),
     manufacturer_name: z.string().nullish(),
-    active: booleanSchema,
+    active: productActiveSchema,
     state: booleanSchema,
     name: localizedText,
     description: localizedText.nullish(),
@@ -45,6 +47,10 @@ export const PrestashopOfferDetailsSchema = z.object({ product: z.object({
         combinations: z.array(z.object({ id: identifierSchema })).optional(),
     }).optional(),
 }) });
+
+export const PrestashopOfferPublicationSchema = z.object({
+    product: PrestashopOfferDetailsSchema.shape.product.pick({ id: true, active: true, state: true }),
+});
 
 export const PrestashopOfferCategorySchema = z.object({ category: z.object({ id: identifierSchema, name: localizedText }) });
 export const PrestashopOfferStockSchema = z.object({ stock_available: z.object({

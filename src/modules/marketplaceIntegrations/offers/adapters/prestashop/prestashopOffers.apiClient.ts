@@ -1,14 +1,53 @@
-import { throwPrestashopError } from '../../../providers/prestashop/prestashop.errors';
+import { throwPrestashopError, throwPrestashopResponseError } from '../../../providers/prestashop/prestashop.errors';
 import { parsePrestashopResponse } from '../../../providers/prestashop/prestashop.response';
-import { PrestashopOffersQuerySchema, PrestashopOffersSchema } from './prestashopOffers.schema';
+import {
+    PrestashopOfferCategorySchema, PrestashopOfferDetailsSchema, PrestashopOfferPublicationSchema, PrestashopOffersQuerySchema,
+    PrestashopOffersSchema, PrestashopOfferStockSchema, PrestashopProductFeaturesSchema, PrestashopProductFeatureValuesSchema,
+} from './prestashopOffers.schema';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { ZodType, ZodTypeDef } from 'zod';
-import { PrestashopOfferDetailsSchema, PrestashopOfferCategorySchema, PrestashopOfferStockSchema, PrestashopProductFeaturesSchema, PrestashopProductFeatureValuesSchema } from './prestashopOffers.schema';
 
 export class PrestashopOffersApiClient {
+    static async updateOfferActive(baseUrl: string, apiKey: string, shopId: string, externalId: string, active: boolean) {
+        const url = new URL(this.productResource(externalId), baseUrl);
+        url.searchParams.set('id_shop', shopId);
+        try {
+            const response = await fetch(url, {
+                method: 'PATCH',
+                headers: {
+                    Authorization: `Basic ${Buffer.from(`${apiKey}:`).toString('base64')}`,
+                    'Content-Type': 'application/xml',
+                    'User-Agent': 'Behemot/1.0',
+                },
+                body: `<prestashop><product><id>${externalId}</id><active>${active ? '1' : '0'}</active></product></prestashop>`,
+                signal: AbortSignal.timeout(10_000),
+                redirect: 'error',
+            });
+            await response.body?.cancel().catch(() => undefined);
+            if (response.status === 401 || response.status === 403) {
+                throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'PrestaShop odrzucił zmianę. Sprawdź uprawnienie PATCH do zasobu products dla tego klucza API.');
+            }
+            if (response.status === 405 || response.status === 501) {
+                throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Webservice sklepu odrzucił metodę PATCH. Sprawdź wersję PrestaShop i konfigurację sklepu.');
+            }
+            if (response.status === 404) {
+                throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono produktu w PrestaShop.');
+            }
+            if (!response.ok) {
+                throwPrestashopResponseError(response.status);
+            }
+        } catch (error) {
+            throwPrestashopError(error);
+        }
+    }
+
+    static getOfferPublication(baseUrl: string, apiKey: string, shopId: string, externalId: string) {
+        return this.readDetailsResource(baseUrl, apiKey, shopId, this.productResource(externalId), PrestashopOfferPublicationSchema);
+    }
+
     static getOffer(baseUrl: string, apiKey: string, shopId: string, externalId: string) {
-        return this.readDetailsResource(baseUrl, apiKey, shopId, `products/${encodeURIComponent(externalId)}`, PrestashopOfferDetailsSchema, {
+        return this.readDetailsResource(baseUrl, apiKey, shopId, this.productResource(externalId), PrestashopOfferDetailsSchema, {
             'price[price_tax_incl][use_tax]': '1',
             'price[price_tax_incl][use_reduction]': '1',
             'price[price_tax_incl][quantity]': '1',
@@ -35,6 +74,13 @@ export class PrestashopOffersApiClient {
         return this.readDetailsResource(baseUrl, apiKey, shopId, 'product_feature_values', PrestashopProductFeatureValuesSchema, {
             display: 'full', 'filter[id]': `[${[...new Set(ids)].join('|')}]`,
         });
+    }
+
+    private static productResource(externalId: string) {
+        if (!/^[1-9]\d*$/.test(externalId)) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nieprawidłowy identyfikator produktu PrestaShop.');
+        }
+        return `products/${externalId}`;
     }
 
     private static async readDetailsResource<T>(baseUrl: string, apiKey: string, shopId: string, resource: string, schema: ZodType<T, ZodTypeDef, unknown>, query: Record<string, string> = {}) {
