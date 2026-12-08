@@ -5,18 +5,15 @@ export function throwPrestashopError(error: unknown): never {
     throwPrestashopResponseError();
 }
 
-export function throwPrestashopResponseError(status?: number, method: 'GET' | 'PATCH' = 'GET', notFoundMessage?: string): never {
-    if (status === 404 && notFoundMessage) {
-        throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, notFoundMessage);
+export function throwPrestashopResponseError(status?: number): never {
+    if (status === 404) {
+        throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono żądanego zasobu w PrestaShop.');
     }
     if (status === 401 || status === 403) {
-        if (method === 'PATCH') {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'PrestaShop odrzucił zmianę. Sprawdź uprawnienie PATCH do zasobu products dla tego klucza API.');
-        }
-        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'PrestaShop odrzucił klucz API. Sprawdź klucz i uprawnienie GET do żądanego zasobu.');
+        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'PrestaShop odrzucił dostęp. Sprawdź klucz API i jego uprawnienia do żądanego zasobu.');
     }
-    if (method === 'PATCH' && (status === 405 || status === 501)) {
-        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Webservice sklepu odrzucił metodę PATCH. Sprawdź wersję PrestaShop i konfigurację sklepu.');
+    if (status === 405 || status === 501) {
+        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Webservice sklepu nie obsługuje żądanej metody. Sprawdź wersję i konfigurację PrestaShop.');
     }
     if (status === 429) {
         throw new AppError(ErrorNames.TOO_MANY_REQUESTS, 429, 'PrestaShop ograniczył liczbę zapytań. Spróbuj ponownie później.');

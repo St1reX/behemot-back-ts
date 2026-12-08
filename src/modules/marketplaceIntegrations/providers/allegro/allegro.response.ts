@@ -1,12 +1,11 @@
 import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import { AllegroOAuthErrorSchema, AllegroTokenSchema } from './oAuth/allegroToken.schema';
 import type { ZodType, ZodTypeDef } from 'zod';
-import { throwAllegroResponseError } from './allegro.errors';
+import { readAllegroResponseError } from './allegro.errors';
 
-export async function parseAllegroResponse<T>(response: Response, schema: ZodType<T, ZodTypeDef, unknown>, notFoundMessage?: string): Promise<T> {
+export async function parseAllegroResponse<T>(response: Response, schema: ZodType<T, ZodTypeDef, unknown>): Promise<T> {
     if (!response.ok) {
-        await response.body?.cancel().catch(() => undefined);
-        throwAllegroResponseError(response.status, notFoundMessage);
+        throw await readAllegroResponseError(response);
     }
 
     return schema.parse(await response.json());
@@ -19,8 +18,6 @@ export async function parseAllegroTokenResponse(response: Response) {
             responseBody = await response.json();
         } else if (response.status === 400 || response.status === 401) {
             responseBody = await response.json().catch(() => undefined);
-        } else {
-            await response.body?.cancel();
         }
     } catch {
         throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Nie udało się połączyć z Allegro.');
@@ -35,9 +32,10 @@ export async function parseAllegroTokenResponse(response: Response) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Allegro odrzuciło dane aplikacji. Sprawdź Client ID i Client Secret.');
         }
         if (response.status === 400 || response.status === 401 || response.status === 403) {
+            if (response.status === 403) await response.body?.cancel().catch(() => undefined);
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Allegro odrzuciło autoryzację. Sprawdź konfigurację aplikacji i połącz konto ponownie.');
         }
-        throwAllegroResponseError(response.status);
+        throw await readAllegroResponseError(response);
     }
 
     const parsed = AllegroTokenSchema.safeParse(responseBody);

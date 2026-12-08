@@ -1,5 +1,5 @@
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
-import { readAllegroPublicationError, throwAllegroPublicationError } from '../../../providers/allegro/allegro.errors';
+import { readAllegroResponseError } from '../../../providers/allegro/allegro.errors';
 import { requestAllegro } from '../../../providers/allegro/allegro.request';
 import { parseAllegroResponse } from '../../../providers/allegro/allegro.response';
 import type { MarketplaceListingPublication, MarketplaceListingsPageOptions } from '../../types/offers.types';
@@ -37,9 +37,9 @@ export class AllegroOffersApiClient {
                 return this.getOfferPublication(baseUrl, accessToken, externalId);
             }
             if (response.status === 404 || response.status === 422) {
-                const error = await readAllegroPublicationError(response);
+                const error = await readAllegroResponseError(response);
                 const current = await this.getOfferPublication(baseUrl, accessToken, externalId);
-                return { ...current, error };
+                return { ...current, error: error.message };
             }
             return this.readPublication(response, baseUrl, externalId);
         }, { redirect: 'manual', acceptLanguage: 'pl-PL' });
@@ -48,7 +48,6 @@ export class AllegroOffersApiClient {
     static async getOffer(baseUrl: string, accessToken: string, externalId: string) {
         const offer = await requestAllegro(baseUrl, accessToken, productOfferPath(externalId), AllegroOfferDetailsSchema, {
             acceptLanguage: 'pl-PL',
-            notFoundMessage: 'Nie znaleziono oferty w Allegro.',
         });
         this.ensureOfferMatches(offer.id, externalId);
         return offer;
@@ -80,8 +79,6 @@ export class AllegroOffersApiClient {
             const seconds = Number(response.headers.get('retry-after') ?? 5);
             return { publicationStatus: null, operationId, retryAfterMs: Number.isFinite(seconds) ? Math.max(1000, seconds * 1000) : 5000, error: null };
         }
-        if (!response.ok) await throwAllegroPublicationError(response);
-
         const offer = await parseAllegroResponse(response, AllegroPublicationSchema);
         this.ensureOfferMatches(offer.id, externalId);
         return {

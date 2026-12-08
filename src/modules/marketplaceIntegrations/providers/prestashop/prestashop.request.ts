@@ -4,13 +4,11 @@ import { throwPrestashopError, throwPrestashopResponseError } from './prestashop
 type ReadOptions = {
     query?: Record<string, string>;
     shopId?: string;
-    notFoundMessage?: string;
 };
 
 type PatchOptions = {
     shopId: string;
     xml: string;
-    notFoundMessage: string;
 };
 
 export function requestPrestashop<T>(baseUrl: string, apiKey: string, path: string, schema: ZodType<T, ZodTypeDef, unknown>, options: ReadOptions): Promise<T>;
@@ -39,7 +37,7 @@ export async function requestPrestashop<T>(
         });
         if (!response.ok || !schema) {
             await response.body?.cancel().catch(() => undefined);
-            if (!response.ok) throwPrestashopResponseError(response.status, xml === undefined ? 'GET' : 'PATCH', options.notFoundMessage);
+            if (!response.ok) throwPrestashopResponseError(response.status);
             return;
         }
         return schema.parse(await response.json());

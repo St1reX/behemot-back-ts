@@ -6,7 +6,6 @@ type RequestOptions = {
     query?: Record<string, string>;
     patch?: object;
     redirect?: 'manual';
-    notFoundMessage?: string;
     acceptLanguage?: string;
 };
 
@@ -32,7 +31,7 @@ export async function requestAllegro<T>(
             signal: AbortSignal.timeout(10_000),
             redirect: options.redirect ?? 'error',
         });
-        return await (typeof read === 'function' ? read(response) : parseAllegroResponse(response, read, options.notFoundMessage));
+        return await (typeof read === 'function' ? read(response) : parseAllegroResponse(response, read));
     } catch (error) {
         throwAllegroError(error);
     }

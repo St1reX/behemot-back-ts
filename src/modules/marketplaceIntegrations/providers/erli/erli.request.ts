@@ -4,7 +4,6 @@ import { throwErliError, throwErliResponseError } from './erli.errors';
 type RequestOptions = {
     method?: 'GET' | 'POST' | 'PATCH';
     body?: object;
-    notFoundMessage?: string;
 };
 
 export function requestErli<T>(baseUrl: string, token: string, path: string, schema: ZodType<T, ZodTypeDef, unknown>, options?: RequestOptions): Promise<T>;
@@ -25,7 +24,7 @@ export async function requestErli<T>(baseUrl: string, token: string, path: strin
         });
         if (!response.ok || !schema) {
             await response.body?.cancel().catch(() => undefined);
-            if (!response.ok) throwErliResponseError(response.status, options.notFoundMessage);
+            if (!response.ok) throwErliResponseError(response.status);
             return;
         }
         return schema.parse(await response.json());

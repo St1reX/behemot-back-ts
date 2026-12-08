@@ -1,4 +1,4 @@
-import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
+import { throwAllegroError } from '../allegro.errors';
 import { parseAllegroTokenResponse } from '../allegro.response';
 
 export class AllegroOAuthApiClient {
@@ -34,8 +34,8 @@ export class AllegroOAuthApiClient {
                 signal: AbortSignal.timeout(10_000),
                 redirect: 'error',
             });
-        } catch {
-            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Nie udało się połączyć z Allegro.');
+        } catch (error) {
+            throwAllegroError(error);
         }
         return parseAllegroTokenResponse(response);
     }

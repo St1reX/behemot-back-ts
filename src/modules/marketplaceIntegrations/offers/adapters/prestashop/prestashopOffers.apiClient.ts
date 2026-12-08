@@ -7,15 +7,12 @@ import {
     PrestashopOffersSchema, PrestashopOfferStockSchema, PrestashopProductFeaturesSchema, PrestashopProductFeatureValuesSchema,
 } from './prestashopOffers.schema';
 
-const resourceNotFound = 'Nie znaleziono żądanego zasobu w PrestaShop.';
-
 export class PrestashopOffersApiClient {
     static updateOfferActive(baseUrl: string, apiKey: string, shopId: string, externalId: string, active: boolean) {
         const path = this.productResource(externalId);
         return requestPrestashop(baseUrl, apiKey, path, null, {
             shopId,
             xml: `<prestashop><product><id>${externalId}</id><active>${active ? '1' : '0'}</active></product></prestashop>`,
-            notFoundMessage: 'Nie znaleziono produktu w PrestaShop.',
         });
     }
 
@@ -34,27 +31,23 @@ export class PrestashopOffersApiClient {
     }
 
     static getCategory(baseUrl: string, apiKey: string, shopId: string, categoryId: string) {
-        return requestPrestashop(baseUrl, apiKey, `categories/${encodeURIComponent(categoryId)}`, PrestashopOfferCategorySchema, {
-            shopId, notFoundMessage: resourceNotFound,
-        });
+        return requestPrestashop(baseUrl, apiKey, `categories/${encodeURIComponent(categoryId)}`, PrestashopOfferCategorySchema, { shopId });
     }
 
     static getStock(baseUrl: string, apiKey: string, shopId: string, stockId: string) {
-        return requestPrestashop(baseUrl, apiKey, `stock_availables/${encodeURIComponent(stockId)}`, PrestashopOfferStockSchema, {
-            shopId, notFoundMessage: resourceNotFound,
-        });
+        return requestPrestashop(baseUrl, apiKey, `stock_availables/${encodeURIComponent(stockId)}`, PrestashopOfferStockSchema, { shopId });
     }
 
     static getFeatures(baseUrl: string, apiKey: string, shopId: string, ids: string[]) {
         return requestPrestashop(baseUrl, apiKey, 'product_features', PrestashopProductFeaturesSchema, {
-            shopId, notFoundMessage: resourceNotFound,
+            shopId,
             query: { display: 'full', 'filter[id]': `[${[...new Set(ids)].join('|')}]` },
         });
     }
 
     static getFeatureValues(baseUrl: string, apiKey: string, shopId: string, ids: string[]) {
         return requestPrestashop(baseUrl, apiKey, 'product_feature_values', PrestashopProductFeatureValuesSchema, {
-            shopId, notFoundMessage: resourceNotFound,
+            shopId,
             query: { display: 'full', 'filter[id]': `[${[...new Set(ids)].join('|')}]` },
         });
     }
@@ -78,9 +71,7 @@ export class PrestashopOffersApiClient {
         baseUrl: string, apiKey: string, shopId: string, externalId: string,
         schema: ZodType<T, ZodTypeDef, unknown>, query?: Record<string, string>,
     ): Promise<T['product']> {
-        const { product } = await requestPrestashop(baseUrl, apiKey, this.productResource(externalId), schema, {
-            shopId, query, notFoundMessage: resourceNotFound,
-        });
+        const { product } = await requestPrestashop(baseUrl, apiKey, this.productResource(externalId), schema, { shopId, query });
         if (product.id !== externalId) {
             throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'PrestaShop zwrócił inny produkt niż żądany.');
         }
