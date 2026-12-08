@@ -2,19 +2,38 @@ import { IntegrationEnvironment } from '@prisma/client';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.schema';
-import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceOffersAdapter, MarketplaceListingPublication, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { ErliOffersApiClient } from './erliOffers.apiClient';
 import { ErliOffersQuerySchema } from './erliOffers.schema';
-import { mapErliOfferDetails } from './erliOfferDetails.mapper';
+import { mapErliOfferDetails, mapErliPublicationStatus } from './erliOfferDetails.mapper';
 
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
-    async getListingDetails(context: MarketplaceConnectionContext, externalId: string) {
+    async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
-        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
-        if (offer.externalId !== externalId) {
-            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'ERLI zwróciło inną ofertę niż żądana.');
+        const targetStatus = status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE';
+        const current = await this.getListingPublication(context, externalId);
+        if (current.publicationStatus === 'ENDED') {
+            return { ...current, error: 'Oferta jest zarchiwizowana w ERLI.' };
         }
-        return mapErliOfferDetails(offer);
+        if (current.publicationStatus === targetStatus) {
+            return current;
+        }
+
+        await ErliOffersApiClient.updateOfferStatus(baseUrl, apiKey, externalId, status === 'ACTIVE' ? 'active' : 'inactive');
+        const confirmed = await this.getListingPublication(context, externalId);
+        if (confirmed.publicationStatus !== targetStatus) {
+            return { ...confirmed, error: 'ERLI nie potwierdziło zmiany statusu oferty. Sprawdź aktualny status przed ponowieniem.' };
+        }
+        return confirmed;
+    }
+
+    async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPublication> {
+        const offer = await this.getOffer(context, externalId);
+        return { publicationStatus: mapErliPublicationStatus(offer), operationId: null, retryAfterMs: 0, error: null };
+    }
+
+    async getListingDetails(context: MarketplaceConnectionContext, externalId: string) {
+        return mapErliOfferDetails(await this.getOffer(context, externalId));
     }
 
     async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {
@@ -39,13 +58,20 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
                 externalUrl: offer.slug && !offer.archived
                     ? `https://erli.pl/produkt/${encodeURIComponent(offer.slug)},${offer.marketplaceId}`
                     : null,
-                publicationStatus: offer.archived ? 'ENDED'
-                    : offer.status === 'active' ? 'ACTIVE'
-                    : offer.status === 'inactive' ? 'INACTIVE' : 'UNKNOWN',
+                publicationStatus: mapErliPublicationStatus(offer),
             })),
             totalCount: null,
             nextOffset: hasNextPage ? lastMarketplaceId : null,
         };
+    }
+
+    private async getOffer(context: MarketplaceConnectionContext, externalId: string) {
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
+        if (offer.externalId !== externalId) {
+            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'ERLI zwróciło inną ofertę niż żądana.');
+        }
+        return offer;
     }
 
     private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {

@@ -1,3 +1,4 @@
+import type { ListingPublicationStatus } from '@prisma/client';
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
 import type { MarketplaceListingDetails } from '../../types/offers.types';
 import type { ErliOfferDetails } from './erliOffers.schema';
@@ -12,6 +13,13 @@ const buyableProblemLabels: Record<string, string> = {
     translations: 'brak wymaganych tłumaczeń', name: 'nieprawidłowa nazwa produktu',
     missingTaxRate: 'brak stawki podatku', marketInactive: 'rynek nieaktywny', imageRestriction: 'ograniczenie dotyczące zdjęć',
 };
+
+export function mapErliPublicationStatus(offer: Pick<ErliOfferDetails, 'archived' | 'status'>): ListingPublicationStatus {
+    if (offer.archived) return 'ENDED';
+    if (offer.status === 'active') return 'ACTIVE';
+    if (offer.status === 'inactive') return 'INACTIVE';
+    return 'UNKNOWN';
+}
 
 export function mapErliOfferDetails(offer: ErliOfferDetails): MarketplaceListingDetails {
     const categoryPath = offer.categories.find((path) => path.length > 0) ?? [];
@@ -46,7 +54,7 @@ export function mapErliOfferDetails(offer: ErliOfferDetails): MarketplaceListing
         externalId: offer.externalId,
         title: offer.name,
         externalReference: offer.sku ?? null,
-        publicationStatus: offer.archived ? 'ENDED' : offer.status === 'active' ? 'ACTIVE' : offer.status === 'inactive' ? 'INACTIVE' : 'UNKNOWN',
+        publicationStatus: mapErliPublicationStatus(offer),
         category: category ? { id: category.id, name: category.name } : null,
         price: offer.price === null ? null : { amount: (offer.price / 100).toFixed(2), currency: offer.currency },
         stock: { available: offer.stock, unit: 'UNIT' },
