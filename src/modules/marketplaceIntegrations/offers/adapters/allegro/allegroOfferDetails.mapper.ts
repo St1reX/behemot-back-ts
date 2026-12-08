@@ -23,7 +23,7 @@ export function mapAllegroOfferDetails(offer: AllegroOfferDetails, categoryName:
         images: offer.images ?? [],
         summary: null,
         description: (offer.description?.sections ?? []).map((section) => ({
-            items: section.items.map((item) => item.type === 'TEXT' ? { ...item, content: sanitizeListingHtml(item.content) } : item),
+            items: section.items.map((item) => item.type === 'TEXT' ? { ...item, content: sanitizeListingHtml(item.content, false, ['h1']) } : item),
         })),
         parameterGroups: [
             ...products.map((item, index) => ({
