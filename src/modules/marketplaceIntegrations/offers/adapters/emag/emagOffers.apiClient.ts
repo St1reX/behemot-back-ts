@@ -1,10 +1,33 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { throwEmagError } from '../../../providers/emag/emag.errors';
 import { withEmagReadRetry } from '../../../providers/emag/emag.retry';
-import { parseEmagResponse } from '../../../providers/emag/emag.response';
+import { EmagResponseSchema, parseEmagResponse } from '../../../providers/emag/emag.response';
 import { EmagOfferCategorySchema, EmagOfferDetailsSchema, EmagOfferIdSchema, EmagOffersQuerySchema, EmagOffersSchema, EmagVatRatesSchema } from './emagOffers.schema';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
 
 export class EmagOffersApiClient {
+    static async updateOfferStatus(baseUrl: string, username: string, password: string, externalId: string, status: 0 | 1) {
+        const id = EmagOfferIdSchema.parse(externalId);
+        try {
+            await delay(350);
+            const response = await fetch(new URL('offer/save', baseUrl), {
+                method: 'POST',
+                headers: {
+                    Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`,
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'User-Agent': 'Behemot/1.0',
+                },
+                body: JSON.stringify({ data: [{ id, status }] }),
+                signal: AbortSignal.timeout(10_000),
+                redirect: 'error',
+            });
+            await parseEmagResponse(response, EmagResponseSchema);
+        } catch (error) {
+            throwEmagError(error);
+        }
+    }
+
     static async getOffer(baseUrl: string, username: string, password: string, externalId: string) {
         const id = EmagOfferIdSchema.parse(externalId);
         return withEmagReadRetry(async () => {

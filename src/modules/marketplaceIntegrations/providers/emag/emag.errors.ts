@@ -13,10 +13,10 @@ export function throwEmagResponseError(status?: number, isError = false): never 
         throw new AppError(ErrorNames.TOO_MANY_REQUESTS, 429, 'eMAG ograniczył liczbę zapytań. Spróbuj ponownie później.');
     }
     if (isError) {
-        throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'eMAG zgłosił błąd podczas odczytu danych. Sprawdź konfigurację integracji lub spróbuj ponownie później.');
+        throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'eMAG zgłosił błąd podczas przetwarzania żądania. Sprawdź konfigurację integracji lub spróbuj ponownie później.');
     }
     if (status !== undefined && status >= 400 && status < 500 && status !== 408) {
-        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'eMAG odrzucił żądanie. Sprawdź konfigurację integracji i parametry odczytu.');
+        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'eMAG odrzucił żądanie. Sprawdź konfigurację integracji i parametry żądania.');
     }
     throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502,
         status === undefined ? 'API eMAG zwróciło błąd.' : `API eMAG zwróciło błąd HTTP ${status}.`);

@@ -1,7 +1,11 @@
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
 import type { MarketplaceListingDetails } from '../../types/offers.types';
 import type { EmagOfferCategory, EmagOfferDetails } from './emagOffers.schema';
-import { Prisma } from '@prisma/client';
+import { Prisma, type ListingPublicationStatus } from '@prisma/client';
+
+export function mapEmagPublicationStatus(status: EmagOfferDetails['status']): ListingPublicationStatus {
+    return status === 1 ? 'ACTIVE' : status === 2 ? 'ENDED' : 'INACTIVE';
+}
 
 export function mapEmagOfferDetails(offer: EmagOfferDetails, category: EmagOfferCategory | null, vatRate: string | null, messages: MarketplaceListingDetails['messages']): MarketplaceListingDetails {
     const characteristicNames = new Map((category?.characteristics ?? []).map((characteristic) => [characteristic.id, characteristic.name]));
@@ -38,7 +42,7 @@ export function mapEmagOfferDetails(offer: EmagOfferDetails, category: EmagOffer
         externalId: offer.id,
         title: offer.name ?? '',
         externalReference: offer.part_number ?? null,
-        publicationStatus: offer.status === 1 ? 'ACTIVE' : offer.status === 2 ? 'ENDED' : 'INACTIVE',
+        publicationStatus: mapEmagPublicationStatus(offer.status),
         category: offer.category_id ? { id: offer.category_id, name: category?.name ?? null } : null,
         price: offer.sale_price === null || offer.sale_price === undefined || vatRate === null ? null : {
             amount: new Prisma.Decimal(offer.sale_price).mul(new Prisma.Decimal(vatRate).plus(1)).toFixed(2, Prisma.Decimal.ROUND_HALF_UP),

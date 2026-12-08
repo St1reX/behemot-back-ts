@@ -2,10 +2,10 @@ import { IntegrationEnvironment } from '@prisma/client';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
-import type { MarketplaceOffersAdapter, MarketplaceListingDetails, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceOffersAdapter, MarketplaceListingDetails, MarketplaceListingPublication, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { EmagOffersApiClient } from './emagOffers.apiClient';
 import { EmagOffersQuerySchema } from './emagOffers.schema';
-import { mapEmagOfferDetails } from './emagOfferDetails.mapper';
+import { mapEmagOfferDetails, mapEmagPublicationStatus } from './emagOfferDetails.mapper';
 import type { EmagOfferCategory } from './emagOffers.schema';
 
 const publicBaseUrls = {
@@ -15,16 +15,28 @@ const publicBaseUrls = {
 };
 
 export class EmagOffersAdapter implements MarketplaceOffersAdapter {
+    async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
+        const connection = this.ensureConnectionConfiguration(context);
+        const offerStatus = status === 'ACTIVE' ? 1 : 0;
+        await EmagOffersApiClient.updateOfferStatus(connection.baseUrl, connection.username, connection.password, externalId, offerStatus);
+        const offer = await this.getOffer(connection, externalId);
+        return {
+            publicationStatus: mapEmagPublicationStatus(offer.status),
+            operationId: null,
+            retryAfterMs: 0,
+            error: offer.status === offerStatus ? null : 'eMAG nie potwierdził zmiany statusu oferty. Sprawdź aktualny status przed ponowieniem.',
+        };
+    }
+
+    async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPublication> {
+        const offer = await this.getOffer(this.ensureConnectionConfiguration(context), externalId);
+        return { publicationStatus: mapEmagPublicationStatus(offer.status), operationId: null, retryAfterMs: 0, error: null };
+    }
+
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails> {
-        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
-        const response = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
-        if (response.results.length === 0) {
-            throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono oferty w eMAG.');
-        }
-        if (response.results.length !== 1 || response.results[0].id !== externalId) {
-            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'eMAG zwrócił inne oferty niż żądana.');
-        }
-        const offer = response.results[0];
+        const connection = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password } = connection;
+        const offer = await this.getOffer(connection, externalId);
         let category: EmagOfferCategory | null = null;
         let vatRate: string | null = null;
         const messages: MarketplaceListingDetails['messages'] = [];
@@ -62,11 +74,22 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
                 externalUrl: offer.part_number_key
                     ? `${publicBaseUrls[market]}/product/pd/${encodeURIComponent(offer.part_number_key)}/`
                     : null,
-                publicationStatus: offer.status === 1 ? 'ACTIVE' : offer.status === 2 ? 'ENDED' : 'INACTIVE',
+                publicationStatus: mapEmagPublicationStatus(offer.status),
             })),
             totalCount: null,
             nextOffset: page.results.length === query.limit ? nextOffset : null,
         };
+    }
+
+    private async getOffer({ baseUrl, username, password }: { baseUrl: string; username: string; password: string }, externalId: string) {
+        const response = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
+        if (response.results.length === 0) {
+            throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono oferty w eMAG.');
+        }
+        if (response.results.length !== 1 || response.results[0].id !== externalId) {
+            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'eMAG zwrócił inne oferty niż żądana.');
+        }
+        return response.results[0];
     }
 
     private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {
