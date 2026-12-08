@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import type { MarketplaceIntegrationChannel } from '@prisma/client';
+import type { ListingPublicationStatus, MarketplaceIntegrationChannel } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { ACTIONS } from '../../../../shared/constants/actions';
 import { ENTITIES } from '../../../../shared/constants/entities';
@@ -8,6 +8,13 @@ import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import type { MarketplaceListingsPage, MarketplaceListingsSyncCounts, MarketplaceListingsSyncIssue } from '../types/offers.types';
 
 export class MarketplaceOffersRepository {
+    static updatePublicationStatus(integrationId: string, listingId: string, externalId: string, publicationStatus: ListingPublicationStatus) {
+        return prisma.productExternalListing.updateMany({
+            where: { id: listingId, integrationId, externalId, publicationStatus: { not: publicationStatus }, deletedAt: null, product: { deletedAt: null }, integration: { deletedAt: null } },
+            data: { publicationStatus },
+        });
+    }
+
     static findLinkedListing(integrationId: string, listingId: string) {
         return prisma.productExternalListing.findFirst({
             where: { id: listingId, integrationId, deletedAt: null, product: { deletedAt: null }, integration: { deletedAt: null } },

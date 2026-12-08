@@ -4,6 +4,15 @@ import type { ListingPublicationStatus } from '@prisma/client';
 export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
     getListingDetails?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails>;
+    setListingPublication?(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication>;
+    getListingPublication?(context: MarketplaceConnectionContext, externalId: string, operationId?: string): Promise<MarketplaceListingPublication>;
+}
+
+export interface MarketplaceListingPublication {
+    publicationStatus: ListingPublicationStatus | null;
+    operationId: string | null;
+    retryAfterMs: number;
+    error: string | null;
 }
 
 export interface MarketplaceListingDetails {

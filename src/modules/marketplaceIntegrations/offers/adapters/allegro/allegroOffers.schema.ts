@@ -11,6 +11,18 @@ const parameter = z.object({
 });
 const validationMessage = z.object({ code: z.string(), userMessage: z.string().nullish() });
 
+export const AllegroPublicationOperationIdSchema = z.string().uuid();
+
+export const AllegroPublicationSchema = z.object({
+    id: z.string().min(1),
+    publication: z.object({ status: z.enum(['INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED']) }),
+    validation: z.object({ errors: z.array(validationMessage).nullish() }).nullish(),
+});
+
+export const AllegroPublicationErrorsSchema = z.object({
+    errors: z.array(validationMessage),
+});
+
 export const AllegroOfferDetailsSchema = z.object({
     id: z.string().min(1),
     name: z.string(),

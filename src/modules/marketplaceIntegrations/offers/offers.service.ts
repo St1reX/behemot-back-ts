@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import type { MarketplaceIntegrationChannel } from '@prisma/client';
 import { appWinston } from '../../../config/logger/appWinston';
 import { createAuditLog } from '../../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../../shared/constants/actions';
@@ -9,62 +10,67 @@ import { createMarketplaceAdapter } from '../marketplaceAdapter.factory';
 import { MarketplaceAccountsRepository } from '../accounts/repositories/accounts.repository';
 import type { MarketplaceConnectionContext } from '../providers/types/marketplaceConnection.types';
 import { MarketplaceOffersRepository } from './repositories/offers.repository';
-import type { MarketplaceListingsPage, MarketplaceListingsSyncCompletion, MarketplaceListingsSyncProgress } from './types/offers.types';
+import type { MarketplaceListingPublication, MarketplaceListingsPage, MarketplaceListingsSyncCompletion, MarketplaceListingsSyncProgress } from './types/offers.types';
 
 export class MarketplaceOffersService {
+    static async updateListingPublication(integrationId: string, listingId: string, userId: string, requestedStatus?: 'ACTIVE' | 'ENDED', operationId?: string): Promise<MarketplaceListingPublication> {
+        try {
+            const { externalId, integration } = await this.ensureLinkedOfferExists(integrationId, listingId);
+            const adapter = this.ensureOffersAdapter(integration.channel);
+            const context = this.buildConnectionContext(integration);
+            let result: MarketplaceListingPublication;
+            if (requestedStatus) {
+                if (!adapter.setListingPublication) {
+                    throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Zmiana aktywności ofert tego kanału nie jest jeszcze obsługiwana.');
+                }
+                result = await adapter.setListingPublication(context, externalId, requestedStatus);
+            } else {
+                if (!adapter.getListingPublication) {
+                    throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Odczyt statusu publikacji ofert tego kanału nie jest jeszcze obsługiwany.');
+                }
+                result = await adapter.getListingPublication(context, externalId, operationId);
+            }
+            if (result.publicationStatus !== null) {
+                await MarketplaceOffersRepository.updatePublicationStatus(integrationId, listingId, externalId, result.publicationStatus);
+            }
+            if (requestedStatus) {
+                await createAuditLog({
+                    userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
+                    operationStatus: result.error ? 'FAILED' : 'SUCCESS', dataBefore: null,
+                    dataAfter: { listingId, requestedStatus, ...result },
+                    comment: result.error ?? (result.operationId ? 'Integracja przyjęła żądanie zmiany aktywności oferty.' : 'Potwierdzono zmianę aktywności oferty.'),
+                });
+            }
+            return result;
+        } catch (error) {
+            if (requestedStatus) {
+                await createAuditLog({
+                    userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
+                    operationStatus: 'FAILED', dataBefore: null,
+                    dataAfter: { listingId, requestedStatus },
+                    comment: error instanceof AppError ? error.message : 'Nie potwierdzono zmiany aktywności oferty. Przed ponowieniem należy sprawdzić jej status.',
+                });
+            }
+            throw error;
+        }
+    }
+
     static async getListingDetails(integrationId: string, listingId: string) {
-        const listing = await MarketplaceOffersRepository.findLinkedListing(integrationId, listingId);
-        if (!listing?.externalId) {
-            throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono powiązanej oferty.');
-        }
-        const integration = await MarketplaceAccountsRepository.findForConnectionCheck(integrationId);
-        if (!integration || integration.channel !== listing.channel) {
-            throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono integracji oferty.');
-        }
-        if (!integration.isEnabled) {
-            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Integracja jest wyłączona.');
-        }
-        const adapter = createMarketplaceAdapter(integration.channel).offers;
-        if (!adapter?.getListingDetails) {
+        const { externalId, integration } = await this.ensureLinkedOfferExists(integrationId, listingId);
+        const adapter = this.ensureOffersAdapter(integration.channel);
+        if (!adapter.getListingDetails) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Podgląd ofert tego kanału nie jest jeszcze obsługiwany.');
         }
-        return adapter.getListingDetails({
-            integrationId,
-            externalAccountId: integration.externalAccountId,
-            environment: integration.environment,
-            baseUrl: integration.baseUrl,
-            username: integration.externalUsername,
-            market: integration.market,
-            apiKey: integration.encryptedApiKey ? decryptSecret(integration.encryptedApiKey, `marketplace:${integrationId}:encryptedApiKey`) : undefined,
-            password: integration.encryptedPassword ? decryptSecret(integration.encryptedPassword, `marketplace:${integrationId}:encryptedPassword`) : undefined,
-        }, listing.externalId);
+        return adapter.getListingDetails(this.buildConnectionContext(integration), externalId);
     }
 
     static async synchronizeListings(integrationId: string, userId: string, isDisconnected: () => boolean,
         onProgress: (progress: MarketplaceListingsSyncProgress) => void): Promise<MarketplaceListingsSyncCompletion> {
-        const integration = await MarketplaceAccountsRepository.findForConnectionCheck(integrationId);
-        if (!integration) {
-            throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono integracji.');
-        }
-        if (!integration.isEnabled) {
-            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Integracja jest wyłączona.');
-        }
+        const integration = await this.ensureIntegrationIsEnabled(integrationId);
 
-        const adapter = createMarketplaceAdapter(integration.channel).offers;
-        if (!adapter) {
-            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Synchronizacja ofert tego kanału nie jest jeszcze obsługiwana.');
-        }
+        const adapter = this.ensureOffersAdapter(integration.channel);
         const getListings = adapter.getListings.bind(adapter);
-        const context: MarketplaceConnectionContext = {
-            integrationId,
-            externalAccountId: integration.externalAccountId,
-            environment: integration.environment,
-            baseUrl: integration.baseUrl,
-            username: integration.externalUsername,
-            market: integration.market,
-            apiKey: integration.encryptedApiKey ? decryptSecret(integration.encryptedApiKey, `marketplace:${integrationId}:encryptedApiKey`) : undefined,
-            password: integration.encryptedPassword ? decryptSecret(integration.encryptedPassword, `marketplace:${integrationId}:encryptedPassword`) : undefined,
-        };
+        const context = this.buildConnectionContext(integration);
 
         const ensureActive = () => {
             if (isDisconnected()) {
@@ -155,5 +161,47 @@ export class MarketplaceOffersService {
             comment: completed ? `Zakończono synchronizację powiązań ofert ${integration.channel}.` : errorMessage,
         });
         return result;
+    }
+
+    private static async ensureLinkedOfferExists(integrationId: string, listingId: string) {
+        const listing = await MarketplaceOffersRepository.findLinkedListing(integrationId, listingId);
+        if (!listing?.externalId) {
+            throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono powiązanej oferty.');
+        }
+        const integration = await this.ensureIntegrationIsEnabled(integrationId, listing.channel);
+        return { externalId: listing.externalId, integration };
+    }
+
+    private static async ensureIntegrationIsEnabled(integrationId: string, expectedChannel?: MarketplaceIntegrationChannel) {
+        const integration = await MarketplaceAccountsRepository.findForConnectionCheck(integrationId);
+        if (!integration || (expectedChannel !== undefined && integration.channel !== expectedChannel)) {
+            throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono integracji.');
+        }
+        if (!integration.isEnabled) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Integracja jest wyłączona.');
+        }
+        return integration;
+    }
+
+    private static ensureOffersAdapter(channel: MarketplaceIntegrationChannel) {
+        const adapter = createMarketplaceAdapter(channel).offers;
+        if (!adapter) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Obsługa ofert tego kanału nie jest jeszcze dostępna.');
+        }
+        return adapter;
+    }
+
+    private static buildConnectionContext(integration: NonNullable<Awaited<ReturnType<typeof MarketplaceAccountsRepository.findForConnectionCheck>>>): MarketplaceConnectionContext {
+        const integrationId = integration.id;
+        return {
+            integrationId,
+            externalAccountId: integration.externalAccountId,
+            environment: integration.environment,
+            baseUrl: integration.baseUrl,
+            username: integration.externalUsername,
+            market: integration.market,
+            apiKey: integration.encryptedApiKey ? decryptSecret(integration.encryptedApiKey, `marketplace:${integrationId}:encryptedApiKey`) : undefined,
+            password: integration.encryptedPassword ? decryptSecret(integration.encryptedPassword, `marketplace:${integrationId}:encryptedPassword`) : undefined,
+        };
     }
 }

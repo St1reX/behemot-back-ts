@@ -6,7 +6,7 @@ export class AllegroOAuthApiClient {
         const url = new URL('https://allegro.pl/auth/oauth/authorize');
         url.search = new URLSearchParams({
             response_type: 'code', client_id: clientId, redirect_uri: redirectUri,
-            scope: 'allegro:api:profile:read allegro:api:sale:offers:read', prompt: 'confirm', state,
+            scope: 'allegro:api:profile:read allegro:api:sale:offers:read allegro:api:sale:offers:write', prompt: 'confirm', state,
         }).toString();
         return url.toString();
     }

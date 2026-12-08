@@ -2,11 +2,24 @@ import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { AllegroOffersApiClient } from './allegroOffers.apiClient';
-import { AllegroOffersQuerySchema } from './allegroOffers.schema';
+import { AllegroOffersQuerySchema, AllegroPublicationOperationIdSchema } from './allegroOffers.schema';
 import { AllegroAccessTokenProvider } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
 import { mapAllegroOfferDetails } from './allegroOfferDetails.mapper';
 
 export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
+    async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED') {
+        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), (baseUrl, accessToken) =>
+            AllegroOffersApiClient.publicationRequest(baseUrl, accessToken, externalId, { status }),
+        );
+    }
+
+    async getListingPublication(context: MarketplaceConnectionContext, externalId: string, operationId?: string) {
+        const allegroOperationId = operationId === undefined ? undefined : AllegroPublicationOperationIdSchema.parse(operationId);
+        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), (baseUrl, accessToken) =>
+            AllegroOffersApiClient.publicationRequest(baseUrl, accessToken, externalId, { operationId: allegroOperationId }),
+        );
+    }
+
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string) {
         const integrationId = this.ensureIntegrationId(context.integrationId);
         return AllegroAccessTokenProvider.withAccessToken(integrationId, async (baseUrl, accessToken) => {

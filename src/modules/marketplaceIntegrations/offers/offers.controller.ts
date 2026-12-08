@@ -4,9 +4,33 @@ import { IdParamsSchema } from '../../../shared/schema/commonSchema';
 import { AppError } from '../../../errors/errorHandler';
 import { createNdjsonStream } from '../../../shared/utils/ndjsonStream';
 import type { MarketplaceListingsSyncEvent } from './types/offers.types';
-import { MarketplaceListingParamsSchema } from './schemas/offers.schema';
+import { MarketplaceListingParamsSchema, MarketplaceListingPublicationSchema, MarketplacePublicationQuerySchema } from './schemas/offers.schema';
 
 export class MarketplaceOffersController {
+    static async getListingPublication(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id, listingId } = MarketplaceListingParamsSchema.parse(req.params);
+            const { operationId } = MarketplacePublicationQuerySchema.parse(req.query);
+            const result = await MarketplaceOffersService.updateListingPublication(id, listingId, req.user!.id, undefined, operationId);
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(200).json(result);
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    static async setListingPublication(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id, listingId } = MarketplaceListingParamsSchema.parse(req.params);
+            const { status } = MarketplaceListingPublicationSchema.parse(req.body);
+            const result = await MarketplaceOffersService.updateListingPublication(id, listingId, req.user!.id, status);
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(result.operationId ? 202 : 200).json(result);
+        } catch (error) {
+            next(error);
+        }
+    }
+
     static async getListingDetails(req: Request, res: Response, next: NextFunction) {
         try {
             const { id, listingId } = MarketplaceListingParamsSchema.parse(req.params);

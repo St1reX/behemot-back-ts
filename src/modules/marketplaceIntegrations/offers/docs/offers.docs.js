@@ -13,6 +13,12 @@ const listingDescription = { type: 'array', items: object({ items: { type: 'arra
 
 module.exports = {
     schemas: {
+        MarketplaceListingPublication: object({
+            publicationStatus: { ...nullableText, enum: ['UNKNOWN', 'INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED', null] },
+            operationId: { ...nullableText, minLength: 1, maxLength: 255, description: 'Opaque operation identifier returned by the integration adapter.' },
+            retryAfterMs: { type: 'integer', minimum: 0 },
+            error: nullableText,
+        }),
         MarketplaceListingDetails: object({
             externalId: text, title: text, externalReference: nullableText,
             publicationStatus: { ...text, enum: ['UNKNOWN', 'INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED'] },
@@ -47,6 +53,42 @@ module.exports = {
         },
     },
     paths: {
+        '/marketplace-integrations/{id}/listings/{listingId}/publication': {
+            get: {
+                tags: ['MarketplaceIntegrations'], summary: 'Check linked offer publication status',
+                description: 'Requires INTEGRATION:UPDATE and PRODUCT:UPDATE because this read reconciles publicationStatus in the local listing. Currently supports Allegro only. If operationId is provided in the query, checks GET /sale/product-offers/{offerId}/operations/{operationId}; HTTP 202 remains pending and HTTP 303 triggers a fresh offer read. An operation rejection is returned in error with the current publicationStatus, not reported as success. Without operationId, reads the current offer directly. The backend stores no publication operation state and uses no Redis locks. Updates only publicationStatus; content synchronization fields are unchanged. Cache-Control: no-store.',
+                security: [{ cookieAuth: [] }],
+                parameters: [...['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })), { name: 'operationId', in: 'query', required: false, schema: { ...text, minLength: 1, maxLength: 255 } }],
+                responses: {
+                    200: { description: 'Current publication status or a pending operation. Inspect error and operationId.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingPublication' } } } },
+                    400: { description: 'Integration disabled or channel not supported.' },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing INTEGRATION:UPDATE or PRODUCT:UPDATE.' },
+                    404: { description: 'Linked offer, integration or Allegro operation not found.' },
+                    422: { description: 'Invalid identifiers or Allegro authorization rejected.' },
+                    429: { description: 'Allegro rate limit exceeded.' },
+                    502: { description: 'Allegro connection failed or returned an invalid response.' },
+                },
+            },
+            patch: {
+                tags: ['MarketplaceIntegrations'], summary: 'Activate or end a linked Allegro offer',
+                description: 'Requires INTEGRATION:UPDATE and PRODUCT:UPDATE. Resolves the external offer ID and credentials from the saved integration. Sends only publication.status to PATCH /sale/product-offers/{offerId}: ACTIVE activates/resumes an offer, ENDED ends it. No worker is used. HTTP 202 means Allegro accepted the request, not that publication succeeded; poll the GET endpoint using retryAfterMs. The response returns operationId to the frontend for subsequent status requests. An audit log records the requested change. Existing OAuth connections need reauthorization with allegro:api:sale:offers:write. An ambiguous connection failure must be followed by a status check before resending. Cache-Control: no-store.',
+                security: [{ cookieAuth: [] }],
+                parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
+                requestBody: { required: true, content: { 'application/json': { schema: object({ status: { ...text, enum: ['ACTIVE', 'ENDED'] } }) } } },
+                responses: {
+                    200: { description: 'Operation finished synchronously; inspect error and publicationStatus.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingPublication' } } } },
+                    202: { description: 'Allegro accepted the change for asynchronous processing.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingPublication' } } } },
+                    400: { description: 'Integration disabled or channel not supported.' },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing INTEGRATION:UPDATE or PRODUCT:UPDATE.' },
+                    404: { description: 'Linked offer or integration not found.' },
+                    422: { description: 'Invalid request, missing Allegro write permission or offer validation failed.' },
+                    429: { description: 'Allegro rate limit exceeded.' },
+                    502: { description: 'Allegro connection failed or returned an invalid response; check offer status before retrying.' },
+                },
+            },
+        },
         '/marketplace-integrations/{id}/listings/{listingId}': {
             get: {
                 tags: ['MarketplaceIntegrations'], summary: 'Read linked marketplace offer details',
