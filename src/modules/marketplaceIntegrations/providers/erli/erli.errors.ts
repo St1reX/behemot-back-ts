@@ -5,7 +5,10 @@ export function throwErliError(error: unknown): never {
     throwErliResponseError();
 }
 
-export function throwErliResponseError(status?: number): never {
+export function throwErliResponseError(status?: number, notFoundMessage?: string): never {
+    if (status === 404 && notFoundMessage) {
+        throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, notFoundMessage);
+    }
     if (status === 401 || status === 403) {
         throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'ERLI odrzuciło token API. Sprawdź jego poprawność i uprawnienia.');
     }

@@ -16,10 +16,10 @@ const publicBaseUrls = {
 
 export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
-        const connection = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
         const offerStatus = status === 'ACTIVE' ? 1 : 0;
-        await EmagOffersApiClient.updateOfferStatus(connection.baseUrl, connection.username, connection.password, externalId, offerStatus);
-        const offer = await this.getOffer(connection, externalId);
+        await EmagOffersApiClient.updateOfferStatus(baseUrl, username, password, externalId, offerStatus);
+        const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
         return {
             publicationStatus: mapEmagPublicationStatus(offer.status),
             operationId: null,
@@ -29,14 +29,14 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPublication> {
-        const offer = await this.getOffer(this.ensureConnectionConfiguration(context), externalId);
+        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
         return { publicationStatus: mapEmagPublicationStatus(offer.status), operationId: null, retryAfterMs: 0, error: null };
     }
 
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails> {
-        const connection = this.ensureConnectionConfiguration(context);
-        const { baseUrl, username, password } = connection;
-        const offer = await this.getOffer(connection, externalId);
+        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
         let category: EmagOfferCategory | null = null;
         let vatRate: string | null = null;
         const messages: MarketplaceListingDetails['messages'] = [];
@@ -79,17 +79,6 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             totalCount: null,
             nextOffset: page.results.length === query.limit ? nextOffset : null,
         };
-    }
-
-    private async getOffer({ baseUrl, username, password }: { baseUrl: string; username: string; password: string }, externalId: string) {
-        const response = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
-        if (response.results.length === 0) {
-            throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono oferty w eMAG.');
-        }
-        if (response.results.length !== 1 || response.results[0].id !== externalId) {
-            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'eMAG zwrócił inne oferty niż żądana.');
-        }
-        return response.results[0];
     }
 
     private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {

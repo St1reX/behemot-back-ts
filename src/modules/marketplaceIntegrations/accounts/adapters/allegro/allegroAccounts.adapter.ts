@@ -4,7 +4,7 @@ import type { MarketplaceAccountData, MarketplaceAccountsAdapter, PreparedMarket
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { AllegroAccountsApiClient } from './allegroAccounts.apiClient';
 import { AllegroConfigurationSchema } from './allegroAccounts.schema';
-import { AllegroOAuthApiClient } from './oAuth/allegroOAuth.apiClient';
+import { AllegroOAuthApiClient } from '../../../providers/allegro/oAuth/allegroOAuth.apiClient';
 import { AllegroAccessTokenProvider } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
 
 export class AllegroAccountsAdapter implements MarketplaceAccountsAdapter {

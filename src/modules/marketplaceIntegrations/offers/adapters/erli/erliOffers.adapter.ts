@@ -28,12 +28,15 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPublication> {
-        const offer = await this.getOffer(context, externalId);
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
         return { publicationStatus: mapErliPublicationStatus(offer), operationId: null, retryAfterMs: 0, error: null };
     }
 
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string) {
-        return mapErliOfferDetails(await this.getOffer(context, externalId));
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
+        return mapErliOfferDetails(offer);
     }
 
     async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {
@@ -63,15 +66,6 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
             totalCount: null,
             nextOffset: hasNextPage ? lastMarketplaceId : null,
         };
-    }
-
-    private async getOffer(context: MarketplaceConnectionContext, externalId: string) {
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
-        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
-        if (offer.externalId !== externalId) {
-            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'ERLI zwróciło inną ofertę niż żądana.');
-        }
-        return offer;
     }
 
     private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {

@@ -9,14 +9,16 @@ import { mapAllegroOfferDetails } from './allegroOfferDetails.mapper';
 export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED') {
         return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), (baseUrl, accessToken) =>
-            AllegroOffersApiClient.publicationRequest(baseUrl, accessToken, externalId, { status }),
+            AllegroOffersApiClient.setOfferPublication(baseUrl, accessToken, externalId, status),
         );
     }
 
     async getListingPublication(context: MarketplaceConnectionContext, externalId: string, operationId?: string) {
         const allegroOperationId = operationId === undefined ? undefined : AllegroPublicationOperationIdSchema.parse(operationId);
         return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), (baseUrl, accessToken) =>
-            AllegroOffersApiClient.publicationRequest(baseUrl, accessToken, externalId, { operationId: allegroOperationId }),
+            allegroOperationId === undefined
+                ? AllegroOffersApiClient.getOfferPublication(baseUrl, accessToken, externalId)
+                : AllegroOffersApiClient.getPublicationOperation(baseUrl, accessToken, externalId, allegroOperationId),
         );
     }
 
@@ -24,9 +26,6 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
         const integrationId = this.ensureIntegrationId(context.integrationId);
         return AllegroAccessTokenProvider.withAccessToken(integrationId, async (baseUrl, accessToken) => {
             const offer = await AllegroOffersApiClient.getOffer(baseUrl, accessToken, externalId);
-            if (offer.id !== externalId) {
-                throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Allegro zwróciło inną ofertę niż żądana.');
-            }
             const category = await AllegroOffersApiClient.getCategory(baseUrl, accessToken, offer.category.id);
             return mapAllegroOfferDetails(offer, category.name);
         });

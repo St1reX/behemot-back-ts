@@ -4,7 +4,7 @@ import { PrestashopConnectionSchema } from '../../../providers/prestashop/presta
 import type { MarketplaceOffersAdapter, MarketplaceListingDetails, MarketplaceListingPublication, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { PrestashopOffersApiClient } from './prestashopOffers.apiClient';
 import { PrestashopOffersQuerySchema } from './prestashopOffers.schema';
-import { getPrestashopTranslation, mapPrestashopOfferDetails } from './prestashopOfferDetails.mapper';
+import { getPrestashopTranslation, mapPrestashopOfferDetails, mapPrestashopPublicationStatus } from './prestashopOfferDetails.mapper';
 
 export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
@@ -20,19 +20,13 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
 
     async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPublication> {
         const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
-        const { product } = await PrestashopOffersApiClient.getOfferPublication(baseUrl, apiKey, shopId, externalId);
-        if (product.id !== externalId) {
-            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'PrestaShop zwrócił inny produkt niż żądany.');
-        }
-        return { publicationStatus: product.active && product.state ? 'ACTIVE' : 'INACTIVE', operationId: null, retryAfterMs: 0, error: null };
+        const product = await PrestashopOffersApiClient.getOfferPublication(baseUrl, apiKey, shopId, externalId);
+        return { publicationStatus: mapPrestashopPublicationStatus(product), operationId: null, retryAfterMs: 0, error: null };
     }
 
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails> {
         const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
-        const { product } = await PrestashopOffersApiClient.getOffer(baseUrl, apiKey, shopId, externalId);
-        if (product.id !== externalId) {
-            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'PrestaShop zwrócił inny produkt niż żądany.');
-        }
+        const product = await PrestashopOffersApiClient.getOffer(baseUrl, apiKey, shopId, externalId);
         // Keep one language across the title, descriptions, category and features.
         const languageId = Array.isArray(product.name)
             ? (product.name.find((translation) => translation.value.trim()) ?? product.name[0])?.id : undefined;
@@ -77,15 +71,15 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
 
         return {
             listings: page.products.map((product) => {
-                const isPublished = product.active && product.state;
+                const publicationStatus = mapPrestashopPublicationStatus(product);
                 const url = new URL('../index.php', baseUrl);
                 url.search = new URLSearchParams({ controller: 'product', id_product: product.id }).toString();
 
                 return {
                     externalId: product.id,
                     externalReference: product.reference ?? null,
-                    externalUrl: isPublished ? url.toString() : null,
-                    publicationStatus: isPublished ? 'ACTIVE' : 'INACTIVE',
+                    externalUrl: publicationStatus === 'ACTIVE' ? url.toString() : null,
+                    publicationStatus,
                 };
             }),
             totalCount: null,

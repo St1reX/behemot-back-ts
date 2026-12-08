@@ -3,10 +3,10 @@ import { AllegroOAuthErrorSchema, AllegroTokenSchema } from './oAuth/allegroToke
 import type { ZodType, ZodTypeDef } from 'zod';
 import { throwAllegroResponseError } from './allegro.errors';
 
-export async function parseAllegroResponse<T>(response: Response, schema: ZodType<T, ZodTypeDef, unknown>): Promise<T> {
+export async function parseAllegroResponse<T>(response: Response, schema: ZodType<T, ZodTypeDef, unknown>, notFoundMessage?: string): Promise<T> {
     if (!response.ok) {
         await response.body?.cancel().catch(() => undefined);
-        throwAllegroResponseError(response.status);
+        throwAllegroResponseError(response.status, notFoundMessage);
     }
 
     return schema.parse(await response.json());

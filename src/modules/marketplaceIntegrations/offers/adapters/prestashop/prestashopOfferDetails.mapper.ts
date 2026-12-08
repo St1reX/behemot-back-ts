@@ -2,6 +2,10 @@ import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/re
 import type { MarketplaceListingDetails } from '../../types/offers.types';
 import type { PrestashopLocalizedText, PrestashopOfferDetails } from './prestashopOffers.schema';
 
+export function mapPrestashopPublicationStatus(product: Pick<PrestashopOfferDetails, 'active' | 'state'>) {
+    return product.active && product.state ? 'ACTIVE' : 'INACTIVE';
+}
+
 export function getPrestashopTranslation(value: PrestashopLocalizedText | null | undefined, languageId?: string): string {
     if (typeof value === 'string') return value;
     return value?.find((translation) => translation.id === languageId)?.value ?? '';
@@ -33,7 +37,7 @@ export function mapPrestashopOfferDetails(product: PrestashopOfferDetails, baseU
         externalId: product.id,
         title: text(product.name),
         externalReference: product.reference ?? null,
-        publicationStatus: product.active && product.state ? 'ACTIVE' : 'INACTIVE',
+        publicationStatus: mapPrestashopPublicationStatus(product),
         category: product.id_category_default !== '0' ? { id: product.id_category_default, name: context.categoryName } : null,
         // Calculated by PrestaShop for one item, with taxes and reductions in the default shop context.
         price: { amount: product.price_tax_incl, currency: null, label: 'Cena brutto' },

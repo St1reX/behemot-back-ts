@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AllegroValidationMessageSchema } from '../../../providers/allegro/allegro.errors';
 
 const imageUrl = z.string().url().refine((value) => /^https?:\/\//i.test(value));
 const reference = z.object({ id: z.string() });
@@ -9,18 +10,13 @@ const parameter = z.object({
     valuesIds: z.array(z.string()).nullish(),
     rangeValue: z.object({ from: z.string(), to: z.string() }).nullish(),
 });
-const validationMessage = z.object({ code: z.string(), userMessage: z.string().nullish() });
 
 export const AllegroPublicationOperationIdSchema = z.string().uuid();
 
 export const AllegroPublicationSchema = z.object({
     id: z.string().min(1),
     publication: z.object({ status: z.enum(['INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED']) }),
-    validation: z.object({ errors: z.array(validationMessage).nullish() }).nullish(),
-});
-
-export const AllegroPublicationErrorsSchema = z.object({
-    errors: z.array(validationMessage),
+    validation: z.object({ errors: z.array(AllegroValidationMessageSchema).nullish() }).nullish(),
 });
 
 export const AllegroOfferDetailsSchema = z.object({
@@ -50,8 +46,8 @@ export const AllegroOfferDetailsSchema = z.object({
     })).nullish(),
     compatibilityList: z.object({ items: z.array(z.object({ text: z.string().nullish() })).nullish() }).nullish(),
     validation: z.object({
-        errors: z.array(validationMessage).nullish(),
-        warnings: z.array(validationMessage).nullish(),
+        errors: z.array(AllegroValidationMessageSchema).nullish(),
+        warnings: z.array(AllegroValidationMessageSchema).nullish(),
     }).nullish(),
 });
 

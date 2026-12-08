@@ -1,5 +1,5 @@
-import { AppError, ErrorNames } from '../../../../../../errors/errorHandler';
-import { parseAllegroTokenResponse } from '../../../../providers/allegro/allegro.response';
+import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
+import { parseAllegroTokenResponse } from '../allegro.response';
 
 export class AllegroOAuthApiClient {
     static getAuthorizationUrl(clientId: string, state: string, redirectUri: string) {
@@ -11,8 +11,15 @@ export class AllegroOAuthApiClient {
         return url.toString();
     }
 
-    static async exchangeCode(code: string, clientId: string, clientSecret: string, redirectUri: string) {
-        const body = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri });
+    static refreshTokens(refreshToken: string, clientId: string, clientSecret: string) {
+        return this.requestTokens(clientId, clientSecret, new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }));
+    }
+
+    static exchangeCode(code: string, clientId: string, clientSecret: string, redirectUri: string) {
+        return this.requestTokens(clientId, clientSecret, new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri }));
+    }
+
+    private static async requestTokens(clientId: string, clientSecret: string, body: URLSearchParams) {
         let response: Response;
         try {
             response = await fetch('https://allegro.pl/auth/oauth/token', {

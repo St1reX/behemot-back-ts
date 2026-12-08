@@ -1,22 +1,8 @@
-import { withEmagReadRetry } from '../../../providers/emag/emag.retry';
-import { EmagResponseSchema, parseEmagResponse } from '../../../providers/emag/emag.response';
+import { requestEmag } from '../../../providers/emag/emag.request';
+import { EmagResponseSchema } from '../../../providers/emag/emag.response';
 
 export class EmagAccountsApiClient {
     static async checkConnection(baseUrl: string, username: string, password: string): Promise<void> {
-        await withEmagReadRetry(async () => {
-            const response = await fetch(new URL('product_offer/count', baseUrl), {
-                method: 'POST',
-                headers: {
-                    Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`,
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'User-Agent': 'Behemot/1.0',
-                },
-                body: JSON.stringify({}),
-                signal: AbortSignal.timeout(10_000),
-                redirect: 'error',
-            });
-            await parseEmagResponse(response, EmagResponseSchema);
-        });
+        await requestEmag(baseUrl, username, password, 'product_offer/count', {}, EmagResponseSchema, { retryRead: true, throttle: false });
     }
 }

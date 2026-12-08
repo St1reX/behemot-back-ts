@@ -2,7 +2,7 @@ import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import { decryptSecret, encryptSecret } from '../../../../../shared/utils/secretEncryption';
 import { MarketplaceAccountsRepository } from '../../../accounts/repositories/accounts.repository';
 import { AllegroConnectionSchema } from '../allegroConnection.schema';
-import { AllegroTokenApiClient } from './allegroToken.apiClient';
+import { AllegroOAuthApiClient } from './allegroOAuth.apiClient';
 import type { AllegroTokenIntegration } from './allegroToken.types';
 
 export class AllegroAccessTokenProvider {
@@ -40,7 +40,7 @@ export class AllegroAccessTokenProvider {
             }
             const refreshToken = decryptSecret(credentials.encryptedRefreshToken, `marketplace:${integrationId}:encryptedRefreshToken`);
             const issuedAt = Date.now();
-            const tokens = await AllegroTokenApiClient.refreshTokens(refreshToken, connection.data.clientId, connection.data.clientSecret);
+            const tokens = await AllegroOAuthApiClient.refreshTokens(refreshToken, connection.data.clientId, connection.data.clientSecret);
             await MarketplaceAccountsRepository.updateTokens(integrationId, {
                 encryptedAccessToken: encryptSecret(tokens.access_token, `marketplace:${integrationId}:encryptedAccessToken`),
                 encryptedRefreshToken: encryptSecret(tokens.refresh_token, `marketplace:${integrationId}:encryptedRefreshToken`),

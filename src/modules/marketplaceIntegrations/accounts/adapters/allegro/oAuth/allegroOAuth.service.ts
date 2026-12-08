@@ -4,7 +4,7 @@ import { redisClient } from '../../../../../../config/redis';
 import { AppError, ErrorNames } from '../../../../../../errors/errorHandler';
 import { decryptSecret, encryptSecret } from '../../../../../../shared/utils/secretEncryption';
 import { MarketplaceAccountsRepository } from '../../../repositories/accounts.repository';
-import { AllegroOAuthApiClient } from './allegroOAuth.apiClient';
+import { AllegroOAuthApiClient } from '../../../../providers/allegro/oAuth/allegroOAuth.apiClient';
 import { AllegroAuthorizationSchema } from '../allegroAccounts.schema';
 import { AllegroOAuthStateSchema } from './allegroOAuth.schema';
 
