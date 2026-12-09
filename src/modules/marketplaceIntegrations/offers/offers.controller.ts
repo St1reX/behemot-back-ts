@@ -6,7 +6,7 @@ import { errorWinston } from '../../../config/logger/errorWinston';
 import { deleteUploadedFiles, toUploadedFile } from '../../../config/multer';
 import { createNdjsonStream } from '../../../shared/utils/ndjsonStream';
 import type { MarketplaceListingsSyncEvent } from './types/offers.types';
-import { MarketplaceListingImageParamsSchema, MarketplaceListingParamsSchema, MarketplaceListingPublicationSchema, MarketplaceListingUpdateSchema, MarketplacePublicationQuerySchema } from './schemas/offers.schema';
+import { MarketplaceListingCategoriesQuerySchema, MarketplaceListingImageParamsSchema, MarketplaceListingParamsSchema, MarketplaceListingPublicationSchema, MarketplaceListingUpdateSchema, MarketplacePublicationQuerySchema } from './schemas/offers.schema';
 
 export class MarketplaceOffersController {
     static async getListingPublication(req: Request, res: Response, next: NextFunction) {
@@ -50,6 +50,29 @@ export class MarketplaceOffersController {
             const options = await MarketplaceOffersService.getListingEditOptions(id, listingId);
             res.setHeader('Cache-Control', 'no-store');
             res.status(200).json(options);
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    static async getListingEditCategories(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id, listingId } = MarketplaceListingParamsSchema.parse(req.params);
+            const { languageId } = MarketplaceListingCategoriesQuerySchema.parse(req.query);
+            const categories = await MarketplaceOffersService.getListingEditCategories(id, listingId, languageId);
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(200).json(categories);
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    static async getListingEditFeatures(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id, listingId } = MarketplaceListingParamsSchema.parse(req.params);
+            const features = await MarketplaceOffersService.getListingEditFeatures(id, listingId);
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(200).json(features);
         } catch (error) {
             next(error);
         }

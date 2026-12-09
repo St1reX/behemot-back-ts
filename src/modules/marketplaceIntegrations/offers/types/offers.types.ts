@@ -7,13 +7,15 @@ export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
     getListingDetails?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails>;
     getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingEditOptions>;
+    getListingEditCategories?(context: MarketplaceConnectionContext, languageId?: string): Promise<MarketplaceListingOption[]>;
+    getListingEditFeatures?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingEditFeatures>;
     updateListing?(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate): Promise<void>;
     updateListingImage?(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages>;
     setListingPublication?(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication>;
     getListingPublication?(context: MarketplaceConnectionContext, externalId: string, operationId?: string): Promise<MarketplaceListingPublication>;
 }
 
-interface MarketplaceListingOption {
+export interface MarketplaceListingOption {
     id: string;
     name: string | null;
 }
@@ -31,9 +33,12 @@ export interface MarketplaceListingEditOptions extends MarketplaceListingImages 
     description: string;
     grossPrice: string;
     quantity: number | null;
-    hasVariants: boolean;
     categoryId: string | null;
-    categories: MarketplaceListingOption[];
+    languageId: string | null;
+    warnings: string[];
+}
+
+export interface MarketplaceListingEditFeatures {
     features: (MarketplaceListingOption & {
         valueIds: string[];
         values: MarketplaceListingOption[];

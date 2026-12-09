@@ -35,6 +35,22 @@ router.get(
     MarketplaceOffersController.getListingEditOptions,
 );
 
+router.get(
+    '/:id/listings/:listingId/edit-options/categories',
+    requireAuth,
+    ...marketplaceOffersAccess.getListingDetails,
+    ...marketplaceOffersAccess.updateListing,
+    MarketplaceOffersController.getListingEditCategories,
+);
+
+router.get(
+    '/:id/listings/:listingId/edit-options/features',
+    requireAuth,
+    ...marketplaceOffersAccess.getListingDetails,
+    ...marketplaceOffersAccess.updateListing,
+    MarketplaceOffersController.getListingEditFeatures,
+);
+
 router.patch(
     '/:id/listings/:listingId',
     requireAuth,

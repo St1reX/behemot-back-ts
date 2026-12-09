@@ -5,6 +5,7 @@ import { escapeListingText } from '../../../../productListingTemplate/utils/rend
 import type { UploadedFile } from '../../../../../types/upload.types';
 import { requestPrestashop } from '../../../providers/prestashop/prestashop.request';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { PrestashopOfferChanges } from './types/prestashopOffers.request.types';
 import {
     PrestashopEditableFeatureValuesSchema, PrestashopLanguagesSchema, PrestashopOfferCategoriesSchema, PrestashopOfferCategorySchema, PrestashopOfferDetailsSchema,
     PrestashopOfferForEditSchema, PrestashopOfferPublicationSchema, PrestashopOffersQuerySchema, PrestashopOffersSchema, PrestashopOfferStockSchema,
@@ -94,15 +95,7 @@ export class PrestashopOffersApiClient {
         });
     }
 
-    static updateOffer(baseUrl: string, apiKey: string, shopId: string, externalId: string, changes: {
-        fields: Record<string, string>;
-        translations: Record<string, string>;
-        languageId?: string;
-        coverImageId?: string;
-        categoryId?: string;
-        categories?: string[];
-        features?: { id: string; id_feature_value: string }[];
-    }) {
+    static updateOffer(baseUrl: string, apiKey: string, shopId: string, externalId: string, changes: PrestashopOfferChanges) {
         const fields = Object.entries(changes.fields).map(([field, value]) => `<${field}>${escapeListingText(value)}</${field}>`).join('');
         const translations = Object.entries(changes.translations).map(([field, value]) =>
             `<${field}><language id="${changes.languageId}">${escapeListingText(value)}</language></${field}>`,

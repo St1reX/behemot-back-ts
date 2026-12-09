@@ -76,6 +76,24 @@ export class MarketplaceOffersService {
         return adapter.getListingEditOptions(this.buildConnectionContext(integration), externalId);
     }
 
+    static async getListingEditCategories(integrationId: string, listingId: string, languageId?: string) {
+        const { integration } = await this.ensureLinkedOfferExists(integrationId, listingId);
+        const adapter = this.ensureOffersAdapter(integration.channel);
+        if (!adapter.getListingEditCategories) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja kategorii ofert tego kanału nie jest jeszcze dostępna.');
+        }
+        return adapter.getListingEditCategories(this.buildConnectionContext(integration), languageId);
+    }
+
+    static async getListingEditFeatures(integrationId: string, listingId: string) {
+        const { externalId, integration } = await this.ensureLinkedOfferExists(integrationId, listingId);
+        const adapter = this.ensureOffersAdapter(integration.channel);
+        if (!adapter.getListingEditFeatures) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja cech ofert tego kanału nie jest jeszcze dostępna.');
+        }
+        return adapter.getListingEditFeatures(this.buildConnectionContext(integration), externalId);
+    }
+
     static async updateListing(integrationId: string, listingId: string, userId: string, input: MarketplaceListingUpdate) {
         const { externalId, integration } = await this.ensureLinkedOfferExists(integrationId, listingId);
         const adapter = this.ensureOffersAdapter(integration.channel);

@@ -1,45 +1,95 @@
 import { Prisma } from '@prisma/client';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
-import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
 import type { UploadedFile } from '../../../../../types/upload.types';
+import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { PrestashopConnectionSchema } from '../../../providers/prestashop/prestashopConnection.schema';
 import type { MarketplaceListingUpdate } from '../../schemas/offers.schema';
 import type { MarketplaceOffersAdapter, MarketplaceListingDetails, MarketplaceListingEditOptions, MarketplaceListingImages, MarketplaceListingPublication, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { PrestashopOfferChanges } from './types/prestashopOffers.request.types';
 import { PrestashopOffersApiClient } from './prestashopOffers.apiClient';
-import { PrestashopOffersQuerySchema, type PrestashopLocalizedText } from './prestashopOffers.schema';
-import { getPrestashopGrossPrice, getPrestashopNetPrice, getPrestashopOfferImages, getPrestashopTranslation, mapPrestashopOfferDetails, mapPrestashopPublicationStatus } from './prestashopOfferDetails.mapper';
+import { PrestashopOffersQuerySchema, type PrestashopFeatureDefinition, type PrestashopOfferForEdit } from './prestashopOffers.schema';
+import {
+    mapPrestashopCategoryOptions, mapPrestashopFeatureOptions,
+    mapPrestashopListingEditOptions, mapPrestashopListingImages, mapPrestashopOfferDetails, mapPrestashopPublicationStatus,
+} from './prestashopOfferDetails.mapper';
+import { getListingLanguage, getPrestashopGrossPrice, getPrestashopNetPrice, getPrestashopTranslation } from './prestashopOffers.utils';
 
 const editableFeatureNames = ['Marka', 'Model'];
-type OfferForEdit = Awaited<ReturnType<typeof PrestashopOffersApiClient.getOfferForEdit>>;
 
-function hasVariants(product: OfferForEdit) {
-    return Boolean(product.associations?.combinations?.length ||
-        product.associations?.stock_availables?.some((stock) => stock.id_product_attribute !== '0'));
+function getBaseStockId(product: Pick<PrestashopOfferForEdit, 'associations'>) {
+    return product.associations?.stock_availables?.find((stock) => stock.id_product_attribute === '0')?.id;
 }
 
-function simpleStockId(product: OfferForEdit) {
-    return hasVariants(product) ? undefined : product.associations?.stock_availables?.find((stock) => stock.id_product_attribute === '0')?.id;
+function preparePrestashopOfferUpdate(
+    product: PrestashopOfferForEdit,
+    input: MarketplaceListingUpdate,
+    changedFeatures: Map<string, string[]>,
+    languageId?: string,
+): PrestashopOfferChanges | null {
+    const categoryId = input.categoryId !== product.id_category_default ? input.categoryId : undefined;
+    const coverImageId = input.coverImageId !== product.id_default_image ? input.coverImageId : undefined;
+    if (coverImageId && !product.associations?.images?.some(({ id }) => id === coverImageId)) {
+        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybrane zdjęcie nie należy do tej oferty.');
+    }
+
+    const fields: PrestashopOfferChanges['fields'] = {};
+    if (input.reference !== undefined && input.reference !== (product.reference ?? '')) fields.reference = input.reference;
+    if (input.ean !== undefined && input.ean !== (product.ean13 ?? '')) fields.ean13 = input.ean;
+    const grossPrice = input.grossPrice === undefined ? undefined : new Prisma.Decimal(input.grossPrice).toFixed(2);
+    if (grossPrice !== undefined && grossPrice !== getPrestashopGrossPrice(product.price)) fields.price = getPrestashopNetPrice(grossPrice);
+
+    const translations: PrestashopOfferChanges['translations'] = {};
+    if (input.title !== undefined && input.title !== getPrestashopTranslation(product.name, languageId)) translations.name = input.title;
+    for (const [field, next, current] of [
+        ['description_short', input.summary, product.description_short],
+        ['description', input.description, product.description],
+    ] as const) {
+        if (next === undefined) continue;
+        const html = sanitizeListingHtml(next, true);
+        if (html !== sanitizeListingHtml(getPrestashopTranslation(current, languageId), true)) translations[field] = html;
+    }
+
+    if (!coverImageId && !categoryId && !changedFeatures.size && !Object.keys(fields).length && !Object.keys(translations).length) return null;
+
+    const currentCategoryIds = (product.associations?.categories ?? []).map(({ id }) => id);
+    const categories = categoryId && !currentCategoryIds.includes(categoryId)
+        ? [...new Set([...currentCategoryIds, product.id_category_default, categoryId].filter((id) => id !== '0'))]
+        : undefined;
+    // PrestaShop replaces the association. Preserve all features omitted from this edit.
+    const features = changedFeatures.size ? [
+        ...(product.associations?.product_features ?? []).filter(({ id }) => !changedFeatures.has(id)),
+        ...[...changedFeatures].flatMap(([id, values]) => values.map((value) => ({ id, id_feature_value: value }))),
+    ] : undefined;
+
+    return { fields, translations, languageId, coverImageId, categoryId, categories, features };
 }
 
-function listingImages(product: OfferForEdit, baseUrl: string): MarketplaceListingImages {
-    const images = getPrestashopOfferImages(baseUrl, product.associations?.images ?? [], product.id_default_image);
-    return { images, coverImageId: images.find(({ id }) => id === product.id_default_image)?.id ?? null };
-}
+function matchesPrestashopOfferUpdate(
+    saved: PrestashopOfferForEdit,
+    changes: PrestashopOfferChanges,
+    changedFeatures: Map<string, string[]>,
+) {
+    const { fields, translations, languageId, categoryId, coverImageId } = changes;
+    if ((fields.reference !== undefined && fields.reference !== (saved.reference ?? '')) ||
+        (fields.ean13 !== undefined && fields.ean13 !== (saved.ean13 ?? '')) ||
+        (fields.price !== undefined && getPrestashopGrossPrice(saved.price) !== getPrestashopGrossPrice(fields.price)) ||
+        (categoryId !== undefined && saved.id_category_default !== categoryId) ||
+        (coverImageId !== undefined && saved.id_default_image !== coverImageId)) {
+        return false;
+    }
 
-function getListingLanguage(name: PrestashopLocalizedText) {
-    return Array.isArray(name) ? (name.find((translation) => translation.value.trim()) ?? name[0])?.id : undefined;
-}
+    if (translations.name !== undefined && translations.name !== getPrestashopTranslation(saved.name, languageId)) return false;
+    for (const [field, value] of [['description_short', saved.description_short], ['description', saved.description]] as const) {
+        if (translations[field] !== undefined && translations[field] !== sanitizeListingHtml(getPrestashopTranslation(value, languageId), true)) {
+            return false;
+        }
+    }
 
-function matchEditableFeatures(features: { id: string; name: PrestashopLocalizedText }[], assignedIds: Set<string>) {
-    return editableFeatureNames.map((name) => {
-        const matches = features.filter((feature) => {
-            const names = typeof feature.name === 'string' ? [feature.name] : feature.name.map(({ value }) => value);
-            return names.some((value) => value.trim().toLocaleLowerCase('pl-PL') === name.toLocaleLowerCase('pl-PL'));
-        });
-        const assigned = matches.filter(({ id }) => assignedIds.has(id));
-        const match = assigned.length === 1 ? assigned[0] : matches.length === 1 ? matches[0] : null;
-        return { name, id: match?.id ?? null };
+    const savedFeatures = saved.associations?.product_features ?? [];
+    return [...changedFeatures].every(([id, values]) => {
+        const actualValues = new Set(savedFeatures.filter((feature) => feature.id === id).map((feature) => feature.id_feature_value));
+        return actualValues.size === values.length && values.every((value) => actualValues.has(value));
     });
 }
 
@@ -66,7 +116,7 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
         const product = await PrestashopOffersApiClient.getOffer(baseUrl, apiKey, shopId, externalId);
         // Keep one language across the title, descriptions, category and features.
         const languageId = getListingLanguage(product.name);
-        const stockId = product.associations?.stock_availables?.find((stock) => stock.id_product_attribute === '0')?.id;
+        const stockId = getBaseStockId(product);
         const features = product.associations?.product_features ?? [];
         const [category, stock, featureNames, featureValues] = await Promise.allSettled([
             product.id_category_default !== '0' ? PrestashopOffersApiClient.getCategory(baseUrl, apiKey, shopId, product.id_category_default) : Promise.resolve(null),
@@ -85,7 +135,7 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
         if (stock.status === 'fulfilled' && stock.value) {
             const available = stock.value.stock_available;
             if (available.id_product === product.id && available.id_product_attribute === '0') quantity = available.quantity;
-            else messages.push({ type: 'warning', message: 'PrestaShop zwrócił stan magazynowy innego produktu lub wariantu.' });
+            else messages.push({ type: 'warning', message: 'PrestaShop zwrócił stan magazynowy innego produktu.' });
         } else if (!stockId) {
             messages.push({ type: 'warning', message: 'PrestaShop nie udostępnił powiązania ze stanem magazynowym produktu.' });
         }
@@ -101,220 +151,103 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
 
     async getListingEditOptions(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingEditOptions> {
         const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
-        const [productResult, categoryResult, featureResult] = await Promise.allSettled([
-            PrestashopOffersApiClient.getOfferForEdit(baseUrl, apiKey, shopId, externalId),
-            PrestashopOffersApiClient.getCategories(baseUrl, apiKey, shopId),
-            PrestashopOffersApiClient.getFeatures(baseUrl, apiKey, shopId),
-        ]);
-        if (productResult.status === 'rejected') throw productResult.reason;
-        const product = productResult.value;
+        const product = await PrestashopOffersApiClient.getOfferForEdit(baseUrl, apiKey, shopId, externalId);
+        const stockId = getBaseStockId(product);
         const warnings: string[] = [];
-        for (const [label, result] of [['kategorii', categoryResult], ['cech', featureResult]] as const) {
-            if (result.status === 'rejected') {
-                warnings.push(`Nie udało się pobrać ${label}. ${result.reason instanceof AppError ? result.reason.message : 'Błąd odczytu danych.'}`);
-            }
-        }
-        const categories = categoryResult.status === 'fulfilled' ? categoryResult.value.categories : [];
-        const languageId = getListingLanguage(product.name);
-        const assignedFeatures = product.associations?.product_features ?? [];
-        const assignedIds = new Set(assignedFeatures.map(({ id }) => id));
-        const stockId = simpleStockId(product);
-        const [assignedDefinitions, assignedValues, stock] = await Promise.allSettled([
-            assignedIds.size ? PrestashopOffersApiClient.getFeatures(baseUrl, apiKey, shopId, [...assignedIds]) : null,
-            assignedFeatures.length ? PrestashopOffersApiClient.getFeatureValues(baseUrl, apiKey, shopId, assignedFeatures.map(({ id_feature_value }) => id_feature_value)) : null,
-            stockId ? PrestashopOffersApiClient.getStock(baseUrl, apiKey, shopId, stockId) : null,
-        ]);
-        const featureDefinitions = new Map((featureResult.status === 'fulfilled' ? featureResult.value.product_features : []).map((feature) => [feature.id, feature]));
-        if (assignedDefinitions.status === 'fulfilled') {
-            for (const feature of assignedDefinitions.value?.product_features ?? []) featureDefinitions.set(feature.id, feature);
-        }
-        const matches = matchEditableFeatures([...featureDefinitions.values()], assignedIds);
-        const featureValues = await Promise.allSettled(matches.map(({ id }) =>
-            id === null ? null : PrestashopOffersApiClient.getEditableFeatureValues(baseUrl, apiKey, shopId, id),
-        ));
-        if (stock.status === 'rejected') warnings.push('Nie udało się pobrać stanu magazynowego ze sklepu.');
-        const availableStock = stock.status === 'fulfilled' ? stock.value?.stock_available : undefined;
-        const sortByName = (left: { name: string | null }, right: { name: string | null }) =>
-            (left.name ?? '').localeCompare(right.name ?? '', 'pl');
-        const getOptionName = (text: PrestashopLocalizedText) =>
-            getPrestashopTranslation(text, languageId).trim() || (Array.isArray(text) ? text.find(({ value }) => value.trim())?.value.trim() : null) || null;
-        const categoriesById = new Map(categories.map((category) => [category.id, category]));
-
-        return {
-            ...listingImages(product, baseUrl),
-            title: getPrestashopTranslation(product.name, languageId),
-            reference: product.reference ?? '',
-            ean: product.ean13 ?? '',
-            summary: sanitizeListingHtml(getPrestashopTranslation(product.description_short, languageId), true),
-            description: sanitizeListingHtml(getPrestashopTranslation(product.description, languageId), true),
-            grossPrice: getPrestashopGrossPrice(product.price),
-            quantity: availableStock?.id_product === product.id && availableStock.id_product_attribute === '0'
-                ? availableStock.quantity : null,
-            hasVariants: hasVariants(product),
-            categoryId: product.id_category_default === '0' ? null : product.id_category_default,
-            categories: categories.flatMap((category) => {
-                const path = [category];
-                const seen = new Set([category.id]);
-                let parent = categoriesById.get(category.id_parent);
-                while (parent && !seen.has(parent.id)) {
-                    seen.add(parent.id);
-                    path.unshift(parent);
-                    parent = categoriesById.get(parent.id_parent);
-                }
-                const first = path[0];
-                const firstDepth = first.level_depth ?? (first.id_parent === '0' ? 0 : 1);
-                if ((category.level_depth ?? firstDepth + path.length - 1) < 2) return [];
-                const names = path.filter((part, index) => (part.level_depth ?? firstDepth + index) >= 2)
-                    .map((part) => getOptionName(part.name)).filter(Boolean);
-                return [{ id: category.id, name: names.join(' › ') || null }];
-            }).sort(sortByName),
-            features: matches.flatMap(({ id, name }, index) => {
-                if (id === null) return [];
-                const valueIds = [...new Set(assignedFeatures
-                    .filter((feature) => feature.id === id).map((feature) => feature.id_feature_value))];
-                const valuesById = new Map<string, { id: string; name: string | null }>();
-                if (assignedValues.status === 'fulfilled') {
-                    for (const value of assignedValues.value?.product_feature_values ?? []) {
-                        if (valueIds.includes(value.id)) valuesById.set(value.id, { id: value.id, name: getOptionName(value.value) });
-                    }
-                }
-                const dictionary = featureValues[index];
-                if (dictionary.status === 'fulfilled') {
-                    for (const value of dictionary.value?.product_feature_values ?? []) {
-                        if (value.id_feature === id && (!value.custom || valueIds.includes(value.id))) {
-                            valuesById.set(value.id, { id: value.id, name: getOptionName(value.value) });
-                        }
-                    }
-                } else {
-                    warnings.push(`Nie udało się pobrać listy wartości dla cechy „${name}”.`);
-                }
-                const values = [...valuesById.values()].sort(sortByName);
-                return [{ id, name, valueIds, values }];
-            }),
-            unavailableFeatures: matches.filter(({ id }) => id === null).map(({ name }) => name),
+        const stock = stockId ? await PrestashopOffersApiClient.getStock(baseUrl, apiKey, shopId, stockId).catch(() => {
+            warnings.push('Nie udało się pobrać stanu magazynowego ze sklepu.');
+            return null;
+        }) : null;
+        const available = stock?.stock_available;
+        return mapPrestashopListingEditOptions(product, baseUrl, {
+            languageId: getListingLanguage(product.name),
+            quantity: available?.id_product === product.id && available.id_product_attribute === '0' ? available.quantity : null,
             warnings,
-        };
+        });
+    }
+
+    async getListingEditCategories(context: MarketplaceConnectionContext, languageId?: string) {
+        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const { categories } = await PrestashopOffersApiClient.getCategories(baseUrl, apiKey, shopId);
+        return mapPrestashopCategoryOptions(categories, languageId);
+    }
+
+    async getListingEditFeatures(context: MarketplaceConnectionContext, externalId: string) {
+        const connection = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey, shopId } = connection;
+        const warnings: string[] = [];
+        const [product, catalogue] = await Promise.all([
+            PrestashopOffersApiClient.getOfferForEdit(baseUrl, apiKey, shopId, externalId),
+            PrestashopOffersApiClient.getFeatures(baseUrl, apiKey, shopId).catch(() => {
+                warnings.push('Nie udało się pobrać listy cech ze sklepu.');
+                return null;
+            }),
+        ]);
+        const assigned = product.associations?.product_features ?? [];
+        const [matches, assignedValues] = await Promise.all([
+            this.resolveEditableFeatures(connection, catalogue?.product_features ?? [], assigned.map(({ id }) => id)),
+            assigned.length ? PrestashopOffersApiClient.getFeatureValues(baseUrl, apiKey, shopId, assigned.map(({ id_feature_value }) => id_feature_value)).catch(() => null) : null,
+        ]);
+        const features = await Promise.all(matches.map(async (feature) => {
+            const values = feature.id === null ? null : await PrestashopOffersApiClient.getEditableFeatureValues(baseUrl, apiKey, shopId, feature.id).catch(() => {
+                warnings.push(`Nie udało się pobrać listy wartości dla cechy „${feature.name}”.`);
+                return null;
+            });
+            return { ...feature, values: values?.product_feature_values ?? [] };
+        }));
+        return mapPrestashopFeatureOptions(product, {
+            languageId: getListingLanguage(product.name),
+            features,
+            assignedValues: assignedValues?.product_feature_values ?? [],
+            warnings,
+        });
     }
 
     async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate): Promise<void> {
-        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
-        const requestedFeatures = new Map(Object.entries(input.featureValues ?? {}).map(([id, values]) => [id, [...new Set(values)]]));
-        const featureIds = [...requestedFeatures.keys()];
-        const [category, product, features] = await Promise.all([
+        const connection = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey, shopId } = connection;
+        const requestedFeatures = Object.entries(input.featureValues ?? {});
+        const [category, product, catalogue] = await Promise.all([
             input.categoryId ? PrestashopOffersApiClient.getCategory(baseUrl, apiKey, shopId, input.categoryId) : null,
             PrestashopOffersApiClient.getOfferForEdit(baseUrl, apiKey, shopId, externalId),
-            featureIds.length ? PrestashopOffersApiClient.getFeatures(baseUrl, apiKey, shopId).catch(() => null) : null,
+            requestedFeatures.length ? PrestashopOffersApiClient.getFeatures(baseUrl, apiKey, shopId).catch(() => null) : null,
         ]);
         if (input.categoryId && category?.category.id !== input.categoryId) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybrana kategoria nie jest dostępna w tym sklepie.');
         }
-        const currentFeatures = product.associations?.product_features ?? [];
-        if (featureIds.length) {
-            const assignedIds = new Set(currentFeatures.map(({ id }) => id));
-            const directIds = [...new Set([...assignedIds, ...featureIds])];
-            const { product_features } = await PrestashopOffersApiClient.getFeatures(baseUrl, apiKey, shopId, directIds);
-            const definitions = new Map((features?.product_features ?? []).map((feature) => [feature.id, feature]));
-            for (const feature of product_features) definitions.set(feature.id, feature);
-            const allowedIds = new Set(matchEditableFeatures([...definitions.values()], assignedIds).map(({ id }) => id));
-            if (featureIds.some((id) => !allowedIds.has(id))) {
-                throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'W tym sklepie możesz zmieniać tylko cechy Marka i Model dostępne w formularzu.');
-            }
-        }
-        const categoryId = input.categoryId !== product.id_category_default ? input.categoryId : undefined;
-        const coverImageId = input.coverImageId !== product.id_default_image ? input.coverImageId : undefined;
-        if (coverImageId && !product.associations?.images?.some(({ id }) => id === coverImageId)) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybrane zdjęcie nie należy do tej oferty.');
-        }
-        await Promise.all([...requestedFeatures].map(async ([id, values]) => {
-            const existing = new Set(currentFeatures.filter((feature) => feature.id === id).map((feature) => feature.id_feature_value));
-            const newIds = values.filter((valueId) => !existing.has(valueId));
-            if (newIds.length) {
-                const { product_feature_values } = await PrestashopOffersApiClient.getEditableFeatureValues(baseUrl, apiKey, shopId, id, newIds);
-                if (newIds.some((valueId) => !product_feature_values.some(
-                    (value) => value.id === valueId && value.id_feature === id && !value.custom,
-                ))) {
-                    throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybrana wartość nie należy do tej cechy lub nie jest dostępna w sklepie.');
-                }
-            }
-            if (existing.size === values.length && values.every((value) => existing.has(value))) requestedFeatures.delete(id);
-        }));
-        const fields: Record<string, string> = {};
-        const translations: Record<string, string> = {};
-        let languageId = getListingLanguage(product.name);
-        if (input.reference !== undefined && input.reference !== (product.reference ?? '')) fields.reference = input.reference;
-        if (input.ean !== undefined && input.ean !== (product.ean13 ?? '')) fields.ean13 = input.ean;
-        const grossPrice = input.grossPrice === undefined ? undefined : new Prisma.Decimal(input.grossPrice).toFixed(2);
-        if (grossPrice !== undefined && grossPrice !== getPrestashopGrossPrice(product.price)) {
-            fields.price = getPrestashopNetPrice(grossPrice);
-        }
-        if (input.title !== undefined && input.title !== getPrestashopTranslation(product.name, languageId)) translations.name = input.title;
-        for (const [field, next, current] of [
-            ['description_short', input.summary, product.description_short],
-            ['description', input.description, product.description],
-        ] as const) {
-            if (next === undefined) continue;
-            const html = sanitizeListingHtml(next, true);
-            if (html !== sanitizeListingHtml(getPrestashopTranslation(current, languageId), true)) translations[field] = html;
-        }
-        if (Object.keys(translations).length && !languageId) {
+
+        const changedFeatures = await this.prepareFeatureChanges(connection, product, catalogue?.product_features ?? [], requestedFeatures);
+        const changes = preparePrestashopOfferUpdate(product, input, changedFeatures, getListingLanguage(product.name));
+        if (changes && Object.keys(changes.translations).length && !changes.languageId) {
             const { languages } = await PrestashopOffersApiClient.getActiveLanguages(baseUrl, apiKey, shopId);
             if (languages.length !== 1) {
                 throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nie udało się ustalić języka opisu w tym sklepie.');
             }
-            languageId = languages[0].id;
+            changes.languageId = languages[0].id;
         }
-        const stockId = simpleStockId(product);
+        const stockId = getBaseStockId(product);
         let quantity: number | undefined;
         if (input.quantity !== undefined) {
-            if (!stockId) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, hasVariants(product)
-                ? 'Stan produktu z wariantami należy zmieniać na poziomie wariantów.'
-                : 'Nie znaleziono stanu magazynowego tej oferty.');
+            if (!stockId) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nie znaleziono stanu magazynowego tej oferty.');
             const { stock_available } = await PrestashopOffersApiClient.getStock(baseUrl, apiKey, shopId, stockId);
             if (stock_available.id_product !== product.id || stock_available.id_product_attribute !== '0') {
                 throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nie znaleziono stanu magazynowego tej oferty.');
             }
             if (stock_available.quantity !== input.quantity) quantity = input.quantity;
         }
-        const currentCategoryIds = (product.associations?.categories ?? []).map(({ id }) => id);
-        const categories = categoryId && !currentCategoryIds.includes(categoryId)
-            ? [...new Set([...currentCategoryIds, product.id_category_default, categoryId].filter((id) => id !== '0'))]
-            : undefined;
-        // PrestaShop replaces the feature association, so keep the latest values of fields not being edited.
-        const updatedFeatures = requestedFeatures.size ? [
-            ...currentFeatures.filter(({ id }) => !requestedFeatures.has(id)),
-            ...[...requestedFeatures].flatMap(([id, values]) => values.map((value) => ({ id, id_feature_value: value }))),
-        ] : undefined;
-        const productChanged = Boolean(coverImageId || categoryId || requestedFeatures.size || Object.keys(fields).length || Object.keys(translations).length);
-        if (productChanged) {
-            await PrestashopOffersApiClient.updateOffer(baseUrl, apiKey, shopId, externalId, {
-                categoryId, categories, features: updatedFeatures, fields, translations, languageId, coverImageId,
-            });
+
+        if (changes) {
+            await PrestashopOffersApiClient.updateOffer(baseUrl, apiKey, shopId, externalId, changes);
             const saved = await PrestashopOffersApiClient.getOfferForEdit(baseUrl, apiKey, shopId, externalId);
-            const savedFeatures = saved.associations?.product_features ?? [];
-            const fieldsConfirmed = (fields.reference === undefined || fields.reference === (saved.reference ?? '')) &&
-                (fields.ean13 === undefined || fields.ean13 === (saved.ean13 ?? '')) &&
-                (fields.price === undefined || getPrestashopGrossPrice(saved.price) === grossPrice);
-            const textConfirmed =
-                (translations.name === undefined || translations.name === getPrestashopTranslation(saved.name, languageId)) &&
-                (translations.description_short === undefined || translations.description_short === sanitizeListingHtml(getPrestashopTranslation(saved.description_short, languageId), true)) &&
-                (translations.description === undefined || translations.description === sanitizeListingHtml(getPrestashopTranslation(saved.description, languageId), true));
-            if (!fieldsConfirmed || !textConfirmed || (categoryId && saved.id_category_default !== categoryId) ||
-                (coverImageId && saved.id_default_image !== coverImageId) || [...requestedFeatures].some(([id, values]) => {
-                const actualValues = new Set(savedFeatures.filter((feature) => feature.id === id).map((feature) => feature.id_feature_value));
-                return actualValues.size !== values.length || values.some((value) => !actualValues.has(value));
-            })) {
+            if (!matchesPrestashopOfferUpdate(saved, changes, changedFeatures)) {
                 throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'PrestaShop nie potwierdził wszystkich danych oferty. Sprawdź podgląd przed ponownym zapisem.');
             }
         }
         if (stockId && quantity !== undefined) {
             try {
-                await PrestashopOffersApiClient.updateStock(baseUrl, apiKey, shopId, stockId, quantity);
-                const { stock_available } = await PrestashopOffersApiClient.getStock(baseUrl, apiKey, shopId, stockId);
-                if (stock_available.id_product !== product.id || stock_available.id_product_attribute !== '0' || stock_available.quantity !== quantity) {
-                    throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'PrestaShop nie potwierdził zmiany stanu.');
-                }
+                await this.updateAndConfirmStock(connection, product.id, stockId, quantity);
             } catch (error) {
-                if (!productChanged) throw error;
+                if (!changes) throw error;
                 const reason = error instanceof AppError ? error.message : 'Sprawdź połączenie ze sklepem.';
                 throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, `Dane oferty zapisano, ale nie udało się potwierdzić stanu. ${reason}`);
             }
@@ -323,14 +256,14 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
 
     async updateListingImage(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages> {
         const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
-        const before = listingImages(await PrestashopOffersApiClient.getOfferForEdit(baseUrl, apiKey, shopId, externalId), baseUrl);
+        const before = mapPrestashopListingImages(await PrestashopOffersApiClient.getOfferForEdit(baseUrl, apiKey, shopId, externalId), baseUrl);
         if ('file' in change) {
             await PrestashopOffersApiClient.uploadImage(baseUrl, apiKey, shopId, externalId, change.file);
         } else {
             if (!before.images.some(({ id }) => id === change.imageId)) return before;
             await PrestashopOffersApiClient.deleteImage(baseUrl, apiKey, shopId, externalId, change.imageId);
         }
-        const after = listingImages(await PrestashopOffersApiClient.getOfferForEdit(baseUrl, apiKey, shopId, externalId), baseUrl);
+        const after = mapPrestashopListingImages(await PrestashopOffersApiClient.getOfferForEdit(baseUrl, apiKey, shopId, externalId), baseUrl);
         const confirmed = 'file' in change
             ? after.images.some(({ id }) => !before.images.some((image) => image.id === id))
             : after.images.every(({ id }) => id !== change.imageId);
@@ -360,6 +293,79 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
             totalCount: null,
             nextOffset: page.products.length === query.limit ? nextOffset : null,
         };
+    }
+
+    private async updateAndConfirmStock(
+        { baseUrl, apiKey, shopId }: ReturnType<PrestashopOffersAdapter['ensureConnectionConfiguration']>,
+        productId: string,
+        stockId: string,
+        quantity: number,
+    ) {
+        await PrestashopOffersApiClient.updateStock(baseUrl, apiKey, shopId, stockId, quantity);
+        const { stock_available } = await PrestashopOffersApiClient.getStock(baseUrl, apiKey, shopId, stockId);
+        if (stock_available.id_product !== productId || stock_available.id_product_attribute !== '0' || stock_available.quantity !== quantity) {
+            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'PrestaShop nie potwierdził zmiany stanu.');
+        }
+    }
+
+    private async prepareFeatureChanges(
+        connection: ReturnType<PrestashopOffersAdapter['ensureConnectionConfiguration']>,
+        product: PrestashopOfferForEdit,
+        catalogue: PrestashopFeatureDefinition[],
+        requested: [string, string[]][],
+    ) {
+        const changes = new Map<string, string[]>();
+        if (!requested.length) return changes;
+        const { baseUrl, apiKey, shopId } = connection;
+        const current = product.associations?.product_features ?? [];
+        const matches = await this.resolveEditableFeatures(connection, catalogue, current.map(({ id }) => id), requested.map(([id]) => id));
+        const allowedIds = new Set(matches.map(({ id }) => id));
+        if (requested.some(([id]) => !allowedIds.has(id))) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'W tym sklepie możesz zmieniać tylko cechy Marka i Model dostępne w formularzu.');
+        }
+
+        await Promise.all(requested.map(async ([id, values]) => {
+            const existing = new Set(current.filter((feature) => feature.id === id).map((feature) => feature.id_feature_value));
+            const newIds = values.filter((valueId) => !existing.has(valueId));
+            if (newIds.length) {
+                const { product_feature_values } = await PrestashopOffersApiClient.getEditableFeatureValues(baseUrl, apiKey, shopId, id, newIds);
+                if (newIds.some((valueId) => !product_feature_values.some(
+                    (value) => value.id === valueId && value.id_feature === id && !value.custom,
+                ))) {
+                    throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybrana wartość nie należy do tej cechy lub nie jest dostępna w sklepie.');
+                }
+            }
+            if (existing.size !== values.length || newIds.length) changes.set(id, values);
+        }));
+        return changes;
+    }
+
+    private async resolveEditableFeatures(
+        { baseUrl, apiKey, shopId }: ReturnType<PrestashopOffersAdapter['ensureConnectionConfiguration']>,
+        catalogue: PrestashopFeatureDefinition[],
+        assignedIds: string[],
+        requestedIds: string[] = [],
+    ) {
+        const assigned = new Set(assignedIds);
+        const definitions = new Map(catalogue.map((feature) => [feature.id, feature]));
+        const directIds = [...new Set([...assigned, ...requestedIds])].filter((id) => !definitions.has(id));
+        const direct = directIds.length ? await PrestashopOffersApiClient.getFeatures(baseUrl, apiKey, shopId, directIds).catch((error: unknown) => {
+            if (requestedIds.length) throw error;
+            return null;
+        }) : null;
+        for (const feature of direct?.product_features ?? []) definitions.set(feature.id, feature);
+        const features = [...definitions.values()];
+
+        return editableFeatureNames.map((name) => {
+            const normalizedName = name.toLocaleLowerCase('pl-PL');
+            const matches = features.filter((feature) => {
+                const names = typeof feature.name === 'string' ? [feature.name] : feature.name.map(({ value }) => value);
+                return names.some((value) => value.trim().toLocaleLowerCase('pl-PL') === normalizedName);
+            });
+            const assignedMatches = matches.filter(({ id }) => assigned.has(id));
+            const match = assignedMatches.length === 1 ? assignedMatches[0] : matches.length === 1 ? matches[0] : null;
+            return { name, id: match?.id ?? null };
+        });
     }
 
     private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {

@@ -15,6 +15,7 @@ export const MarketplacePublicationQuerySchema = z.object({
 }).strict();
 
 const externalIdentifier = z.string().regex(/^[1-9]\d{0,15}$/);
+export const MarketplaceListingCategoriesQuerySchema = z.object({ languageId: externalIdentifier.optional() }).strict();
 export const MarketplaceListingImageParamsSchema = MarketplaceListingParamsSchema.extend({ imageId: externalIdentifier });
 export const MarketplaceListingUpdateSchema = z.object({
     title: z.string().trim().min(1).max(128).optional(),

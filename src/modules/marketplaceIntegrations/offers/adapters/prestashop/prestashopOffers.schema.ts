@@ -49,7 +49,6 @@ export const PrestashopOfferDetailsSchema = z.object({ product: z.object({
         images: z.array(z.object({ id: identifierSchema })).optional(),
         stock_availables: z.array(z.object({ id: identifierSchema, id_product_attribute: nonnegativeIdentifier })).optional(),
         product_features: z.array(featureAssociation).optional(),
-        combinations: z.array(z.object({ id: identifierSchema })).optional(),
     }).optional(),
 }) });
 
@@ -65,7 +64,6 @@ export const PrestashopOfferForEditSchema = z.object({
         associations: z.object({
             categories: z.array(z.object({ id: identifierSchema })).optional(),
             product_features: z.array(featureAssociation).optional(),
-            combinations: z.array(z.object({ id: identifierSchema })).optional(),
             stock_availables: z.array(z.object({ id: identifierSchema, id_product_attribute: nonnegativeIdentifier.default('0') })).optional(),
             images: z.array(z.object({ id: identifierSchema })).optional(),
         }).optional(),
@@ -108,4 +106,9 @@ export const PrestashopEditableFeatureValuesSchema = z.union([
 ]);
 
 export type PrestashopOfferDetails = z.infer<typeof PrestashopOfferDetailsSchema>['product'];
+export type PrestashopOfferForEdit = z.infer<typeof PrestashopOfferForEditSchema>['product'];
 export type PrestashopLocalizedText = z.infer<typeof localizedText>;
+export type PrestashopCategoryForEdit = z.infer<typeof PrestashopOfferCategoriesSchema>['categories'][number];
+export type PrestashopFeatureDefinition = z.infer<typeof PrestashopProductFeaturesSchema>['product_features'][number];
+export type PrestashopFeatureValue = z.infer<typeof PrestashopProductFeatureValuesSchema>['product_feature_values'][number];
+export type PrestashopEditableFeatureValue = z.infer<typeof PrestashopEditableFeatureValuesSchema>['product_feature_values'][number];
