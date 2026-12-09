@@ -6,6 +6,9 @@ export function throwPrestashopError(error: unknown): never {
 }
 
 export function throwPrestashopResponseError(status?: number): never {
+    if (status === 400 || status === 422) {
+        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'PrestaShop odrzucił przesłane dane. Sprawdź wartości formularza i ustawienia sklepu.');
+    }
     if (status === 404) {
         throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono żądanego zasobu w PrestaShop.');
     }

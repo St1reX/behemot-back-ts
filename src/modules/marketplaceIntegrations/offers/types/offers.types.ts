@@ -1,11 +1,45 @@
 import type { MarketplaceConnectionContext } from '../../providers/types/marketplaceConnection.types';
 import type { ListingPublicationStatus } from '@prisma/client';
+import type { UploadedFile } from '../../../../types/upload.types';
+import type { MarketplaceListingUpdate } from '../schemas/offers.schema';
 
 export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
     getListingDetails?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails>;
+    getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingEditOptions>;
+    updateListing?(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate): Promise<void>;
+    updateListingImage?(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages>;
     setListingPublication?(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication>;
     getListingPublication?(context: MarketplaceConnectionContext, externalId: string, operationId?: string): Promise<MarketplaceListingPublication>;
+}
+
+interface MarketplaceListingOption {
+    id: string;
+    name: string | null;
+}
+
+export interface MarketplaceListingImages {
+    images: { id: string; url: string }[];
+    coverImageId: string | null;
+}
+
+export interface MarketplaceListingEditOptions extends MarketplaceListingImages {
+    title: string;
+    reference: string;
+    ean: string;
+    summary: string;
+    description: string;
+    grossPrice: string;
+    quantity: number | null;
+    hasVariants: boolean;
+    categoryId: string | null;
+    categories: MarketplaceListingOption[];
+    features: (MarketplaceListingOption & {
+        valueIds: string[];
+        values: MarketplaceListingOption[];
+    })[];
+    unavailableFeatures: string[];
+    warnings: string[];
 }
 
 export interface MarketplaceListingPublication {

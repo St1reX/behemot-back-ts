@@ -1,6 +1,17 @@
+import { Prisma } from '@prisma/client';
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
 import type { MarketplaceListingDetails } from '../../types/offers.types';
 import type { PrestashopLocalizedText, PrestashopOfferDetails } from './prestashopOffers.schema';
+
+const polishVatMultiplier = '1.23';
+
+export function getPrestashopGrossPrice(netPrice: string): string {
+    return new Prisma.Decimal(netPrice).mul(polishVatMultiplier).toFixed(2, Prisma.Decimal.ROUND_HALF_UP);
+}
+
+export function getPrestashopNetPrice(grossPrice: string): string {
+    return new Prisma.Decimal(grossPrice).div(polishVatMultiplier).toFixed(6, Prisma.Decimal.ROUND_HALF_UP);
+}
 
 export function mapPrestashopPublicationStatus(product: Pick<PrestashopOfferDetails, 'active' | 'state'>) {
     return product.active && product.state ? 'ACTIVE' : 'INACTIVE';
@@ -9,6 +20,11 @@ export function mapPrestashopPublicationStatus(product: Pick<PrestashopOfferDeta
 export function getPrestashopTranslation(value: PrestashopLocalizedText | null | undefined, languageId?: string): string {
     if (typeof value === 'string') return value;
     return value?.find((translation) => translation.id === languageId)?.value ?? '';
+}
+
+export function getPrestashopOfferImages(baseUrl: string, images: { id: string }[], coverId?: string | null) {
+    return [...images].sort((left, right) => Number(right.id === coverId) - Number(left.id === coverId))
+        .map(({ id }) => ({ id, url: new URL(`../img/p/${id.split('').join('/')}/${id}.jpg`, baseUrl).toString() }));
 }
 
 export function mapPrestashopOfferDetails(product: PrestashopOfferDetails, baseUrl: string, context: {
@@ -39,10 +55,9 @@ export function mapPrestashopOfferDetails(product: PrestashopOfferDetails, baseU
         externalReference: product.reference ?? null,
         publicationStatus: mapPrestashopPublicationStatus(product),
         category: product.id_category_default !== '0' ? { id: product.id_category_default, name: context.categoryName } : null,
-        // Calculated by PrestaShop for one item, with taxes and reductions in the default shop context.
-        price: { amount: product.price_tax_incl, currency: null, label: 'Cena brutto' },
+        price: { amount: getPrestashopGrossPrice(product.price), currency: null, label: 'Cena brutto' },
         stock: context.quantity === null ? null : { available: context.quantity, unit: 'UNIT' },
-        images: (product.associations?.images ?? []).map((image) => new URL(`../img/p/${image.id.split('').join('/')}/${image.id}.jpg`, baseUrl).toString()),
+        images: getPrestashopOfferImages(baseUrl, product.associations?.images ?? [], product.id_default_image).map(({ url }) => url),
         summary: summary.trim() ? [{ items: [{ type: 'TEXT', content: sanitizeListingHtml(summary, true) }] }] : [],
         description: description.trim() ? [{ items: [{ type: 'TEXT', content: sanitizeListingHtml(description, true) }] }] : [],
         parameterGroups: parameters.length > 0 ? [{ title: 'Cechy produktu', parameters }] : [],

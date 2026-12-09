@@ -10,6 +10,11 @@ const listingDescription = { type: 'array', items: object({ items: { type: 'arra
     object({ type: { ...text, enum: ['TEXT'] }, content: { ...text, description: 'Sanitized listing HTML.' } }),
     object({ type: { ...text, enum: ['IMAGE'] }, url: { ...text, format: 'uri' } }),
 ] } } }) };
+const listingOption = object({ id: text, name: nullableText });
+const listingImages = {
+    images: { type: 'array', items: object({ id: text, url: { ...text, format: 'uri' } }) },
+    coverImageId: nullableText,
+};
 
 module.exports = {
     schemas: {
@@ -36,6 +41,22 @@ module.exports = {
             informationGroups: { type: 'array', items: object({ title: text, fields: { type: 'array', items: object({ label: text, value: text }) } }) },
             messages: { type: 'array', items: object({ type: { ...text, enum: ['error', 'warning'] }, message: text }) },
         }),
+        MarketplaceListingEditOptions: object({
+            ...listingImages,
+            title: text, reference: text, ean: text, summary: text, description: text, grossPrice: text,
+            quantity: { type: 'integer', nullable: true },
+            hasVariants: { type: 'boolean' },
+            categoryId: nullableText,
+            categories: { type: 'array', items: listingOption },
+            features: { type: 'array', items: object({
+                ...listingOption.properties,
+                valueIds: { type: 'array', items: text },
+                values: { type: 'array', items: listingOption },
+            }) },
+            unavailableFeatures: { type: 'array', items: text },
+            warnings: { type: 'array', items: text },
+        }),
+        MarketplaceListingImages: object(listingImages),
         MarketplaceListingsSyncEvent: {
             oneOf: [
                 { type: 'object', required: ['type', 'stage', 'processed', 'total', 'counts'], properties: {
@@ -92,7 +113,7 @@ module.exports = {
         '/marketplace-integrations/{id}/listings/{listingId}': {
             get: {
                 tags: ['MarketplaceIntegrations'], summary: 'Read linked marketplace offer details',
-                description: 'Requires INTEGRATION:READ and PRODUCT:READ. listingId is the local ProductExternalListing UUID belonging to this integration and an active local product. Reads the saved remote offer ID through the account adapter, without storing offer content or modifying products and listings. Allegro reads its product offer and category using OAuth. ERLI reads GET /products/{externalId} on the base market, converts integer prices from minor currency units, and displays categories, attributes and purchase restrictions. PrestaShop reads GET /products/{id}?output_format=JSON&id_shop={shopId}, uses the first non-empty name translation consistently across localized fields, and enriches it with category, base-product stock and feature dictionaries. Stock IDs come from shop-scoped product associations; variants are not fetched. Additional GET permissions are required for categories, stock_availables, product_features and product_feature_values. Enrichment errors become preview warnings. Product image URLs use the public img/p directory; API keys are never sent to the browser. PrestaShop calculates price_tax_incl through the native price parameter: use_tax=1, use_reduction=1, quantity=1, product_attribute=0 and decimals=2. The preview labels it as a gross price in shop currency, using the default country and customer group for the selected shop. No currency code is invented. Returns a common read-only preview with sanitized descriptions, images, parameters and additional information. eMAG reads POST /product_offer/read with the saved seller offer id as a top-level filter and verifies that exactly the requested offer is returned. POST /category/read supplies category and characteristic names. Category enrichment failures become warnings. The preview shows seller-owned content, which may differ from the public eMAG catalogue. POST /vat/read supplies market-specific fractional rates matched by vat_id. Gross price is calculated from sale_price with decimal arithmetic and rounded half-up to two decimals, in the returned currency. VAT is not inferred from country or currency; an unknown or unavailable rate leaves the gross price unavailable with an explicit warning. Category and VAT enrichment run concurrently within the existing detail timeout. Missing description or images mean seller content was not returned by the API, not that the public catalogue has no content. estimated_stock is preferred over general_stock, without guessing stock when both are absent. Images are ordered by display_type and deduplicated by URL. Existing eMAG read retries apply; the frontend detail request timeout is 120 seconds to cover both bounded retry sequences. Cache-Control: no-store.',
+                description: 'Requires INTEGRATION:READ and PRODUCT:READ. listingId is the local ProductExternalListing UUID belonging to this integration and an active local product. Reads the saved remote offer ID through the account adapter, without storing offer content or modifying products and listings. Allegro reads its product offer and category using OAuth. ERLI reads GET /products/{externalId} on the base market, converts integer prices from minor currency units, and displays categories, attributes and purchase restrictions. PrestaShop reads GET /products/{id}?output_format=JSON&id_shop={shopId}, uses the first non-empty name translation consistently across localized fields, and enriches it with category, base-product stock and feature dictionaries. Stock IDs come from shop-scoped product associations; variants are not fetched. Additional GET permissions are required for categories, stock_availables, product_features and product_feature_values. Enrichment errors become preview warnings. Product image URLs use the public img/p directory; API keys are never sent to the browser. The PrestaShop preview shows the base price including 23% VAT in the shop currency. No currency code is invented. Returns a common read-only preview with sanitized descriptions, images, parameters and additional information. eMAG reads POST /product_offer/read with the saved seller offer id as a top-level filter and verifies that exactly the requested offer is returned. POST /category/read supplies category and characteristic names. Category enrichment failures become warnings. The preview shows seller-owned content, which may differ from the public eMAG catalogue. POST /vat/read supplies market-specific fractional rates matched by vat_id. Gross price is calculated from sale_price with decimal arithmetic and rounded half-up to two decimals, in the returned currency. VAT is not inferred from country or currency; an unknown or unavailable rate leaves the gross price unavailable with an explicit warning. Category and VAT enrichment run concurrently within the existing detail timeout. Missing description or images mean seller content was not returned by the API, not that the public catalogue has no content. estimated_stock is preferred over general_stock, without guessing stock when both are absent. Images are ordered by display_type and deduplicated by URL. Existing eMAG read retries apply; the frontend detail request timeout is 120 seconds to cover both bounded retry sequences. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
                 parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
                 responses: {
@@ -104,6 +125,82 @@ module.exports = {
                     422: { description: 'Invalid identifiers or marketplace authorization rejected.' },
                     429: { description: 'Marketplace rate limit exceeded.' },
                     502: { description: 'Marketplace connection failed or returned an invalid response.' },
+                },
+            },
+            patch: {
+                tags: ['MarketplaceIntegrations'], summary: 'Edit a linked PrestaShop offer',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges. Edits the linked PrestaShop product, including its current-language name and descriptions, seller reference, EAN, gross price, main category, feature values and cover photo. With 23% VAT, the adapter divides the declared gross price by 1.23, sends the net price and verifies the amount after saving. The quantity field changes stock of a product without variants. Omit fields to keep current values. The API key needs PATCH on products and stock_availables as applicable. When PrestaShop returns localized values without IDs, GET access to languages is required to resolve the shop language. Cache-Control: no-store.',
+                security: [{ cookieAuth: [] }],
+                parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
+                requestBody: { required: true, content: { 'application/json': { schema: {
+                    type: 'object', additionalProperties: false, minProperties: 1,
+                    properties: {
+                        title: { ...text, minLength: 1, maxLength: 128 },
+                        reference: { ...text, maxLength: 64 },
+                        ean: { ...text, maxLength: 13 },
+                        summary: text,
+                        description: text,
+                        grossPrice: { ...text, description: 'Customer-facing gross price in the shop currency, with up to two decimal places.' },
+                        quantity: { type: 'integer', minimum: -2147483648, maximum: 2147483647 },
+                        coverImageId: text,
+                        categoryId: text,
+                        featureValues: { type: 'object', additionalProperties: { type: 'array', maxItems: 1, items: text } },
+                    },
+                } } } },
+                responses: {
+                    200: { description: 'Updated offer preview.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingDetails' } } } },
+                    400: { description: 'Integration is disabled or editing is not supported by this channel.' },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing required privileges.' },
+                    404: { description: 'Linked offer, integration or remote resource not found.' },
+                    422: { description: 'Invalid category or feature value, or remote authorization failed.' },
+                    502: { description: 'PrestaShop did not confirm the changes or could not return details.' },
+                },
+            },
+        },
+        '/marketplace-integrations/{id}/listings/{listingId}/edit-options': {
+            get: {
+                tags: ['MarketplaceIntegrations'], summary: 'Read editing options for a linked PrestaShop offer',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges. Returns the current product values and photos, shop categories below the two root levels, and selectable values for Marka and Model features. Gross price is calculated from the base net price using 23% VAT. A null quantity means base stock is unavailable or the product has variants. Cache-Control: no-store.',
+                security: [{ cookieAuth: [] }],
+                parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
+                responses: {
+                    200: { description: 'Current values and editing options.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingEditOptions' } } } },
+                    400: { description: 'Integration is disabled or editing is not supported by this channel.' },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing required privileges.' },
+                    404: { description: 'Linked offer, integration or remote offer not found.' },
+                    502: { description: 'PrestaShop could not return editing options.' },
+                },
+            },
+        },
+        '/marketplace-integrations/{id}/listings/{listingId}/images': {
+            post: {
+                tags: ['MarketplaceIntegrations'], summary: 'Add a photo to a linked PrestaShop offer',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges and POST access to PrestaShop images. Adds a JPEG or PNG of at most 10 MiB. Cache-Control: no-store.',
+                security: [{ cookieAuth: [] }],
+                parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
+                requestBody: { required: true, content: { 'multipart/form-data': { schema: object({ image: { type: 'string', format: 'binary' } }) } } },
+                responses: {
+                    201: { description: 'Current photos and cover photo.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingImages' } } } },
+                    422: { description: 'Invalid image or remote authorization failed.' },
+                    502: { description: 'PrestaShop did not confirm the image upload.' },
+                },
+            },
+        },
+        '/marketplace-integrations/{id}/listings/{listingId}/images/{imageId}': {
+            delete: {
+                tags: ['MarketplaceIntegrations'], summary: 'Remove a photo from a linked PrestaShop offer',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges and DELETE access to PrestaShop images. Only images of the linked offer can be removed. Cache-Control: no-store.',
+                security: [{ cookieAuth: [] }],
+                parameters: [
+                    ...['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
+                    { name: 'imageId', in: 'path', required: true, schema: text },
+                ],
+                responses: {
+                    200: { description: 'Photo removed.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MessageResponse' } } } },
+                    422: { description: 'Invalid identifier or remote authorization failed.' },
+                    502: { description: 'PrestaShop did not confirm the image removal.' },
                 },
             },
         },

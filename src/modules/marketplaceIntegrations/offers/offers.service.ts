@@ -1,15 +1,18 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { MarketplaceIntegrationChannel } from '@prisma/client';
 import { appWinston } from '../../../config/logger/appWinston';
+import { validateImageSignature } from '../../../config/multer';
 import { createAuditLog } from '../../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { decryptSecret } from '../../../shared/utils/secretEncryption';
+import type { UploadedFile } from '../../../types/upload.types';
 import { createMarketplaceAdapter } from '../marketplaceAdapter.factory';
 import { MarketplaceAccountsRepository } from '../accounts/repositories/accounts.repository';
 import type { MarketplaceConnectionContext } from '../providers/types/marketplaceConnection.types';
 import { MarketplaceOffersRepository } from './repositories/offers.repository';
+import type { MarketplaceListingUpdate } from './schemas/offers.schema';
 import type { MarketplaceListingPublication, MarketplaceListingsPage, MarketplaceListingsSyncCompletion, MarketplaceListingsSyncProgress } from './types/offers.types';
 
 export class MarketplaceOffersService {
@@ -62,6 +65,48 @@ export class MarketplaceOffersService {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Podgląd ofert tego kanału nie jest jeszcze obsługiwany.');
         }
         return adapter.getListingDetails(this.buildConnectionContext(integration), externalId);
+    }
+
+    static async getListingEditOptions(integrationId: string, listingId: string) {
+        const { externalId, integration } = await this.ensureLinkedOfferExists(integrationId, listingId);
+        const adapter = this.ensureOffersAdapter(integration.channel);
+        if (!adapter.getListingEditOptions) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja ofert tego kanału nie jest jeszcze dostępna.');
+        }
+        return adapter.getListingEditOptions(this.buildConnectionContext(integration), externalId);
+    }
+
+    static async updateListing(integrationId: string, listingId: string, userId: string, input: MarketplaceListingUpdate) {
+        const { externalId, integration } = await this.ensureLinkedOfferExists(integrationId, listingId);
+        const adapter = this.ensureOffersAdapter(integration.channel);
+        if (!adapter.updateListing || !adapter.getListingDetails) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja ofert tego kanału nie jest jeszcze dostępna.');
+        }
+        const context = this.buildConnectionContext(integration);
+        await adapter.updateListing(context, externalId, input);
+        await createAuditLog({
+            userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
+            operationStatus: 'SUCCESS', dataBefore: null, dataAfter: { listingId, ...input },
+            comment: 'Zapisano zmiany w powiązanej ofercie.',
+        });
+        return adapter.getListingDetails(context, externalId);
+    }
+
+    static async updateListingImage(integrationId: string, listingId: string, userId: string, change: { file: UploadedFile } | { imageId: string }) {
+        const { externalId, integration } = await this.ensureLinkedOfferExists(integrationId, listingId);
+        const adapter = this.ensureOffersAdapter(integration.channel);
+        if (!adapter.updateListingImage) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja zdjęć ofert tego kanału nie jest jeszcze dostępna.');
+        }
+        if ('file' in change) await validateImageSignature(change.file);
+        const images = await adapter.updateListingImage(this.buildConnectionContext(integration), externalId, change);
+        await createAuditLog({
+            userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
+            operationStatus: 'SUCCESS', dataBefore: null,
+            dataAfter: { listingId, ...('imageId' in change ? { imageId: change.imageId } : {}) },
+            comment: 'file' in change ? 'Dodano zdjęcie powiązanej oferty.' : 'Usunięto zdjęcie powiązanej oferty.',
+        });
+        return images;
     }
 
     static async synchronizeListings(integrationId: string, userId: string, isDisconnected: () => boolean,

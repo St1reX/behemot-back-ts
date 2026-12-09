@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../../../middlewares/auth/requireAuth';
 import { MarketplaceOffersController } from '../offers/offers.controller';
 import { marketplaceOffersAccess } from '../offers/access/offers.access';
+import { marketplaceOfferImageUpload } from '../offers/uploads/offers.upload';
 
 const router = Router();
 
@@ -24,6 +25,39 @@ router.get(
     requireAuth,
     ...marketplaceOffersAccess.getListingDetails,
     MarketplaceOffersController.getListingDetails,
+);
+
+router.get(
+    '/:id/listings/:listingId/edit-options',
+    requireAuth,
+    ...marketplaceOffersAccess.getListingDetails,
+    ...marketplaceOffersAccess.updateListing,
+    MarketplaceOffersController.getListingEditOptions,
+);
+
+router.patch(
+    '/:id/listings/:listingId',
+    requireAuth,
+    ...marketplaceOffersAccess.getListingDetails,
+    ...marketplaceOffersAccess.updateListing,
+    MarketplaceOffersController.updateListing,
+);
+
+router.post(
+    '/:id/listings/:listingId/images',
+    requireAuth,
+    ...marketplaceOffersAccess.getListingDetails,
+    ...marketplaceOffersAccess.updateListing,
+    marketplaceOfferImageUpload,
+    MarketplaceOffersController.addListingImage,
+);
+
+router.delete(
+    '/:id/listings/:listingId/images/:imageId',
+    requireAuth,
+    ...marketplaceOffersAccess.getListingDetails,
+    ...marketplaceOffersAccess.updateListing,
+    MarketplaceOffersController.deleteListingImage,
 );
 
 router.post(

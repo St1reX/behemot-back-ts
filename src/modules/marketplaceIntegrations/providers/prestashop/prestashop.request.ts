@@ -6,18 +6,18 @@ type ReadOptions = {
     shopId?: string;
 };
 
-type PatchOptions = {
-    shopId: string;
-    xml: string;
-};
+type WriteOptions = { shopId: string } & (
+    { xml: string } | { method: 'POST'; form: FormData } | { method: 'DELETE' }
+);
 
 export function requestPrestashop<T>(baseUrl: string, apiKey: string, path: string, schema: ZodType<T, ZodTypeDef, unknown>, options: ReadOptions): Promise<T>;
-export function requestPrestashop(baseUrl: string, apiKey: string, path: string, schema: null, options: PatchOptions): Promise<void>;
+export function requestPrestashop(baseUrl: string, apiKey: string, path: string, schema: null, options: WriteOptions): Promise<void>;
 export async function requestPrestashop<T>(
-    baseUrl: string, apiKey: string, path: string, schema: ZodType<T, ZodTypeDef, unknown> | null, options: ReadOptions | PatchOptions,
+    baseUrl: string, apiKey: string, path: string, schema: ZodType<T, ZodTypeDef, unknown> | null, options: ReadOptions | WriteOptions,
 ) {
     const url = new URL(path, baseUrl);
     const xml = 'xml' in options ? options.xml : undefined;
+    const method = 'method' in options ? options.method : xml === undefined ? 'GET' : 'PATCH';
     if (schema) {
         url.search = new URLSearchParams({ ...('query' in options ? options.query : {}), output_format: 'JSON' }).toString();
     }
@@ -25,14 +25,15 @@ export async function requestPrestashop<T>(
 
     try {
         const response = await fetch(url, {
-            method: xml === undefined ? 'GET' : 'PATCH',
+            method,
             headers: {
                 Authorization: `Basic ${Buffer.from(`${apiKey}:`).toString('base64')}`,
                 'User-Agent': 'Behemot/1.0',
-                ...(xml === undefined ? { Accept: 'application/json' } : { 'Content-Type': 'application/xml' }),
+                ...(schema ? { Accept: 'application/json' } : {}),
+                ...(xml !== undefined ? { 'Content-Type': 'application/xml' } : {}),
             },
-            body: xml,
-            signal: AbortSignal.timeout(10_000),
+            body: 'form' in options ? options.form : xml,
+            signal: AbortSignal.timeout(method === 'POST' ? 30_000 : 10_000),
             redirect: 'error',
         });
         if (!response.ok || !schema) {

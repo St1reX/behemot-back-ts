@@ -53,6 +53,22 @@ export function toUploadedFile(file: Express.Multer.File): UploadedFile {
     return { filePath: file.path, fieldName: file.fieldname, mimeType: file.mimetype };
 }
 
+export async function validateImageSignature(file: UploadedFile) {
+    const handle = await fsPromises.open(file.filePath, 'r');
+    const header = Buffer.alloc(12);
+    try {
+        await handle.read(header, 0, header.length, 0);
+    } finally {
+        await handle.close();
+    }
+    const valid = file.mimeType === 'image/jpeg'
+        ? header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff
+        : file.mimeType === 'image/png'
+            ? header.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+            : file.mimeType === 'image/webp' && header.toString('ascii', 0, 4) === 'RIFF' && header.toString('ascii', 8, 12) === 'WEBP';
+    if (!valid) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Zawartość pliku nie odpowiada formatowi zdjęcia.');
+}
+
 export async function deleteUploadedFiles(files: UploadedFile[]) {
     await Promise.all(files.map(async (file) => {
         try {

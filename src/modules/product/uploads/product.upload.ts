@@ -1,7 +1,7 @@
 import type { Request } from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createMulterUpload, deleteUploadedFiles, getUploadDirectory, toUploadedFile, toUploadPublicUrl } from '../../../config/multer';
+import { createMulterUpload, deleteUploadedFiles, getUploadDirectory, toUploadedFile, toUploadPublicUrl, validateImageSignature } from '../../../config/multer';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import type { UploadedFile } from '../../../types/upload.types';
 import { errorWinston } from '../../../config/logger/errorWinston';
@@ -37,22 +37,6 @@ function skuDirectoryName(sku: string) {
     const segment = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(encoded) ? `%${encoded.charCodeAt(0).toString(16)}${encoded.slice(1)}` : encoded;
     if (segment.length > 240) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'SKU jest zbyt długie dla katalogu zdjęć.');
     return segment;
-}
-
-async function validateImageSignature(file: UploadedFile) {
-    const handle = await fs.open(file.filePath, 'r');
-    const header = Buffer.alloc(12);
-    try {
-        await handle.read(header, 0, header.length, 0);
-    } finally {
-        await handle.close();
-    }
-    const valid = file.mimeType === 'image/jpeg'
-        ? header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff
-        : file.mimeType === 'image/png'
-            ? header.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-            : header.toString('ascii', 0, 4) === 'RIFF' && header.toString('ascii', 8, 12) === 'WEBP';
-    if (!valid) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Zawartość pliku nie odpowiada formatowi zdjęcia.');
 }
 
 export async function storeProductImages(files: UploadedFile[], sku: string) {
