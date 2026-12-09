@@ -42,9 +42,7 @@ export const AllegroOfferDetailsSchema = z.object({
         quantity: z.object({ value: z.number() }).nullish(),
         responsibleProducer: reference.nullish(),
         responsiblePerson: reference.nullish(),
-        safetyInformation: z.object({ type: z.string(), description: z.string().nullish() }).nullish(),
     })).nullish(),
-    compatibilityList: z.object({ items: z.array(z.object({ text: z.string().nullish() })).nullish() }).nullish(),
     validation: z.object({
         errors: z.array(AllegroValidationMessageSchema).nullish(),
         warnings: z.array(AllegroValidationMessageSchema).nullish(),
