@@ -1,4 +1,5 @@
 import { IntegrationEnvironment } from '@prisma/client';
+import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.schema';
@@ -10,6 +11,10 @@ import { ErliOffersQuerySchema } from './erliOffers.schema';
 import { mapErliListingEditOptions, mapErliOfferDetails, mapErliPublicationStatus } from './erliOffers.mapper';
 import { buildErliOfferPatch } from './editing/erliOfferUpdate';
 import { buildErliParameterPatch, loadErliCategoryParameters } from './editing/erliOfferParameters';
+import { confirmsErliOfferPatch } from './editing/erliOfferConfirmation';
+
+const confirmationTimeoutMs = 40_000;
+const confirmationIntervalMs = 3_000;
 
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
@@ -45,7 +50,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
 
     async getListingEditOptions(context: MarketplaceConnectionContext, externalId: string) {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
-        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId, true);
+        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId, { debugCategoryParameters: true });
         if (offer.archived || offer.frozen?.externalAttributes) {
             return mapErliListingEditOptions(offer, null, null);
         }
@@ -61,14 +66,38 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate) {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
         const parameters = input.erli?.parameters;
-        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId, Boolean(parameters));
-        const patch = buildErliOfferPatch(offer, input);
-        if (!parameters && Object.keys(patch).length === 0) {
+        const debugCategoryParameters = Boolean(parameters);
+        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId, { debugCategoryParameters });
+        const offerPatch = buildErliOfferPatch(offer, input);
+        if (!parameters && Object.keys(offerPatch).length === 0) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazane wartości są już zapisane w ofercie ERLI.');
         }
         const externalAttributes = parameters ? await buildErliParameterPatch(baseUrl, apiKey, offer, parameters) : undefined;
-        await ErliOffersApiClient.updateOffer(baseUrl, apiKey, externalId, { ...patch, externalAttributes });
-        return { pending: true as const, details: mapErliOfferDetails(offer) };
+        const patch = { ...offerPatch, externalAttributes };
+        await ErliOffersApiClient.updateOffer(baseUrl, apiKey, externalId, patch);
+
+        const deadline = Date.now() + confirmationTimeoutMs;
+        let remainingMs = confirmationTimeoutMs;
+        while (remainingMs > 0) {
+            try {
+                const current = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId, {
+                    debugCategoryParameters,
+                    timeoutMs: Math.min(10_000, remainingMs),
+                });
+                if (confirmsErliOfferPatch(current, patch, parameters)) return mapErliOfferDetails(current);
+            } catch (error) {
+                if (!(error instanceof AppError)) throw error;
+                if (error.statusCode !== 502) {
+                    throw new AppError(error.name, error.statusCode,
+                        `ERLI przyjęło zapis, ale odczyt potwierdzenia się nie powiódł. ${error.message}`);
+                }
+            }
+            if (Date.now() + confirmationIntervalMs >= deadline) break;
+            await delay(confirmationIntervalMs);
+            remainingMs = deadline - Date.now();
+        }
+        throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502,
+            'ERLI przyjęło zapis, ale nowe wartości nie są jeszcze widoczne w API. Sprawdź aktualne dane oferty przed ponowieniem zapisu.');
     }
 
     async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {

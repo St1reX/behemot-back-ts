@@ -89,13 +89,13 @@ export class MarketplaceOffersService {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja ofert tego kanału nie jest jeszcze dostępna.');
         }
         const context = buildOffersConnectionContext(integration);
-        const pending = await adapter.updateListing(context, externalId, input);
+        const details = await adapter.updateListing(context, externalId, input);
         await createAuditLog({
             userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
             operationStatus: 'SUCCESS', dataBefore: null, dataAfter: { listingId, ...input },
-            comment: pending ? 'Integracja przyjęła zmiany w powiązanej ofercie do przetworzenia.' : 'Zapisano zmiany w powiązanej ofercie.',
+            comment: 'Zapisano zmiany w powiązanej ofercie.',
         });
-        return pending ?? { pending: false, details: await adapter.getListingDetails(context, externalId) };
+        return details ?? adapter.getListingDetails(context, externalId);
     }
 
     static async updateListingImage(integrationId: string, listingId: string, userId: string, change: { file: UploadedFile } | { imageId: string }) {

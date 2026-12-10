@@ -15,7 +15,7 @@ export interface MarketplaceOffersAdapter {
     getListingEditCategories?(context: MarketplaceConnectionContext, languageId?: string): Promise<MarketplaceListingOption[]>;
     getListingEditFeatures?(context: MarketplaceConnectionContext, externalId: string): Promise<PrestashopListingEditFeatures>;
     updateListing?(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate):
-        Promise<void | { pending: true; details: MarketplaceListingDetails }>;
+        Promise<void | MarketplaceListingDetails>;
     updateListingImage?(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages>;
     setListingPublication?(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication>;
     getListingPublication?(context: MarketplaceConnectionContext, externalId: string, operationId?: string): Promise<MarketplaceListingPublication>;

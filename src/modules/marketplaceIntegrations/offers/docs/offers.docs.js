@@ -192,7 +192,7 @@ module.exports = {
             },
             patch: {
                 tags: ['MarketplaceIntegrations'], summary: 'Edit a linked marketplace offer',
-                description: 'Requires INTEGRATION and PRODUCT read and update privileges. PrestaShop supports localized content, seller reference, EAN, gross price at 23% VAT, base product stock, main category, features and cover photo. The API key needs PATCH on products and stock_availables as applicable. When localized values have no IDs, GET access to languages is required. Allegro supports title, reference, price in the existing currency, stock, cover photo and the fields in the allegro object. Parameter changes are merged with a fresh offer read before sending complete parameter arrays to Allegro. Save a category change before editing parameters for the new category. ERLI supports title, reference, gross price in the base market currency, stock, structured description and a gallery of public image URLs. ERLI accepts changes asynchronously and preserves fields frozen in its seller panel. Cache-Control: no-store.',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges. PrestaShop supports localized content, seller reference, EAN, gross price at 23% VAT, base product stock, main category, features and cover photo. The API key needs PATCH on products and stock_availables as applicable. When localized values have no IDs, GET access to languages is required. Allegro supports title, reference, price in the existing currency, stock, cover photo and the fields in the allegro object. Parameter changes are merged with a fresh offer read before sending complete parameter arrays to Allegro. Save a category change before editing parameters for the new category. ERLI supports title, reference, gross price in the base market currency, stock, description, a gallery of public image URLs and category parameters. ERLI processes edits asynchronously. The adapter checks the changed values for up to 40 seconds after acceptance and preserves fields frozen in the seller panel. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
                 parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
                 requestBody: { required: true, content: { 'application/json': { schema: {
@@ -253,7 +253,6 @@ module.exports = {
                 } } } },
                 responses: {
                     200: { description: 'Updated offer preview.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingDetails' } } } },
-                    202: { description: 'ERLI accepted the update for processing. The response shows the last observed offer state.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingDetails' } } } },
                     400: { description: 'Integration is disabled or editing is not supported by this channel.' },
                     401: { description: 'User not authenticated.' },
                     403: { description: 'Missing required privileges.' },

@@ -80,9 +80,9 @@ export class MarketplaceOffersController {
         try {
             const { id, listingId } = MarketplaceListingParamsSchema.parse(req.params);
             const input = MarketplaceListingUpdateSchema.parse(req.body);
-            const { pending, details } = await MarketplaceOffersService.updateListing(id, listingId, req.user!.id, input);
+            const details = await MarketplaceOffersService.updateListing(id, listingId, req.user!.id, input);
             res.setHeader('Cache-Control', 'no-store');
-            res.status(pending ? 202 : 200).json(details);
+            res.status(200).json(details);
         } catch (error) {
             next(error);
         }

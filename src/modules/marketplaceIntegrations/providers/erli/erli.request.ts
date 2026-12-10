@@ -6,6 +6,7 @@ type RequestOptions = {
     method?: 'GET' | 'POST' | 'PATCH';
     body?: object;
     debugCategoryParameters?: boolean;
+    timeoutMs?: number;
 };
 
 export function requestErli<T>(baseUrl: string, token: string, path: string, schema: ZodType<T, ZodTypeDef, unknown>, options?: RequestOptions): Promise<T>;
@@ -25,7 +26,7 @@ export async function requestErli<T>(baseUrl: string, token: string, path: strin
                 ...(options.body && { 'Content-Type': 'application/json' }),
             },
             body: options.body && JSON.stringify(options.body),
-            signal: AbortSignal.timeout(10_000),
+            signal: AbortSignal.timeout(options.timeoutMs ?? 10_000),
             redirect: 'error',
         });
         // Tymczasowa diagnostyka integracji parametrów ERLI.

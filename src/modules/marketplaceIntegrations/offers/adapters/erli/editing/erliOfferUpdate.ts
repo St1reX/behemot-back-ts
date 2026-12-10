@@ -4,7 +4,7 @@ import { AppError, ErrorNames } from '../../../../../../errors/errorHandler';
 import { hasListingText, sanitizeListingHtml } from '../../../../../productListingTemplate/utils/rendering/listingHtml';
 import type { MarketplaceListingUpdate } from '../../../types/offers.request.types';
 import type { ErliListingEditOptions } from '../../../types/offers.response.types';
-import type { ErliOfferDetails } from '../erliOffers.schema';
+import type { ErliExternalAttribute, ErliOfferDetails } from '../erliOffers.schema';
 
 const frozenFields = {
     title: 'name',
@@ -120,3 +120,5 @@ export function buildErliOfferPatch(offer: ErliOfferDetails, input: MarketplaceL
         ...(description !== undefined && { description }),
     };
 }
+
+export type ErliOfferPatch = ReturnType<typeof buildErliOfferPatch> & { externalAttributes?: ErliExternalAttribute[] };
