@@ -3,7 +3,7 @@ import type { UploadedFile } from '../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../providers/types/marketplaceConnection.types';
 import type { MarketplaceListingUpdate } from './offers.request.types';
 import type {
-    AllegroListingEditOptions, MarketplaceListingDetails, MarketplaceListingImages, MarketplaceListingOption,
+    AllegroListingEditOptions, ErliListingEditOptions, MarketplaceListingDetails, MarketplaceListingImages, MarketplaceListingOption,
     MarketplaceListingPublication, PrestashopListingEditFeatures, PrestashopListingEditOptions,
 } from './offers.response.types';
 
@@ -11,10 +11,11 @@ export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
     getListingDetails?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails>;
     getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string):
-        Promise<PrestashopListingEditOptions | AllegroListingEditOptions>;
+        Promise<PrestashopListingEditOptions | AllegroListingEditOptions | ErliListingEditOptions>;
     getListingEditCategories?(context: MarketplaceConnectionContext, languageId?: string): Promise<MarketplaceListingOption[]>;
     getListingEditFeatures?(context: MarketplaceConnectionContext, externalId: string): Promise<PrestashopListingEditFeatures>;
-    updateListing?(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate): Promise<void>;
+    updateListing?(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate):
+        Promise<void | { pending: true; details: MarketplaceListingDetails }>;
     updateListingImage?(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages>;
     setListingPublication?(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication>;
     getListingPublication?(context: MarketplaceConnectionContext, externalId: string, operationId?: string): Promise<MarketplaceListingPublication>;

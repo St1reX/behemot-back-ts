@@ -1,6 +1,8 @@
 import type { ListingPublicationStatus } from '@prisma/client';
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
-import type { MarketplaceListingDetails } from '../../types/offers.response.types';
+import type { ErliListingEditOptions, MarketplaceListingDetails } from '../../types/offers.response.types';
+import { getErliGalleryVersion, getErliLockedFields } from './editing/erliOfferUpdate';
+import { getErliOfferCategory } from './editing/erliOfferParameters';
 import type { ErliOfferDetails } from './erliOffers.schema';
 
 const buyableProblemLabels: Record<string, string> = {
@@ -22,8 +24,7 @@ export function mapErliPublicationStatus(offer: Pick<ErliOfferDetails, 'archived
 }
 
 export function mapErliOfferDetails(offer: ErliOfferDetails): MarketplaceListingDetails {
-    const categoryPath = offer.categories.find((path) => path.length > 0) ?? [];
-    const category = categoryPath[categoryPath.length - 1];
+    const category = getErliOfferCategory(offer);
     const parameters = offer.attributes.map((attribute) => ({
         name: attribute.name,
         values: (Array.isArray(attribute.values) ? attribute.values.map(String) : [`${attribute.values.from} – ${attribute.values.to}`])
@@ -61,10 +62,34 @@ export function mapErliOfferDetails(offer: ErliOfferDetails): MarketplaceListing
         images,
         summary: null,
         description: sections.length > 0 ? sections.map((section) => ({
-            items: section.items.map((item) => item.type === 'TEXT' ? { ...item, content: sanitizeListingHtml(item.content) } : item),
-        })) : offer.externalDescription ? [{ items: [{ type: 'TEXT', content: sanitizeListingHtml(offer.externalDescription, true) }] }] : [],
+            items: section.items.map((item) => item.type === 'TEXT' ? { ...item, content: sanitizeListingHtml(item.content, false, ['h1']) } : item),
+        })) : offer.externalDescription ? [{ items: [{ type: 'TEXT', content: sanitizeListingHtml(offer.externalDescription, true, ['h1']) }] }] : [],
         parameterGroups: parameters.length > 0 ? [{ title: 'Parametry produktu', parameters }] : [],
         informationGroups: fields.length > 0 ? [{ title: 'Dane ERLI', fields }] : [],
         messages: offer.buyableProblems.map((problem) => ({ type: 'warning', message: `ERLI zgłasza ograniczenie zakupu: ${buyableProblemLabels[problem] ?? problem}.` })),
+    };
+}
+
+export function mapErliListingEditOptions(
+    offer: ErliOfferDetails,
+    categoryParameters: ErliListingEditOptions['categoryParameters'],
+    parameterWarning: ErliListingEditOptions['parameterWarning'],
+): ErliListingEditOptions {
+    const details = mapErliOfferDetails(offer);
+    const images = new Map(offer.images.map(({ url, internalUrl }) => [url, { url, previewUrl: internalUrl || url }]));
+    return {
+        title: offer.name,
+        reference: offer.sku ?? '',
+        price: details.price,
+        quantity: offer.stock,
+        description: !offer.description?.sections.length && offer.externalDescription
+            ? sanitizeListingHtml(offer.externalDescription, true, ['h1'])
+            : details.description,
+        images: [...images.values()],
+        galleryVersion: getErliGalleryVersion(offer.images),
+        lockedFields: getErliLockedFields(offer),
+        archived: Boolean(offer.archived),
+        categoryParameters,
+        parameterWarning,
     };
 }

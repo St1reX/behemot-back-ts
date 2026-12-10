@@ -1,5 +1,5 @@
 import type { ListingPublicationStatus } from '@prisma/client';
-import type { AllegroParameterValue } from './offers.request.types';
+import type { AllegroParameterValue, ErliParameterUpdate } from './offers.request.types';
 
 export interface MarketplaceListingOption {
     id: string;
@@ -54,6 +54,46 @@ export interface MarketplaceListingDetails {
     parameterGroups: { title: string; parameters: { name: string; values: string[] }[] }[];
     informationGroups: { title: string; fields: { label: string; value: string }[] }[];
     messages: { type: 'error' | 'warning'; message: string }[];
+}
+
+export interface ErliListingEditOptions {
+    title: string;
+    reference: string;
+    price: MarketplaceListingDetails['price'];
+    quantity: number;
+    description: MarketplaceListingDetails['description'] | string;
+    images: { url: string; previewUrl: string }[];
+    galleryVersion: string;
+    lockedFields: ('title' | 'reference' | 'grossPrice' | 'quantity' | 'description' | 'gallery' | 'parameters')[];
+    archived: boolean;
+    categoryParameters: {
+        category: { id: string; name: string };
+        version: string;
+        fields: ErliListingParameter[];
+    } | null;
+    parameterWarning: string | null;
+}
+
+export interface ErliListingParameter {
+    id: string;
+    name: string;
+    type: 'number' | 'range' | 'dictionary' | 'string';
+    unit: string | null;
+    required: boolean;
+    editable: boolean;
+    clearable: boolean;
+    value: ErliParameterUpdate['changes'][number]['value'];
+    displayValue: string;
+    dictionary: { id: string; value: string }[];
+    restrictions: {
+        multipleChoices: boolean;
+        allowedNumberOfValues: number;
+        maxLength: number;
+        range: boolean;
+        min?: number;
+        max?: number;
+        precision?: number;
+    };
 }
 
 interface AllegroParameterCondition {

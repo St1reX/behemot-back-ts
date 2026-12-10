@@ -2,6 +2,7 @@ const { object, text, uuid } = require('../../../../swagger/docs/crudDocs');
 const nullableText = { ...text, nullable: true };
 const numericId = { ...text, pattern: '^[1-9]\\d{0,15}$' };
 const imageId = { ...text, pattern: '^(?:[1-9]\\d{0,15}|[a-f0-9]{64})$' };
+const version = { ...text, pattern: '^[a-f0-9]{64}$' };
 const listingDescription = { type: 'array', items: object({ items: { type: 'array', items: { oneOf: [
     object({ type: { ...text, enum: ['TEXT'] }, content: { ...text, description: 'Sanitized listing HTML.' } }),
     object({ type: { ...text, enum: ['IMAGE'] }, url: { ...text, format: 'uri' } }),
@@ -26,7 +27,13 @@ const allegroParameterUpdateValue = {
         rangeValue: { ...object({ from: allegroParameterText, to: allegroParameterText }), additionalProperties: false },
     },
 };
-const allegroDescriptionUpdate = { type: 'array', maxItems: 100, items: {
+const erliParameterValues = { type: 'array', minItems: 1, maxItems: 200, items: { ...text, minLength: 1, maxLength: 2000 } };
+const erliParameterUpdateValue = { nullable: true, oneOf: [
+    { ...object({ values: erliParameterValues }), additionalProperties: false },
+    { ...object({ valuesIds: erliParameterValues }), additionalProperties: false },
+    { ...object({ rangeValue: object({ from: allegroParameterText, to: allegroParameterText }) }), additionalProperties: false },
+] };
+const structuredDescriptionUpdate = { type: 'array', maxItems: 100, items: {
     ...object({ items: { type: 'array', minItems: 1, maxItems: 2, items: { oneOf: [
         { ...object({ type: { ...text, enum: ['TEXT'] }, content: { ...text, minLength: 1, maxLength: 40000 } }), additionalProperties: false },
         { ...object({ type: { ...text, enum: ['IMAGE'] }, url: { ...text, format: 'uri', maxLength: 2048 } }), additionalProperties: false },
@@ -92,6 +99,29 @@ module.exports = {
                     restrictions: { type: 'object' },
                 }) },
             }) },
+        }),
+        ErliListingEditOptions: object({
+            title: text, reference: text, price: { ...object({ amount: text, currency: text }), nullable: true },
+            quantity: { type: 'integer' }, description: { oneOf: [listingDescription, text] },
+            images: { type: 'array', items: object({ url: { ...text, format: 'uri' }, previewUrl: { ...text, format: 'uri' } }) },
+            galleryVersion: version,
+            lockedFields: { type: 'array', items: { ...text, enum: ['title', 'reference', 'grossPrice', 'quantity', 'description', 'gallery', 'parameters'] } },
+            archived: { type: 'boolean' },
+            parameterWarning: nullableText,
+            categoryParameters: {
+                ...object({
+                    category: object({ id: numericId, name: text }),
+                    version,
+                    fields: { type: 'array', items: object({
+                        id: numericId, name: text, type: { ...text, enum: ['string', 'number', 'range', 'dictionary'] },
+                        unit: nullableText, required: { type: 'boolean' }, editable: { type: 'boolean' },
+                        clearable: { type: 'boolean' }, value: erliParameterUpdateValue, displayValue: text,
+                        dictionary: { type: 'array', items: object({ id: text, value: text }) },
+                        restrictions: { type: 'object' },
+                    }) },
+                }),
+                nullable: true,
+            },
         }),
         MarketplaceListingEditFeatures: object({
             features: { type: 'array', items: object({
@@ -162,7 +192,7 @@ module.exports = {
             },
             patch: {
                 tags: ['MarketplaceIntegrations'], summary: 'Edit a linked marketplace offer',
-                description: 'Requires INTEGRATION and PRODUCT read and update privileges. PrestaShop supports localized content, seller reference, EAN, gross price at 23% VAT, base product stock, main category, features and cover photo. The API key needs PATCH on products and stock_availables as applicable. When localized values have no IDs, GET access to languages is required. Allegro supports title, reference, price in the existing currency, stock, cover photo and the fields in the allegro object. Parameter changes are merged with a fresh offer read before sending complete parameter arrays to Allegro. Save a category change before editing parameters for the new category. Cache-Control: no-store.',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges. PrestaShop supports localized content, seller reference, EAN, gross price at 23% VAT, base product stock, main category, features and cover photo. The API key needs PATCH on products and stock_availables as applicable. When localized values have no IDs, GET access to languages is required. Allegro supports title, reference, price in the existing currency, stock, cover photo and the fields in the allegro object. Parameter changes are merged with a fresh offer read before sending complete parameter arrays to Allegro. Save a category change before editing parameters for the new category. ERLI supports title, reference, gross price in the base market currency, stock, structured description and a gallery of public image URLs. ERLI accepts changes asynchronously and preserves fields frozen in its seller panel. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
                 parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
                 requestBody: { required: true, content: { 'application/json': { schema: {
@@ -183,7 +213,7 @@ module.exports = {
                             description: 'Send a category change, description or parameter changes. Parameter changes require parametersCategoryId. For a product parameter, send both productIndex and productId. A null value removes the parameter.',
                             properties: {
                                 categoryId: { ...text, pattern: '^[a-zA-Z0-9-]{1,64}$' },
-                                description: { ...allegroDescriptionUpdate, description: 'The prepared description must fit within 40,000 bytes.' },
+                                description: { ...structuredDescriptionUpdate, description: 'The prepared description must fit within 40,000 bytes.' },
                                 parametersCategoryId: { ...text, maxLength: 64 },
                                 parameters: { type: 'array', minItems: 1, maxItems: 500, items: {
                                     ...object({ id: numericId, productIndex: { type: 'integer', minimum: 0 }, productId: uuid, value: allegroParameterUpdateValue }),
@@ -192,10 +222,38 @@ module.exports = {
                                 } },
                             },
                         },
+                        erli: {
+                            type: 'object', additionalProperties: false, minProperties: 1,
+                            properties: {
+                                description: { oneOf: [structuredDescriptionUpdate, { ...text, maxLength: 100000, description: 'HTML for offers with a legacy unstructured description.' }] },
+                                gallery: {
+                                    ...object({
+                                        version,
+                                        urls: { type: 'array', maxItems: 100, items: { ...text, format: 'uri', maxLength: 2048 } },
+                                    }),
+                                    additionalProperties: false,
+                                    required: ['version', 'urls'],
+                                    description: 'Complete ordered gallery. Use the galleryVersion from edit-options.',
+                                },
+                                parameters: {
+                                    ...object({
+                                        categoryId: numericId,
+                                        version,
+                                        changes: { type: 'array', minItems: 1, maxItems: 500, items: {
+                                            ...object({ id: numericId, value: erliParameterUpdateValue }),
+                                            additionalProperties: false,
+                                        } },
+                                    }),
+                                    additionalProperties: false,
+                                    description: 'Send changed attributes for the category and version from edit-options.',
+                                },
+                            },
+                        },
                     },
                 } } } },
                 responses: {
                     200: { description: 'Updated offer preview.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingDetails' } } } },
+                    202: { description: 'ERLI accepted the update for processing. The response shows the last observed offer state.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingDetails' } } } },
                     400: { description: 'Integration is disabled or editing is not supported by this channel.' },
                     401: { description: 'User not authenticated.' },
                     403: { description: 'Missing required privileges.' },
@@ -209,12 +267,13 @@ module.exports = {
         '/marketplace-integrations/{id}/listings/{listingId}/edit-options': {
             get: {
                 tags: ['MarketplaceIntegrations'], summary: 'Read editing options for a linked marketplace offer',
-                description: 'Requires INTEGRATION and PRODUCT read and update privileges. PrestaShop returns the current product values, photos, main category ID and language ID. Gross price is calculated from the base net price using 23% VAT. Allegro returns structured description, gallery, category options from the product catalog, and category-specific parameters with their current values and editable status. Cache-Control: no-store.',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges. PrestaShop returns the current product values, photos, main category ID and language ID. Gross price is calculated from the base net price using 23% VAT. Allegro returns structured description, gallery, category options from the product catalog, and category-specific parameters with their current values and editable status. ERLI returns current editable values, frozen fields and the gallery version needed when replacing its images. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
                 parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
                 responses: {
                     200: { description: 'Current offer values.', content: { 'application/json': { schema: { oneOf: [
                         { $ref: '#/components/schemas/MarketplaceListingEditOptions' }, { $ref: '#/components/schemas/AllegroListingEditOptions' },
+                        { $ref: '#/components/schemas/ErliListingEditOptions' },
                     ] } } } },
                     400: { description: 'Integration is disabled or editing is not supported by this channel.' },
                     401: { description: 'User not authenticated.' },

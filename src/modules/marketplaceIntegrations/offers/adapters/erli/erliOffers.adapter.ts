@@ -4,9 +4,12 @@ import type { MarketplaceConnectionContext } from '../../../providers/types/mark
 import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.schema';
 import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { MarketplaceListingPublication } from '../../types/offers.response.types';
+import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { ErliOffersApiClient } from './erliOffers.apiClient';
 import { ErliOffersQuerySchema } from './erliOffers.schema';
-import { mapErliOfferDetails, mapErliPublicationStatus } from './erliOffers.mapper';
+import { mapErliListingEditOptions, mapErliOfferDetails, mapErliPublicationStatus } from './erliOffers.mapper';
+import { buildErliOfferPatch } from './editing/erliOfferUpdate';
+import { buildErliParameterPatch, loadErliCategoryParameters } from './editing/erliOfferParameters';
 
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
@@ -20,7 +23,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
             return current;
         }
 
-        await ErliOffersApiClient.updateOfferStatus(baseUrl, apiKey, externalId, status === 'ACTIVE' ? 'active' : 'inactive');
+        await ErliOffersApiClient.updateOffer(baseUrl, apiKey, externalId, { status: status === 'ACTIVE' ? 'active' : 'inactive' });
         const confirmed = await this.getListingPublication(context, externalId);
         if (confirmed.publicationStatus !== targetStatus) {
             return { ...confirmed, error: 'ERLI nie potwierdziło zmiany statusu oferty. Sprawdź aktualny status przed ponowieniem.' };
@@ -38,6 +41,34 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
         const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
         return mapErliOfferDetails(offer);
+    }
+
+    async getListingEditOptions(context: MarketplaceConnectionContext, externalId: string) {
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId, true);
+        if (offer.archived || offer.frozen?.externalAttributes) {
+            return mapErliListingEditOptions(offer, null, null);
+        }
+        try {
+            const { options } = await loadErliCategoryParameters(baseUrl, apiKey, offer);
+            return mapErliListingEditOptions(offer, options, null);
+        } catch (error) {
+            if (!(error instanceof AppError)) throw error;
+            return mapErliListingEditOptions(offer, null, error.message);
+        }
+    }
+
+    async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate) {
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const parameters = input.erli?.parameters;
+        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId, Boolean(parameters));
+        const patch = buildErliOfferPatch(offer, input);
+        if (!parameters && Object.keys(patch).length === 0) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazane wartości są już zapisane w ofercie ERLI.');
+        }
+        const externalAttributes = parameters ? await buildErliParameterPatch(baseUrl, apiKey, offer, parameters) : undefined;
+        await ErliOffersApiClient.updateOffer(baseUrl, apiKey, externalId, { ...patch, externalAttributes });
+        return { pending: true as const, details: mapErliOfferDetails(offer) };
     }
 
     async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {

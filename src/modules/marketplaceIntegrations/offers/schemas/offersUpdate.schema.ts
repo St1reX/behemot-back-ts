@@ -8,14 +8,15 @@ export const AllegroParameterValueSchema = z.object({
     valuesIds: z.array(parameterValue).max(100).optional(),
     rangeValue: z.object({ from: parameterValue, to: parameterValue }).strict().optional(),
 }).strict();
-const allegroDescriptionItemSchema = z.discriminatedUnion('type', [
+const descriptionItemSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('TEXT'), content: z.string().min(1).max(40_000) }).strict(),
     z.object({ type: z.literal('IMAGE'), url: z.string().url().max(2048) }).strict(),
 ]);
+const listingDescriptionSchema = z.array(z.object({ items: z.array(descriptionItemSchema).min(1).max(2) }).strict()).max(100);
 export const AllegroListingChangesSchema = z.object({
     categoryId: z.string().regex(/^[a-zA-Z0-9-]{1,64}$/).optional(),
     parametersCategoryId: z.string().max(64).optional(),
-    description: z.array(z.object({ items: z.array(allegroDescriptionItemSchema).min(1).max(2) }).strict()).max(100).optional(),
+    description: listingDescriptionSchema.optional(),
     parameters: z.array(z.object({
         id: z.string().regex(/^[1-9]\d{0,15}$/),
         productIndex: z.number().int().nonnegative().optional(),
@@ -42,10 +43,31 @@ const prestashopFields = {
     featureValues: z.record(PrestashopListingIdSchema, z.array(PrestashopListingIdSchema).max(1, 'Wybierz tylko jedną wartość dla każdej cechy.')).optional(),
 };
 
+const erliChangesSchema = z.object({
+    description: z.union([listingDescriptionSchema, z.string().max(100_000)]).optional(),
+    gallery: z.object({
+        version: z.string().regex(/^[a-f0-9]{64}$/),
+        urls: z.array(z.string().trim().url().max(2048).refine((value) => /^https?:\/\//i.test(value))).max(100),
+    }).strict().optional(),
+    parameters: z.object({
+        categoryId: z.string().regex(/^[1-9]\d{0,15}$/),
+        version: z.string().regex(/^[a-f0-9]{64}$/),
+        changes: z.array(z.object({
+            id: z.string().regex(/^[1-9]\d{0,15}$/),
+            value: z.union([
+                z.object({ values: z.array(parameterValue).min(1).max(200) }).strict(),
+                z.object({ valuesIds: z.array(parameterValue).min(1).max(200) }).strict(),
+                z.object({ rangeValue: z.object({ from: parameterValue, to: parameterValue }).strict() }).strict(),
+            ]).nullable(),
+        }).strict()).min(1).max(500),
+    }).strict().optional(),
+}).strict().refine(({ description, gallery, parameters }) => description !== undefined || gallery !== undefined || parameters !== undefined);
+
 export const MarketplaceListingUpdateSchema = z.object({
     ...commonFields,
     ...prestashopFields,
     allegro: AllegroListingChangesSchema.optional(),
+    erli: erliChangesSchema.optional(),
 }).strict().refine(
     ({ featureValues, ...fields }) => Object.keys(fields).length > 0 || Object.keys(featureValues ?? {}).length > 0,
     'Wprowadź przynajmniej jedną zmianę w ofercie.',

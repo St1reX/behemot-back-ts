@@ -12,7 +12,7 @@ function invalid(message: string): never {
 
 export async function buildAllegroOfferPatch(baseUrl: string, token: string, offer: AllegroOfferDetails, input: MarketplaceListingUpdate) {
     const { title, reference, grossPrice, quantity, coverImageId, allegro } = input;
-    if (input.categoryId || input.featureValues || input.ean !== undefined || input.summary !== undefined || input.description !== undefined) {
+    if (input.erli || input.categoryId || input.featureValues || input.ean !== undefined || input.summary !== undefined || input.description !== undefined) {
         invalid('Przekazano pola edycji niedostępne dla ofert Allegro.');
     }
     if (title !== undefined && (title.length < 12 || title.length > 75 || title.split(/\s+/).length < 3)) {
