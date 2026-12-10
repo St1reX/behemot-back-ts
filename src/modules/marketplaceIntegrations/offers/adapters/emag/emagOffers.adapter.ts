@@ -66,6 +66,14 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         }
         const options = getEmagOfferEditOptions(offer, vatRate, market);
         options.warnings.push(...warnings);
+        const missingContent = [!offer.description?.trim() ? 'opisu' : null, !offer.images?.length ? 'zdjęć' : null].filter(Boolean);
+        const hasCrossBorderWarning = market !== 'RO' && missingContent.length > 0;
+        if (hasCrossBorderWarning) {
+            options.warnings.push(
+                `API eMAG nie udostępnia ${missingContent.join(' ani ')} tej oferty na rynku ${market}. `
+                + 'Jeśli oferta została automatycznie przeniesiona z Rumunii, sprawdź i edytuj jej treść w ofercie źródłowej na rynku RO.',
+            );
+        }
         const access = getEmagDocumentationOfferData(offer, market);
         if (!access.data) {
             options.warnings.push(access.error);
@@ -75,7 +83,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             options.warnings.push('Nie udało się odczytać czasu realizacji z eMAG. Przy zapisie treści magazyn nr 1 otrzyma czas realizacji 0 dni (wysyłka tego samego dnia).');
         }
         const documentation = getEmagDocumentationOptions(offer);
-        if (!documentation.images) options.warnings.push('eMAG nie udostępnił aktualnej galerii do edycji.');
+        if (!documentation.images && !hasCrossBorderWarning) options.warnings.push('eMAG nie udostępnił aktualnej galerii do edycji.');
         if (!documentation.canLoadParameters) {
             options.warnings.push('eMAG nie udostępnił definicji kategorii lub aktualnych wartości potrzebnych do edycji parametrów.');
         }
