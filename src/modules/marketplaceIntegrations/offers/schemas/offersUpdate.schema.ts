@@ -63,11 +63,26 @@ const erliChangesSchema = z.object({
     }).strict().optional(),
 }).strict().refine(({ description, gallery, parameters }) => description !== undefined || gallery !== undefined || parameters !== undefined);
 
+const emagChangesSchema = z.object({
+    version: z.string().regex(/^[a-f0-9]{64}$/),
+    title: z.string().trim().min(1).max(255).optional(),
+    description: z.string().trim().min(1).max(1_000_000).optional(),
+    gallery: z.array(z.string().trim().url().max(1024).refine((value) => /^https?:\/\//i.test(value))).min(1).max(100).optional(),
+    parameters: z.array(z.object({
+        id: z.string().regex(/^[1-9]\d{0,4}$/),
+        tag: z.string().min(1).max(255).optional(),
+        values: z.array(z.string().trim().min(1).max(255)).min(1).max(100),
+    }).strict()).min(1).max(500).optional(),
+}).strict().refine(({ title, description, gallery, parameters }) =>
+    title !== undefined || description !== undefined || gallery !== undefined || parameters !== undefined,
+);
+
 export const MarketplaceListingUpdateSchema = z.object({
     ...commonFields,
     ...prestashopFields,
     allegro: AllegroListingChangesSchema.optional(),
     erli: erliChangesSchema.optional(),
+    emag: emagChangesSchema.optional(),
 }).strict().refine(
     ({ featureValues, ...fields }) => Object.keys(fields).length > 0 || Object.keys(featureValues ?? {}).length > 0,
     'Wprowadź przynajmniej jedną zmianę w ofercie.',

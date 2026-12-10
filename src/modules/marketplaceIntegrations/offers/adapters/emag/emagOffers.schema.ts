@@ -25,6 +25,28 @@ const validationStatuses = z.union([validationStatus, z.array(validationStatus)]
     .transform((value) => Array.isArray(value) ? value : value ? [value] : []);
 const imageUrl = z.string().url().refine((value) => /^https?:\/\//i.test(value));
 
+export const emagMaxStock = 65_535;
+export const emagMaxProductId = 16_777_215;
+const warehouseId = identifier.pipe(z.coerce.number().int().positive().safe());
+const stockItem = z.object({
+    warehouse_id: warehouseId,
+    value: z.number().int().min(0).max(emagMaxStock),
+});
+const handlingTimeItem = z.object({
+    warehouse_id: warehouseId,
+    value: z.number().int().min(0).max(255),
+});
+const sourceLanguage = z.enum([
+    'en_GB', 'ro_RO', 'pl_PL', 'bg_BG', 'hu_HU', 'de_DE', 'it_IT', 'fr_FR',
+    'es_ES', 'nl_NL', 'cs_CZ', 'ru_RU', 'el_GR', 'lt_LT', 'sk_SK', 'uk_UA',
+]);
+const characteristic = z.object({
+    id: identifier,
+    value: z.union([z.string(), z.number()]).transform(String),
+    tag: z.string().nullish(),
+});
+const characteristicFlag = z.union([z.boolean(), z.literal(0), z.literal(1)]).transform((value) => value === true || value === 1);
+
 export const EmagOfferIdSchema = z.string().regex(/^[1-9]\d*$/).transform(Number)
     .pipe(z.number().int().min(1).max(4_294_967_295));
 
@@ -35,6 +57,7 @@ export const EmagOfferDetailsSchema = EmagResponseSchema.extend({
         part_number: z.string().nullish(),
         part_number_key: z.string().nullish(),
         category_id: identifier.nullish(),
+        source_language: sourceLanguage.nullish().catch(null),
         brand: z.string().nullish(),
         description: z.string().nullish(),
         sale_price: decimal.nullish(),
@@ -43,11 +66,14 @@ export const EmagOfferDetailsSchema = EmagResponseSchema.extend({
         status: z.union([z.literal(0), z.literal(1), z.literal(2)]),
         general_stock: z.number().int().nullish(),
         estimated_stock: z.number().int().nullish(),
+        stock: z.array(stockItem).nullish().catch(null),
+        handling_time: z.array(handlingTimeItem).nullish().catch(null),
+        family: z.object({ id: identifier }).nullish().catch(null),
         images: z.array(z.object({
             url: imageUrl,
             display_type: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
         })).nullish(),
-        characteristics: z.array(z.object({ id: identifier, value: z.union([z.string(), z.number()]).transform(String), tag: z.string().nullish() })).nullish(),
+        characteristics: z.array(characteristic).nullish(),
         ean: z.array(z.string()).nullish(),
         warranty: z.number().int().nullish(),
         ownership: z.union([z.boolean(), z.literal(1), z.literal(2)]).nullish()
@@ -62,7 +88,18 @@ export const EmagOfferCategorySchema = EmagResponseSchema.extend({
     results: z.array(z.object({
         id: identifier,
         name: z.string(),
-        characteristics: z.array(z.object({ id: identifier, name: z.string() })).nullish(),
+        characteristics: z.array(z.object({
+            id: identifier,
+            name: z.string(),
+            type_id: z.number().int().nullish().catch(null),
+            is_mandatory: characteristicFlag.nullish().catch(null),
+            allow_new_value: characteristicFlag.nullish().catch(null),
+            values: z.array(z.union([z.string(), z.number()]).transform(String)).nullish().catch(null),
+            tags: z.array(z.unknown()).nullish().catch(null),
+        })).nullish(),
+        family_types: z.array(z.object({
+            characteristics: z.array(z.object({ characteristic_id: identifier })).nullish(),
+        })).nullish().catch(null),
     })),
 });
 
@@ -75,3 +112,23 @@ export const EmagVatRatesSchema = EmagResponseSchema.extend({
 
 export type EmagOfferDetails = z.infer<typeof EmagOfferDetailsSchema>['results'][number];
 export type EmagOfferCategory = z.infer<typeof EmagOfferCategorySchema>['results'][number];
+export type EmagOfferPatch = {
+    sale_price?: number;
+    currency_type?: 'EUR' | 'PLN';
+    stock?: z.infer<typeof stockItem>[];
+    status?: 0 | 1;
+};
+export type EmagProductSave = {
+    status: EmagOfferDetails['status'];
+    sale_price: number;
+    currency_type?: EmagOfferPatch['currency_type'];
+    vat_id: number;
+    stock: z.infer<typeof stockItem>[];
+    handling_time: z.infer<typeof handlingTimeItem>[];
+    source_language?: z.infer<typeof sourceLanguage>;
+    name?: string;
+    description?: string;
+    images?: { url: string; display_type: 0 | 1 | 2 }[];
+    images_overwrite?: 1;
+    characteristics?: { id: number; value: string; tag?: string }[];
+};

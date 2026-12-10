@@ -7,6 +7,10 @@ export function mapEmagPublicationStatus(status: EmagOfferDetails['status']): Li
     return status === 1 ? 'ACTIVE' : status === 2 ? 'ENDED' : 'INACTIVE';
 }
 
+export function mapEmagGrossPrice(salePrice: string, vatRate: string) {
+    return new Prisma.Decimal(salePrice).mul(new Prisma.Decimal(vatRate).plus(1)).toFixed(2, Prisma.Decimal.ROUND_HALF_UP);
+}
+
 export function mapEmagOfferDetails(offer: EmagOfferDetails, category: EmagOfferCategory | null, vatRate: string | null, messages: MarketplaceListingDetails['messages']): MarketplaceListingDetails {
     const characteristicNames = new Map((category?.characteristics ?? []).map((characteristic) => [characteristic.id, characteristic.name]));
     const parameters = new Map<string, { name: string; values: string[] }>();
@@ -45,14 +49,14 @@ export function mapEmagOfferDetails(offer: EmagOfferDetails, category: EmagOffer
         publicationStatus: mapEmagPublicationStatus(offer.status),
         category: offer.category_id ? { id: offer.category_id, name: category?.name ?? null } : null,
         price: offer.sale_price === null || offer.sale_price === undefined || vatRate === null ? null : {
-            amount: new Prisma.Decimal(offer.sale_price).mul(new Prisma.Decimal(vatRate).plus(1)).toFixed(2, Prisma.Decimal.ROUND_HALF_UP),
+            amount: mapEmagGrossPrice(offer.sale_price, vatRate),
             currency: offer.currency ?? null,
             label: 'Cena brutto',
         },
         stock: stock === null ? null : { available: stock, unit: 'UNIT' },
         images: [...new Set(images.map((image) => image.url))],
         summary: null,
-        description: offer.description?.trim() ? [{ items: [{ type: 'TEXT', content: sanitizeListingHtml(offer.description, true) }] }] : [],
+        description: offer.description?.trim() ? [{ items: [{ type: 'TEXT', content: sanitizeListingHtml(offer.description, true, ['h1']) }] }] : [],
         parameterGroups: parameters.size > 0 ? [{ title: 'Parametry produktu', parameters: [...parameters.values()] }] : [],
         informationGroups: [{ title: 'Dane eMAG', fields }],
         messages: [
@@ -63,6 +67,8 @@ export function mapEmagOfferDetails(offer: EmagOfferDetails, category: EmagOffer
             }] : []),
             ...(offer.offer_validation_status.some((status) => status.value === 2) ? [{ type: 'warning' as const, message: 'eMAG oznaczył cenę oferty jako nieprawidłową.' }] : []),
             ...(offer.validation_status.some((status) => [5, 6, 8, 10].includes(status.value)) ? [{ type: 'warning' as const, message: 'Status dokumentacji eMAG blokuje sprzedaż produktu.' }] : []),
+            ...(offer.validation_status.some(({ value }) => value === 11) ? [{ type: 'warning' as const, message: 'Zmiany dokumentacji oczekują na weryfikację eMAG.' }] : []),
+            ...(offer.validation_status.some(({ value }) => value === 12) ? [{ type: 'warning' as const, message: 'eMAG odrzucił ostatnią aktualizację dokumentacji. Sprawdź powód w panelu sprzedawcy.' }] : []),
         ],
     };
 }

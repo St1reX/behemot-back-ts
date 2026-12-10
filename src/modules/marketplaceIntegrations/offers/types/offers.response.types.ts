@@ -74,6 +74,33 @@ export interface ErliListingEditOptions {
     parameterWarning: string | null;
 }
 
+export interface EmagListingEditOptions {
+    price: { amount: string; currency: string } | null;
+    quantity: number | null;
+    documentation: {
+        version: string;
+        title: string;
+        description: string;
+        images: string[] | null;
+        parameters: EmagListingParameter[];
+        categoryName: string | null;
+    } | null;
+    warnings: string[];
+}
+
+export interface EmagListingParameter {
+    id: string;
+    tag: string | null;
+    name: string;
+    required: boolean;
+    editable: boolean;
+    values: string[];
+    dictionary: string[];
+    allowCustomValues: boolean;
+    multiple: boolean;
+    numeric: boolean;
+}
+
 export interface ErliListingParameter {
     id: string;
     name: string;

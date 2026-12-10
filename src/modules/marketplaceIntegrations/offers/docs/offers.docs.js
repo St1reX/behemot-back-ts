@@ -123,6 +123,26 @@ module.exports = {
                 nullable: true,
             },
         }),
+        EmagListingEditOptions: object({
+            price: { ...object({ amount: text, currency: text }), nullable: true },
+            quantity: { type: 'integer', minimum: 0, maximum: 65535, nullable: true },
+            documentation: {
+                ...object({
+                    version,
+                    title: text,
+                    description: text,
+                    images: { ...textArray, nullable: true, description: 'Public image URLs with the main image first.' },
+                    parameters: { type: 'array', items: object({
+                        id: numericId, tag: nullableText, name: text, required: { type: 'boolean' }, editable: { type: 'boolean' },
+                        values: textArray, dictionary: textArray, allowCustomValues: { type: 'boolean' },
+                        multiple: { type: 'boolean' }, numeric: { type: 'boolean' },
+                    }) },
+                    categoryName: nullableText,
+                }),
+                nullable: true,
+            },
+            warnings: textArray,
+        }),
         MarketplaceListingEditFeatures: object({
             features: { type: 'array', items: object({
                 ...listingOption.properties,
@@ -192,7 +212,7 @@ module.exports = {
             },
             patch: {
                 tags: ['MarketplaceIntegrations'], summary: 'Edit a linked marketplace offer',
-                description: 'Requires INTEGRATION and PRODUCT read and update privileges. PrestaShop supports localized content, seller reference, EAN, gross price at 23% VAT, base product stock, main category, features and cover photo. The API key needs PATCH on products and stock_availables as applicable. When localized values have no IDs, GET access to languages is required. Allegro supports title, reference, price in the existing currency, stock, cover photo and the fields in the allegro object. Parameter changes are merged with a fresh offer read before sending complete parameter arrays to Allegro. Save a category change before editing parameters for the new category. ERLI supports title, reference, gross price in the base market currency, stock, description, a gallery of public image URLs and category parameters. ERLI processes edits asynchronously. The adapter checks the changed values for up to 40 seconds after acceptance and preserves fields frozen in the seller panel. Cache-Control: no-store.',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges. PrestaShop supports localized content, seller reference, EAN, gross price at 23% VAT, base product stock, main category, features and cover photo. The API key needs PATCH on products and stock_availables as applicable. When localized values have no IDs, GET access to languages is required. Allegro supports title, reference, price in the existing currency, stock, cover photo and the fields in the allegro object. Parameter changes are merged with a fresh offer read before sending complete parameter arrays to Allegro. Save a category change before editing parameters for the new category. ERLI supports title, reference, gross price in the base market currency, stock, description, a gallery of public image URLs and category parameters. ERLI processes edits asynchronously. The adapter checks the changed values for up to 40 seconds after acceptance and preserves fields frozen in the seller panel. eMAG supports positive gross prices in the existing offer currency and quantities from 0 to 65535 when the offer exposes a single seller warehouse. Eligible eMAG sellers can submit title, HTML description, gallery and characteristic changes for product documentation review. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
                 parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
                 requestBody: { required: true, content: { 'application/json': { schema: {
@@ -249,6 +269,29 @@ module.exports = {
                                 },
                             },
                         },
+                        emag: {
+                            type: 'object', additionalProperties: false, required: ['version'], minProperties: 2,
+                            description: 'Use the documentation version from edit-options and send changed fields only.',
+                            properties: {
+                                version,
+                                title: { ...text, minLength: 1, maxLength: 255 },
+                                description: { ...text, minLength: 1, maxLength: 1000000, description: 'HTML product description.' },
+                                gallery: {
+                                    type: 'array', minItems: 1, maxItems: 100, uniqueItems: true,
+                                    items: { ...text, format: 'uri', maxLength: 1024 },
+                                    description: 'Complete gallery of public HTTP(S) URLs with the main image first.',
+                                },
+                                parameters: { type: 'array', minItems: 1, maxItems: 500, items: {
+                                    ...object({
+                                        id: { ...text, pattern: '^[1-9][0-9]{0,4}$' },
+                                        tag: { ...text, minLength: 1, maxLength: 255 },
+                                        values: { type: 'array', minItems: 1, maxItems: 100, items: { ...text, minLength: 1, maxLength: 255 } },
+                                    }),
+                                    required: ['id', 'values'],
+                                    additionalProperties: false,
+                                } },
+                            },
+                        },
                     },
                 } } } },
                 responses: {
@@ -266,13 +309,13 @@ module.exports = {
         '/marketplace-integrations/{id}/listings/{listingId}/edit-options': {
             get: {
                 tags: ['MarketplaceIntegrations'], summary: 'Read editing options for a linked marketplace offer',
-                description: 'Requires INTEGRATION and PRODUCT read and update privileges. PrestaShop returns the current product values, photos, main category ID and language ID. Gross price is calculated from the base net price using 23% VAT. Allegro returns structured description, gallery, category options from the product catalog, and category-specific parameters with their current values and editable status. ERLI returns current editable values, frozen fields and the gallery version needed when replacing its images. Cache-Control: no-store.',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges. PrestaShop returns the current product values, photos, main category ID and language ID. Gross price is calculated from the base net price using 23% VAT. Allegro returns structured description, gallery, category options from the product catalog, and category-specific parameters with their current values and editable status. ERLI returns current editable values, frozen fields and the gallery version needed when replacing its images. eMAG returns the gross price based on the offer VAT rate, stock from a single seller warehouse and versioned product documentation for eligible sellers. A null value means the corresponding eMAG field is unavailable for editing. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
                 parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
                 responses: {
                     200: { description: 'Current offer values.', content: { 'application/json': { schema: { oneOf: [
                         { $ref: '#/components/schemas/MarketplaceListingEditOptions' }, { $ref: '#/components/schemas/AllegroListingEditOptions' },
-                        { $ref: '#/components/schemas/ErliListingEditOptions' },
+                        { $ref: '#/components/schemas/ErliListingEditOptions' }, { $ref: '#/components/schemas/EmagListingEditOptions' },
                     ] } } } },
                     400: { description: 'Integration is disabled or editing is not supported by this channel.' },
                     401: { description: 'User not authenticated.' },

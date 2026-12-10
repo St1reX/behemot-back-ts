@@ -4,13 +4,21 @@ import { EmagResponseSchema } from '../../../providers/emag/emag.response';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
 import {
     EmagOfferCategorySchema, EmagOfferDetailsSchema, EmagOfferIdSchema,
-    EmagOffersSchema, EmagVatRatesSchema,
+    EmagOffersSchema, EmagVatRatesSchema, emagMaxProductId, type EmagOfferPatch, type EmagProductSave,
 } from './emagOffers.schema';
 
 export class EmagOffersApiClient {
-    static async updateOfferStatus(baseUrl: string, username: string, password: string, externalId: string, status: 0 | 1) {
+    static async updateOffer(baseUrl: string, username: string, password: string, externalId: string, patch: EmagOfferPatch) {
         const id = EmagOfferIdSchema.parse(externalId);
-        await requestEmag(baseUrl, username, password, 'offer/save', { data: [{ id, status }] }, EmagResponseSchema);
+        await requestEmag(baseUrl, username, password, 'offer/save', { data: [{ id, ...patch }] }, EmagResponseSchema);
+    }
+
+    static async updateProduct(baseUrl: string, username: string, password: string, externalId: string, product: EmagProductSave) {
+        const id = EmagOfferIdSchema.parse(externalId);
+        if (id > emagMaxProductId) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Identyfikator oferty przekracza zakres zapisu dokumentacji eMAG.');
+        }
+        await requestEmag(baseUrl, username, password, 'product_offer/save', { data: [{ id, ...product }] }, EmagResponseSchema);
     }
 
     static async getOffer(baseUrl: string, username: string, password: string, externalId: string) {
@@ -27,9 +35,40 @@ export class EmagOffersApiClient {
         return results[0];
     }
 
-    static getCategory(baseUrl: string, username: string, password: string, categoryId: string) {
+    static getCategory(baseUrl: string, username: string, password: string, categoryId: string, valuesCurrentPage = 1, valuesPerPage = 1) {
         return requestEmag(baseUrl, username, password, 'category/read?language=PL',
-            { id: Number(categoryId), currentPage: 1, itemsPerPage: 1, valuesPerPage: 1 }, EmagOfferCategorySchema, { retryRead: true });
+            { id: Number(categoryId), currentPage: 1, itemsPerPage: 1, valuesCurrentPage, valuesPerPage }, EmagOfferCategorySchema, { retryRead: true });
+    }
+
+    static async getCategoryForEditing(baseUrl: string, username: string, password: string, categoryId: string) {
+        const valuesPerPage = 100;
+        const firstPage = await this.getCategory(baseUrl, username, password, categoryId, 1, valuesPerPage);
+        const category = firstPage.results.find(({ id }) => id === categoryId);
+        if (!category?.characteristics) return category ?? null;
+
+        const dictionaries = new Map(category.characteristics
+            .filter(({ allow_new_value }) => allow_new_value !== true)
+            .map(({ id, values }) => [id, new Set(values ?? [])]));
+        let nextPageNeeded = [...dictionaries.values()].some((values) => values.size >= valuesPerPage);
+        for (let page = 2; nextPageNeeded; page++) {
+            const response = await this.getCategory(baseUrl, username, password, categoryId, page, valuesPerPage);
+            const characteristics = response.results.find(({ id }) => id === categoryId)?.characteristics ?? [];
+            nextPageNeeded = false;
+            for (const { id, values } of characteristics) {
+                const dictionary = dictionaries.get(id);
+                if (!dictionary || !values?.length) continue;
+                const previousSize = dictionary.size;
+                values.forEach((value) => dictionary.add(value));
+                if (values.length >= valuesPerPage && dictionary.size > previousSize) nextPageNeeded = true;
+            }
+        }
+        return {
+            ...category,
+            characteristics: category.characteristics.map((field) => {
+                const dictionary = dictionaries.get(field.id);
+                return dictionary ? { ...field, values: [...dictionary] } : field;
+            }),
+        };
     }
 
     static getOffers(baseUrl: string, username: string, password: string, { limit, offset }: Required<MarketplaceListingsPageOptions>) {
@@ -37,7 +76,8 @@ export class EmagOffersApiClient {
             { currentPage: offset / limit + 1, itemsPerPage: limit }, EmagOffersSchema, { retryRead: true });
     }
 
-    static getVatRates(baseUrl: string, username: string, password: string) {
-        return requestEmag(baseUrl, username, password, 'vat/read', {}, EmagVatRatesSchema, { retryRead: true });
+    static async getVatRate(baseUrl: string, username: string, password: string, vatId: string) {
+        const { results } = await requestEmag(baseUrl, username, password, 'vat/read', {}, EmagVatRatesSchema, { retryRead: true });
+        return results.find((rate) => rate.vat_id === vatId)?.vat_rate ?? null;
     }
 }

@@ -1,13 +1,17 @@
 import { IntegrationEnvironment } from '@prisma/client';
+import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
 import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
-import type { MarketplaceListingDetails, MarketplaceListingPublication } from '../../types/offers.response.types';
+import type { EmagListingEditOptions, MarketplaceListingDetails, MarketplaceListingPublication } from '../../types/offers.response.types';
+import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { EmagOffersApiClient } from './emagOffers.apiClient';
 import { EmagOffersQuerySchema } from './emagOffers.schema';
 import { mapEmagOfferDetails, mapEmagPublicationStatus } from './emagOffers.mapper';
-import type { EmagOfferCategory } from './emagOffers.schema';
+import type { EmagOfferCategory, EmagOfferDetails } from './emagOffers.schema';
+import { buildEmagOfferPatch, confirmsEmagOfferPatch, getEmagOfferEditOptions } from './editing/emagOfferUpdate';
+import { buildEmagProductSave, confirmsEmagDocumentation, getEmagDocumentationOfferData, getEmagDocumentationOptions } from './editing/emagOfferDocumentation';
 
 const publicBaseUrls = {
     RO: 'https://www.emag.ro',
@@ -15,11 +19,13 @@ const publicBaseUrls = {
     HU: 'https://www.emag.hu',
 };
 
+type EmagConnection = ReturnType<typeof EmagConnectionSchema.parse>;
+
 export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
         const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
         const offerStatus = status === 'ACTIVE' ? 1 : 0;
-        await EmagOffersApiClient.updateOfferStatus(baseUrl, username, password, externalId, offerStatus);
+        await EmagOffersApiClient.updateOffer(baseUrl, username, password, externalId, { status: offerStatus });
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
         return {
             publicationStatus: mapEmagPublicationStatus(offer.status),
@@ -36,14 +42,104 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails> {
-        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const connection = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password } = connection;
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
+        return this.loadListingDetails(connection, offer);
+    }
+
+    async getListingEditOptions(context: MarketplaceConnectionContext, externalId: string): Promise<EmagListingEditOptions> {
+        const { baseUrl, username, password, market } = this.ensureConnectionConfiguration(context);
+        const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
+        const access = getEmagDocumentationOfferData(offer, market);
+        const warnings: string[] = [];
+        let vatRate = null;
+        if (offer.sale_price != null && offer.vat_id != null) {
+            try {
+                vatRate = await EmagOffersApiClient.getVatRate(baseUrl, username, password, offer.vat_id);
+            } catch (error) {
+                if (!(error instanceof AppError)) throw error;
+                warnings.push(error.message);
+            }
+        }
+        const options = getEmagOfferEditOptions(offer, vatRate, market);
+        options.warnings.push(...warnings);
+        if (!access.data) {
+            options.warnings.push(access.error);
+            return { ...options, documentation: null };
+        }
+        let category = null;
+        if (offer.category_id && offer.characteristics != null) {
+            try {
+                category = await EmagOffersApiClient.getCategoryForEditing(baseUrl, username, password, offer.category_id);
+            } catch (error) {
+                if (!(error instanceof AppError)) throw error;
+                options.warnings.push(error.message);
+            }
+        }
+        const documentation = getEmagDocumentationOptions(offer, category);
+        if (!documentation.images) options.warnings.push('eMAG nie udostępnił aktualnej galerii do edycji.');
+        if (!documentation.categoryName || offer.characteristics == null) {
+            options.warnings.push('eMAG nie udostępnił definicji kategorii lub aktualnych wartości potrzebnych do edycji parametrów.');
+        }
+        return { ...options, documentation };
+    }
+
+    async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate) {
+        const connection = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password, market } = connection;
+        let offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
+        let category: EmagOfferCategory | null = null;
+        if (input.emag?.parameters && offer.category_id) {
+            const access = getEmagDocumentationOfferData(offer, market);
+            if (!access.data) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, access.error);
+            category = await EmagOffersApiClient.getCategoryForEditing(baseUrl, username, password, offer.category_id);
+            offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
+        }
+        const vatRate = input.grossPrice !== undefined && offer.vat_id != null
+            ? await EmagOffersApiClient.getVatRate(baseUrl, username, password, offer.vat_id)
+            : null;
+        const patch = buildEmagOfferPatch(offer, input, vatRate, market);
+        const product = input.emag ? buildEmagProductSave(offer, category, input.emag, patch, market) : null;
+        if (product) {
+            try {
+                await EmagOffersApiClient.updateProduct(baseUrl, username, password, externalId, product);
+            } catch (error) {
+                if (!(error instanceof AppError) || error.statusCode !== 502) throw error;
+                throw new AppError(error.name, error.statusCode,
+                    'eMAG nie potwierdził zapisu dokumentacji. Sprawdź aktualną treść oraz warunki sprzedaży przed ponowieniem.');
+            }
+        } else {
+            await EmagOffersApiClient.updateOffer(baseUrl, username, password, externalId, patch);
+        }
+
+        try {
+            for (let attempt = 0; attempt < 3; attempt++) {
+                if (attempt > 0) await delay(1_000);
+                const current = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
+                if (!confirmsEmagOfferPatch(current, offer, patch)) continue;
+                const details = await this.loadListingDetails(connection, current);
+                if (product && !confirmsEmagDocumentation(current, product) && !current.validation_status.some(({ value }) => value === 11 || value === 12)) {
+                    details.messages.push({ type: 'warning', message: 'eMAG przyjął dokumentację. Zmienione treści mogą pojawić się w podglądzie po weryfikacji.' });
+                }
+                return details;
+            }
+        } catch (error) {
+            if (!(error instanceof AppError)) throw error;
+            throw new AppError(error.name, error.statusCode,
+                `eMAG przyjął zapis, ale odczyt potwierdzenia się nie powiódł. ${error.message}`);
+        }
+        throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502,
+            'eMAG przyjął zapis, ale nowe wartości nie są jeszcze widoczne w API. Sprawdź aktualne dane oferty przed ponowieniem zapisu.');
+    }
+
+    private async loadListingDetails({ baseUrl, username, password }: EmagConnection, offer: EmagOfferDetails): Promise<MarketplaceListingDetails> {
         let category: EmagOfferCategory | null = null;
         let vatRate: string | null = null;
         const messages: MarketplaceListingDetails['messages'] = [];
         const [categories, vatRates] = await Promise.allSettled([
             offer.category_id ? EmagOffersApiClient.getCategory(baseUrl, username, password, offer.category_id) : Promise.resolve(null),
-            offer.vat_id !== null && offer.vat_id !== undefined ? EmagOffersApiClient.getVatRates(baseUrl, username, password) : Promise.resolve(null),
+            offer.vat_id != null ? EmagOffersApiClient.getVatRate(baseUrl, username, password, offer.vat_id) : Promise.resolve(null),
         ]);
         if (categories.status === 'fulfilled' && categories.value) {
             category = categories.value.results.find((item) => item.id === offer.category_id) ?? null;
@@ -53,7 +149,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             messages.push({ type: 'warning', message: `Nie udało się pobrać nazw kategorii i parametrów. ${reason}` });
         }
         if (vatRates.status === 'fulfilled' && vatRates.value) {
-            vatRate = vatRates.value.results.find((item) => item.vat_id === offer.vat_id)?.vat_rate ?? null;
+            vatRate = vatRates.value;
         }
         if (vatRate === null && offer.sale_price !== null && offer.sale_price !== undefined) {
             const reason = vatRates.status === 'rejected' && vatRates.reason instanceof AppError ? ` ${vatRates.reason.message}` : '';

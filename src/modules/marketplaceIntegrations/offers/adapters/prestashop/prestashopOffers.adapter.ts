@@ -99,7 +99,7 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate): Promise<void> {
-        if (input.allegro || input.erli || (input.reference?.length ?? 0) > 64
+        if (input.allegro || input.erli || input.emag || (input.reference?.length ?? 0) > 64
             || (input.coverImageId && !PrestashopListingIdSchema.safeParse(input.coverImageId).success)) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazano nieprawidłowe pola edycji PrestaShop.');
         }
