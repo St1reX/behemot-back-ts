@@ -4,16 +4,16 @@ import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
 import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
-import type { EmagListingEditFeatures, EmagListingEditOptions, MarketplaceListingDetails, MarketplaceListingPublication } from '../../types/offers.response.types';
+import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceListingPublication } from '../../types/offers.response.types';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { EmagOffersApiClient } from './emagOffers.apiClient';
-import { EmagOffersQuerySchema } from './emagOffers.schema';
+import { EmagOffersQuerySchema, type EmagOfferCategory, type EmagOfferDetails } from './emagOffers.schema';
 import { mapEmagOfferDetails, mapEmagPublicationStatus } from './emagOffers.mapper';
-import type { EmagOfferCategory, EmagOfferDetails } from './emagOffers.schema';
-import { buildEmagOfferPatch, confirmsEmagOfferPatch, getEmagOfferEditOptions } from './editing/emagOfferUpdate';
+import { buildEmagOfferPatch, confirmsEmagOfferPatch } from './editing/emagOfferUpdate';
+import { loadEmagEditorOptions } from './editing/emagOfferEditOptions';
 import {
     buildEmagProductSave, confirmsEmagDocumentation, getEmagCategoryParameters, getEmagDocumentationOfferData,
-    getEmagDocumentationOptions, getEmagDocumentationVersion,
+    getEmagDocumentationVersion,
 } from './editing/emagOfferDocumentation';
 
 const publicBaseUrls = {
@@ -51,43 +51,11 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         return this.loadListingDetails(connection, offer);
     }
 
-    async getListingEditOptions(context: MarketplaceConnectionContext, externalId: string): Promise<EmagListingEditOptions> {
-        const { baseUrl, username, password, market } = this.ensureConnectionConfiguration(context);
+    async getListingEditOptions(context: MarketplaceConnectionContext, externalId: string) {
+        const connection = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password } = connection;
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId, AbortSignal.timeout(15_000));
-        const warnings: string[] = [];
-        let vatRate = null;
-        if (offer.sale_price != null && offer.vat_id != null) {
-            try {
-                vatRate = await EmagOffersApiClient.getVatRate(baseUrl, username, password, offer.vat_id, AbortSignal.timeout(5_000));
-            } catch (error) {
-                if (!(error instanceof AppError)) throw error;
-                warnings.push(error.message);
-            }
-        }
-        const options = getEmagOfferEditOptions(offer, vatRate, market);
-        options.warnings.push(...warnings);
-        const missingContent = [!offer.description?.trim() ? 'opisu' : null, !offer.images?.length ? 'zdjęć' : null].filter(Boolean);
-        const hasCrossBorderWarning = market !== 'RO' && missingContent.length > 0;
-        if (hasCrossBorderWarning) {
-            options.warnings.push(
-                `API eMAG nie udostępnia ${missingContent.join(' ani ')} tej oferty na rynku ${market}. `
-                + 'Jeśli oferta została automatycznie przeniesiona z Rumunii, sprawdź i edytuj jej treść w ofercie źródłowej na rynku RO.',
-            );
-        }
-        const access = getEmagDocumentationOfferData(offer, market);
-        if (!access.data) {
-            options.warnings.push(access.error);
-            return { ...options, documentation: null };
-        }
-        if (!offer.handling_time?.length) {
-            options.warnings.push('Nie udało się odczytać czasu realizacji z eMAG. Przy zapisie treści magazyn nr 1 otrzyma czas realizacji 0 dni (wysyłka tego samego dnia).');
-        }
-        const documentation = getEmagDocumentationOptions(offer);
-        if (!documentation.images && !hasCrossBorderWarning) options.warnings.push('eMAG nie udostępnił aktualnej galerii do edycji.');
-        if (!documentation.canLoadParameters) {
-            options.warnings.push('eMAG nie udostępnił definicji kategorii lub aktualnych wartości potrzebnych do edycji parametrów.');
-        }
-        return { ...options, documentation };
+        return loadEmagEditorOptions(connection, offer);
     }
 
     async getListingEditFeatures(context: MarketplaceConnectionContext, externalId: string): Promise<EmagListingEditFeatures> {

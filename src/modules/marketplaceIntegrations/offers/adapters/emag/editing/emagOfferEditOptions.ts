@@ -1,0 +1,50 @@
+import { AppError } from '../../../../../../errors/errorHandler';
+import type { EmagConnectionSchema } from '../../../../providers/emag/emagConnection.schema';
+import type { EmagListingEditOptions } from '../../../types/offers.response.types';
+import { EmagOffersApiClient } from '../emagOffers.apiClient';
+import type { EmagOfferDetails } from '../emagOffers.schema';
+import { getEmagDocumentationOfferData, getEmagDocumentationOptions } from './emagOfferDocumentation';
+import { getEmagOfferEditOptions } from './emagOfferUpdate';
+
+export async function loadEmagEditorOptions(
+    { baseUrl, username, password, market }: ReturnType<typeof EmagConnectionSchema.parse>,
+    offer: EmagOfferDetails,
+): Promise<EmagListingEditOptions> {
+    let vatRate = null;
+    let vatWarning: string | undefined;
+    if (offer.sale_price != null && offer.vat_id != null) {
+        try {
+            vatRate = await EmagOffersApiClient.getVatRate(baseUrl, username, password, offer.vat_id, AbortSignal.timeout(5_000));
+        } catch (error) {
+            if (!(error instanceof AppError)) throw error;
+            vatWarning = error.message;
+        }
+    }
+
+    const options = getEmagOfferEditOptions(offer, vatRate, market);
+    if (vatWarning !== undefined) options.warnings.push(vatWarning);
+    const missingContent = [!offer.description?.trim() ? 'opisu' : null, !offer.images?.length ? 'zdjęć' : null].filter(Boolean);
+    const hasCrossBorderWarning = market !== 'RO' && missingContent.length > 0;
+    if (hasCrossBorderWarning) {
+        options.warnings.push(
+            `API eMAG nie udostępnia ${missingContent.join(' ani ')} tej oferty na rynku ${market}. `
+            + 'Jeśli oferta została automatycznie przeniesiona z Rumunii, sprawdź i edytuj jej treść w ofercie źródłowej na rynku RO.',
+        );
+    }
+
+    const access = getEmagDocumentationOfferData(offer, market);
+    if (!access.data) {
+        options.warnings.push(access.error);
+        return { ...options, documentation: null };
+    }
+
+    if (!offer.handling_time?.length) {
+        options.warnings.push('Nie udało się odczytać czasu realizacji z eMAG. Przy zapisie treści magazyn nr 1 otrzyma czas realizacji 0 dni (wysyłka tego samego dnia).');
+    }
+    const documentation = getEmagDocumentationOptions(offer);
+    if (!documentation.images && !hasCrossBorderWarning) options.warnings.push('eMAG nie udostępnił aktualnej galerii do edycji.');
+    if (!documentation.canLoadParameters) {
+        options.warnings.push('eMAG nie udostępnił definicji kategorii lub aktualnych wartości potrzebnych do edycji parametrów.');
+    }
+    return { ...options, documentation };
+}
