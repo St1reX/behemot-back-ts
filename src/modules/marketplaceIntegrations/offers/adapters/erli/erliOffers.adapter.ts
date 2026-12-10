@@ -8,7 +8,7 @@ import type { MarketplaceListingPublication } from '../../types/offers.response.
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { ErliOffersApiClient } from './erliOffers.apiClient';
 import { ErliOffersQuerySchema } from './erliOffers.schema';
-import { mapErliListingEditOptions, mapErliOfferDetails, mapErliPublicationStatus } from './erliOffers.mapper';
+import { mapErliListingEditOptions, mapErliOfferDetails, mapErliOfferPreview, mapErliPublicationStatus } from './erliOffers.mapper';
 import { buildErliOfferPatch } from './editing/erliOfferUpdate';
 import { buildErliParameterPatch, loadErliCategoryParameters } from './editing/erliOfferParameters';
 import { confirmsErliOfferPatch } from './editing/erliOfferConfirmation';
@@ -40,6 +40,11 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
         const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
         return { publicationStatus: mapErliPublicationStatus(offer), operationId: null, retryAfterMs: 0, error: null };
+    }
+
+    async getListingPreview(context: MarketplaceConnectionContext, externalId: string) {
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        return mapErliOfferPreview(await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId));
     }
 
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string) {

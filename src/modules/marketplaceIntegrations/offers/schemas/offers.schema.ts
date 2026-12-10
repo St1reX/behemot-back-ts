@@ -6,6 +6,16 @@ export const MarketplaceListingParamsSchema = z.object({
     listingId: UuidSchema,
 });
 
+export const MarketplaceListingsMergeParamsSchema = z.object({ id: UuidSchema, productId: UuidSchema });
+
+export const MarketplaceListingsMergeSchema = z.object({
+    keepListingId: UuidSchema,
+    deactivateListingIds: z.array(UuidSchema).min(1),
+}).strict().refine(({ keepListingId, deactivateListingIds }) =>
+    !deactivateListingIds.includes(keepListingId) && new Set(deactivateListingIds).size === deactivateListingIds.length,
+    { path: ['deactivateListingIds'], message: 'Każda oferta może wystąpić tylko raz i musi różnić się od zachowywanej oferty.' },
+);
+
 export const MarketplaceListingPublicationSchema = z.object({
     status: z.enum(['ACTIVE', 'ENDED']),
 }).strict();

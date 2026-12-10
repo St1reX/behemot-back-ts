@@ -6,6 +6,13 @@ import { marketplaceOfferImageUpload } from '../offers/uploads/offers.upload';
 
 const router = Router();
 
+router.post(
+    '/:id/products/:productId/listings/merge',
+    requireAuth,
+    ...marketplaceOffersAccess.changeListingPublication,
+    MarketplaceOffersController.mergeListings,
+);
+
 router.get(
     '/:id/listings/:listingId/publication',
     requireAuth,
@@ -18,6 +25,13 @@ router.patch(
     requireAuth,
     ...marketplaceOffersAccess.changeListingPublication,
     MarketplaceOffersController.setListingPublication,
+);
+
+router.get(
+    '/:id/listings/:listingId/preview',
+    requireAuth,
+    ...marketplaceOffersAccess.getListingDetails,
+    MarketplaceOffersController.getListingPreview,
 );
 
 router.get(

@@ -8,11 +8,20 @@ const listingDescription = { type: 'array', items: object({ items: { type: 'arra
     object({ type: { ...text, enum: ['IMAGE'] }, url: { ...text, format: 'uri' } }),
 ] } } }) };
 const listingOption = object({ id: text, name: nullableText });
+const listingPrice = { type: 'object', nullable: true, required: ['amount', 'currency'], properties: {
+    amount: text, currency: nullableText, label: { ...text, description: 'Optional price label, e.g. gross price. Null currency means the provider does not supply a currency code.' },
+} };
+const listingStock = { ...object({ available: { type: 'integer' }, unit: text }), nullable: true };
 const listingImages = {
     images: { type: 'array', items: object({ id: text, url: { ...text, format: 'uri' } }) },
     coverImageId: nullableText,
 };
 const textArray = { type: 'array', items: text };
+const mergeResult = { 'application/json': { schema: object({
+    outcomes: { type: 'array', items: object({
+        listingId: uuid, status: { ...text, enum: ['deactivated', 'accepted', 'failed'] }, error: nullableText,
+    }) },
+}) } };
 const allegroParameterValue = {
     type: 'object', nullable: true, additionalProperties: false,
     properties: { values: textArray, valuesIds: textArray, rangeValue: object({ from: text, to: text }) },
@@ -60,10 +69,8 @@ module.exports = {
             externalId: text, title: text, externalReference: nullableText,
             publicationStatus: { ...text, enum: ['UNKNOWN', 'INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED'] },
             category: { ...object({ id: text, name: nullableText }), nullable: true },
-            price: { type: 'object', nullable: true, required: ['amount', 'currency'], properties: {
-                amount: text, currency: nullableText, label: { ...text, description: 'Optional price label, e.g. gross price. Null currency means the provider does not supply a currency code.' },
-            } },
-            stock: { ...object({ available: { type: 'integer' }, unit: text }), nullable: true },
+            price: listingPrice,
+            stock: listingStock,
             images: { type: 'array', items: { ...text, format: 'uri' } },
             summary: { ...listingDescription, nullable: true, description: 'Separate short description. Null when the channel has no separate summary field; an empty array means the supported field is empty.' },
             description: listingDescription,
@@ -72,6 +79,12 @@ module.exports = {
             }) } }) },
             informationGroups: { type: 'array', items: object({ title: text, fields: { type: 'array', items: object({ label: text, value: text }) } }) },
             messages: { type: 'array', items: object({ type: { ...text, enum: ['error', 'warning'] }, message: text }) },
+        }),
+        MarketplaceListingPreview: object({
+            title: text, externalReference: nullableText,
+            publicationStatus: { ...text, enum: ['UNKNOWN', 'INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED'] },
+            price: listingPrice, stock: listingStock,
+            images: { type: 'array', items: text, maxItems: 1 },
         }),
         MarketplaceListingEditOptions: object({
             ...listingImages,
@@ -160,6 +173,26 @@ module.exports = {
         MarketplaceListingImages: object(listingImages),
     },
     paths: {
+        '/marketplace-integrations/{id}/products/{productId}/listings/merge': {
+            post: {
+                tags: ['MarketplaceIntegrations'], summary: 'Keep one offer active and deactivate the selected offers',
+                description: 'Requires INTEGRATION:UPDATE and PRODUCT:UPDATE. All offers must belong to the same product and integration account. The selected offer to keep must be active. Results are reported individually because marketplace updates can partially succeed.',
+                security: [{ cookieAuth: [] }],
+                parameters: ['id', 'productId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
+                requestBody: { required: true, content: { 'application/json': { schema: {
+                    ...object({ keepListingId: uuid, deactivateListingIds: { type: 'array', minItems: 1, uniqueItems: true, items: uuid } }),
+                    additionalProperties: false,
+                } } } },
+                responses: {
+                    200: { description: 'All requests finished synchronously. Inspect each outcome.', content: mergeResult },
+                    202: { description: 'At least one request was accepted for asynchronous processing. Inspect each outcome.', content: mergeResult },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing INTEGRATION:UPDATE or PRODUCT:UPDATE.' },
+                    409: { description: 'Offers are no longer eligible or a merge is already in progress.' },
+                    422: { description: 'Invalid request.' },
+                },
+            },
+        },
         '/marketplace-integrations/{id}/listings/{listingId}/publication': {
             get: {
                 tags: ['MarketplaceIntegrations'], summary: 'Check linked offer publication status',
@@ -195,6 +228,20 @@ module.exports = {
                     422: { description: 'Invalid request, missing marketplace write permission or offer validation failed.' },
                     429: { description: 'Marketplace rate limit exceeded.' },
                     502: { description: 'Marketplace connection failed or returned an invalid response. Check offer status before retrying.' },
+                },
+            },
+        },
+        '/marketplace-integrations/{id}/listings/{listingId}/preview': {
+            get: {
+                tags: ['MarketplaceIntegrations'], summary: 'Get a linked marketplace offer preview',
+                description: 'Requires INTEGRATION:READ and PRODUCT:READ. Returns basic fields available from the offer resource, with at most one image. Cache-Control: no-store.',
+                security: [{ cookieAuth: [] }],
+                parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
+                responses: {
+                    200: { description: 'Offer preview.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingPreview' } } } },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing INTEGRATION:READ or PRODUCT:READ.' },
+                    404: { description: 'Linked offer, integration or remote offer not found.' },
                 },
             },
         },

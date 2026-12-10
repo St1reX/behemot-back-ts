@@ -5,11 +5,61 @@ import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import type { UploadedFile } from '../../../types/upload.types';
 import { MarketplaceOffersRepository } from './repositories/offers.repository';
-import type { MarketplaceListingUpdate } from './types/offers.request.types';
-import type { MarketplaceListingPublication } from './types/offers.response.types';
+import type { MarketplaceListingsMerge, MarketplaceListingUpdate } from './types/offers.request.types';
+import type { MarketplaceListingMergeOutcome, MarketplaceListingPublication } from './types/offers.response.types';
 import { buildOffersConnectionContext, loadOffersIntegration } from '../marketplaceOffersConnection';
 
 export class MarketplaceOffersService {
+    private static readonly mergingListings = new Set<string>();
+
+    static async mergeListings(integrationId: string, productId: string, userId: string, input: MarketplaceListingsMerge) {
+        const { keepListingId, deactivateListingIds } = input;
+        const groupKey = `${integrationId}:${productId}`;
+        if (this.mergingListings.has(groupKey)) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Scalanie ofert tego produktu na tym koncie już trwa.');
+        }
+        this.mergingListings.add(groupKey);
+
+        try {
+            const listingIds = [keepListingId, ...deactivateListingIds];
+            const listings = await MarketplaceOffersRepository.findMergeListings(integrationId, productId, listingIds);
+            const statuses = new Map(listings.map(({ id, publicationStatus }) => [id, publicationStatus]));
+            if (listings.length !== listingIds.length || statuses.get(keepListingId) !== 'ACTIVE'
+                || listings.some(({ publicationStatus }) => publicationStatus !== 'ACTIVE' && publicationStatus !== 'ENDED' && publicationStatus !== 'INACTIVE')) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Lista ofert lub ich statusy się zmieniły. Odśwież dane i sprawdź wybór.');
+            }
+
+            const kept = await this.updateListingPublication(integrationId, keepListingId, userId);
+            if (kept.publicationStatus !== 'ACTIVE' || kept.operationId) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Integracja nie potwierdziła, że wybrana oferta jest aktywna. Sprawdź jej status.');
+            }
+
+            const outcomes: MarketplaceListingMergeOutcome[] = [];
+            for (const listingId of deactivateListingIds) {
+                if (statuses.get(listingId) !== 'ACTIVE') {
+                    outcomes.push({ listingId, status: 'deactivated', error: null });
+                    continue;
+                }
+
+                try {
+                    const result = await this.updateListingPublication(integrationId, listingId, userId, 'ENDED');
+                    if (!result.error && result.operationId) {
+                        outcomes.push({ listingId, status: 'accepted', error: null });
+                    } else if (!result.error && (result.publicationStatus === 'ENDED' || result.publicationStatus === 'INACTIVE')) {
+                        outcomes.push({ listingId, status: 'deactivated', error: null });
+                    } else {
+                        outcomes.push({ listingId, status: 'failed', error: result.error ?? 'Integracja nie potwierdziła dezaktywacji.' });
+                    }
+                } catch (error) {
+                    outcomes.push({ listingId, status: 'failed', error: error instanceof AppError ? error.message : 'Nie udało się potwierdzić dezaktywacji.' });
+                }
+            }
+            return { outcomes };
+        } finally {
+            this.mergingListings.delete(groupKey);
+        }
+    }
+
     static async updateListingPublication(integrationId: string, listingId: string, userId: string, requestedStatus?: 'ACTIVE' | 'ENDED', operationId?: string): Promise<MarketplaceListingPublication> {
         try {
             const { externalId, integration, adapter } = await this.loadLinkedOffer(integrationId, listingId);
@@ -49,6 +99,15 @@ export class MarketplaceOffersService {
             }
             throw error;
         }
+    }
+
+    static async getListingPreview(integrationId: string, listingId: string) {
+        const { externalId, integration, adapter } = await this.loadLinkedOffer(integrationId, listingId);
+        if (!adapter.getListingPreview) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Skrócony podgląd ofert tego kanału nie jest jeszcze dostępny.');
+        }
+        const preview = await adapter.getListingPreview(buildOffersConnectionContext(integration), externalId);
+        return { ...preview, images: preview.images.slice(0, 1) };
     }
 
     static async getListingDetails(integrationId: string, listingId: string) {

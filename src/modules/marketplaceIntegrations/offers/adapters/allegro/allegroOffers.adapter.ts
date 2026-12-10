@@ -5,7 +5,7 @@ import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceList
 import { AllegroOffersApiClient } from './allegroOffers.apiClient';
 import { AllegroOffersQuerySchema, AllegroPublicationOperationIdSchema } from './allegroOffers.schema';
 import { AllegroAccessTokenProvider } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
-import { mapAllegroListingImages, mapAllegroOfferDetails } from './allegroOffers.mapper';
+import { mapAllegroListingImages, mapAllegroOfferDetails, mapAllegroOfferPreview } from './allegroOffers.mapper';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { loadAllegroEditorOptions } from './editing/allegroOfferEditOptions';
 import { buildAllegroOfferPatch } from './editing/allegroOfferUpdate';
@@ -25,6 +25,12 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
             allegroOperationId === undefined
                 ? AllegroOffersApiClient.getOfferPublication(baseUrl, accessToken, externalId)
                 : AllegroOffersApiClient.getPublicationOperation(baseUrl, accessToken, externalId, allegroOperationId),
+        );
+    }
+
+    async getListingPreview(context: MarketplaceConnectionContext, externalId: string) {
+        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), async (baseUrl, token) =>
+            mapAllegroOfferPreview(await AllegroOffersApiClient.getOffer(baseUrl, token, externalId)),
         );
     }
 

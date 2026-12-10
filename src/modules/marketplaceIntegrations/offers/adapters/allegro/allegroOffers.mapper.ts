@@ -1,7 +1,18 @@
 import { createHash } from 'node:crypto';
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
-import type { MarketplaceListingDetails, MarketplaceListingImages } from '../../types/offers.response.types';
+import type { MarketplaceListingDetails, MarketplaceListingImages, MarketplaceListingPreview } from '../../types/offers.response.types';
 import type { AllegroCatalogProduct, AllegroOfferDetails } from './allegroOffers.schema';
+
+export function mapAllegroOfferPreview(offer: AllegroOfferDetails): MarketplaceListingPreview {
+    return {
+        title: offer.name,
+        externalReference: offer.external?.id ?? null,
+        publicationStatus: offer.publication.status,
+        price: offer.sellingMode?.price ?? null,
+        stock: offer.stock ?? null,
+        images: offer.images ?? [],
+    };
+}
 
 export function mapAllegroOfferDetails(offer: AllegroOfferDetails, categoryName: string): MarketplaceListingDetails {
     const products = offer.productSet ?? [];
@@ -13,14 +24,9 @@ export function mapAllegroOfferDetails(offer: AllegroOfferDetails, categoryName:
     }));
 
     return {
+        ...mapAllegroOfferPreview(offer),
         externalId: offer.id,
-        title: offer.name,
-        externalReference: offer.external?.id ?? null,
-        publicationStatus: offer.publication.status,
         category: { id: offer.category.id, name: categoryName },
-        price: offer.sellingMode?.price ?? null,
-        stock: offer.stock ?? null,
-        images: offer.images ?? [],
         summary: null,
         description: (offer.description?.sections ?? []).map((section) => ({
             items: section.items.map((item) => item.type === 'TEXT' ? { ...item, content: sanitizeListingHtml(item.content, false, ['h1']) } : item),

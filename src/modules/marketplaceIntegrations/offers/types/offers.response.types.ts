@@ -40,6 +40,12 @@ export interface MarketplaceListingPublication {
     error: string | null;
 }
 
+export interface MarketplaceListingMergeOutcome {
+    listingId: string;
+    status: 'deactivated' | 'accepted' | 'failed';
+    error: string | null;
+}
+
 export interface MarketplaceListingDetails {
     externalId: string;
     title: string;
@@ -55,6 +61,9 @@ export interface MarketplaceListingDetails {
     informationGroups: { title: string; fields: { label: string; value: string }[] }[];
     messages: { type: 'error' | 'warning'; message: string }[];
 }
+
+export type MarketplaceListingPreview = Pick<MarketplaceListingDetails,
+    'title' | 'externalReference' | 'publicationStatus' | 'price' | 'stock' | 'images'>;
 
 export interface ErliListingEditOptions {
     title: string;

@@ -1,5 +1,5 @@
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
-import type { MarketplaceListingDetails } from '../../types/offers.response.types';
+import type { MarketplaceListingDetails, MarketplaceListingPreview } from '../../types/offers.response.types';
 import type { EmagOfferCategory, EmagOfferDetails } from './emagOffers.schema';
 import { Prisma, type ListingPublicationStatus } from '@prisma/client';
 
@@ -11,7 +11,26 @@ export function mapEmagGrossPrice(salePrice: string, vatRate: string) {
     return new Prisma.Decimal(salePrice).mul(new Prisma.Decimal(vatRate).plus(1)).toFixed(2, Prisma.Decimal.ROUND_HALF_UP);
 }
 
+export function mapEmagOfferPreview(offer: EmagOfferDetails, price: MarketplaceListingPreview['price']): MarketplaceListingPreview {
+    const stock = offer.estimated_stock ?? offer.general_stock ?? null;
+    const imagePriority = (displayType?: number) => displayType === 1 ? 0 : displayType === 2 ? 1 : 2;
+    const images = [...(offer.images ?? [])].sort((left, right) => imagePriority(left.display_type) - imagePriority(right.display_type));
+    return {
+        title: offer.name ?? '',
+        externalReference: offer.part_number ?? null,
+        publicationStatus: mapEmagPublicationStatus(offer.status),
+        price,
+        stock: stock === null ? null : { available: stock, unit: 'UNIT' },
+        images: [...new Set(images.map((image) => image.url))],
+    };
+}
+
 export function mapEmagOfferDetails(offer: EmagOfferDetails, category: EmagOfferCategory | null, vatRate: string | null, messages: MarketplaceListingDetails['messages']): MarketplaceListingDetails {
+    const preview = mapEmagOfferPreview(offer, offer.sale_price == null || vatRate === null ? null : {
+        amount: mapEmagGrossPrice(offer.sale_price, vatRate),
+        currency: offer.currency ?? null,
+        label: 'Cena brutto',
+    });
     const characteristicNames = new Map((category?.characteristics ?? []).map((characteristic) => [characteristic.id, characteristic.name]));
     const parameters = new Map<string, { name: string; values: string[] }>();
     for (const characteristic of offer.characteristics ?? []) {
@@ -20,7 +39,6 @@ export function mapEmagOfferDetails(offer: EmagOfferDetails, category: EmagOffer
         if (!parameter.values.includes(value)) parameter.values.push(value);
         parameters.set(characteristic.id, parameter);
     }
-    const stock = offer.estimated_stock ?? offer.general_stock ?? null;
     const formatValidationStatuses = (statuses: EmagOfferDetails['validation_status']) => statuses
         .map((status) => status.description ?? String(status.value)).join('\n');
     const fields = [
@@ -37,24 +55,13 @@ export function mapEmagOfferDetails(offer: EmagOfferDetails, category: EmagOffer
         { label: 'Walidacja oferty', value: formatValidationStatuses(offer.offer_validation_status) },
         { label: 'Walidacja tłumaczenia', value: formatValidationStatuses(offer.translation_validation_status) },
     ].filter((field) => field.value !== '');
-    const imagePriority = (displayType?: number) => displayType === 1 ? 0 : displayType === 2 ? 1 : 2;
-    const images = [...(offer.images ?? [])].sort((left, right) => imagePriority(left.display_type) - imagePriority(right.display_type));
-    const missingContent = [!offer.description?.trim() ? 'opisu' : null, images.length === 0 ? 'zdjęć' : null]
+    const missingContent = [!offer.description?.trim() ? 'opisu' : null, preview.images.length === 0 ? 'zdjęć' : null]
         .filter((field): field is string => field !== null);
 
     return {
+        ...preview,
         externalId: offer.id,
-        title: offer.name ?? '',
-        externalReference: offer.part_number ?? null,
-        publicationStatus: mapEmagPublicationStatus(offer.status),
         category: offer.category_id ? { id: offer.category_id, name: category?.name ?? null } : null,
-        price: offer.sale_price === null || offer.sale_price === undefined || vatRate === null ? null : {
-            amount: mapEmagGrossPrice(offer.sale_price, vatRate),
-            currency: offer.currency ?? null,
-            label: 'Cena brutto',
-        },
-        stock: stock === null ? null : { available: stock, unit: 'UNIT' },
-        images: [...new Set(images.map((image) => image.url))],
         summary: null,
         description: offer.description?.trim() ? [{ items: [{ type: 'TEXT', content: sanitizeListingHtml(offer.description, true, ['h1']) }] }] : [],
         parameterGroups: parameters.size > 0 ? [{ title: 'Parametry produktu', parameters: [...parameters.values()] }] : [],

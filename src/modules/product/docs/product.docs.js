@@ -56,7 +56,7 @@ const docs = createCrudDocs({
     department: { ...departmentRelation, nullable: true }, producer: { ...namedRelation, nullable: true },
     primaryFitment: { ...fitment, nullable: true }, productFitments: { type: 'array', items: fitment },
     externalListings: { type: 'array', items: object({
-      id: uuid, integrationId: uuid, integration: namedRelation,
+      id: uuid, integrationId: uuid, integration: object({ id: uuid, name: text, isEnabled: { type: 'boolean' } }),
       lastSyncedContentVersion: { type: 'integer', minimum: 1, nullable: true }, channel: { ...text, enum: ['ALLEGRO', 'EMAG', 'ERLI', 'PRESTASHOP'] },
       externalId: { ...text, nullable: true }, syncStatus: { ...text, enum: ['PENDING', 'SYNCED', 'FAILED'], description: 'Explicit operation status. A successful offer import is SYNCED with lastSyncedContentVersion left null; PENDING is reserved for an explicitly queued operation.' },
       externalUrl: { ...text, format: 'uri', nullable: true, description: 'Public offer URL supplied by the marketplace adapter. Null if unavailable.' },

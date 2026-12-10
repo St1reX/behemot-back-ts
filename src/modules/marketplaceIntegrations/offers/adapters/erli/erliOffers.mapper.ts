@@ -1,6 +1,6 @@
 import type { ListingPublicationStatus } from '@prisma/client';
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
-import type { ErliListingEditOptions, MarketplaceListingDetails } from '../../types/offers.response.types';
+import type { ErliListingEditOptions, MarketplaceListingDetails, MarketplaceListingPreview } from '../../types/offers.response.types';
 import { getErliGalleryVersion, getErliLockedFields } from './editing/erliOfferUpdate';
 import { getErliOfferCategory } from './editing/erliOfferParameters';
 import type { ErliOfferDetails } from './erliOffers.schema';
@@ -23,19 +23,7 @@ export function mapErliPublicationStatus(offer: Pick<ErliOfferDetails, 'archived
     return 'UNKNOWN';
 }
 
-export function mapErliOfferDetails(offer: ErliOfferDetails): MarketplaceListingDetails {
-    const category = getErliOfferCategory(offer);
-    const parameters = offer.attributes.map((attribute) => ({
-        name: attribute.name,
-        values: (Array.isArray(attribute.values) ? attribute.values.map(String) : [`${attribute.values.from} – ${attribute.values.to}`])
-            .map((value) => attribute.unit ? `${value} ${attribute.unit}` : value),
-    }));
-    const fields = [
-        { label: 'EAN', value: offer.ean ?? '' },
-        { label: 'Kategorie ERLI', value: offer.categories.map((path) => path.map((item) => item.name).join(' → ')).join('\n') },
-        { label: 'Czas przygotowania wysyłki', value: offer.dispatchTime ? `${offer.dispatchTime.period} ${{ hour: 'godz.', day: 'dni roboczych', month: 'mies.' }[offer.dispatchTime.unit ?? 'day']}` : '' },
-    ].filter((field) => field.value !== '');
-    const sections = offer.description?.sections ?? [];
+export function mapErliOfferPreview(offer: ErliOfferDetails): MarketplaceListingPreview {
     // Prefer copies available on ERLI; mixing these with source URLs repeats imported photos.
     const erliImages = offer.images.flatMap((image) => {
         const url = image.internalUrl || (new URL(image.url).hostname === 'i.erli.pl' ? image.url : null);
@@ -52,14 +40,32 @@ export function mapErliOfferDetails(offer: ErliOfferDetails): MarketplaceListing
     }
 
     return {
-        externalId: offer.externalId,
         title: offer.name,
         externalReference: offer.sku ?? null,
         publicationStatus: mapErliPublicationStatus(offer),
-        category: category ? { id: category.id, name: category.name } : null,
         price: offer.price === null ? null : { amount: (offer.price / 100).toFixed(2), currency: offer.currency },
         stock: { available: offer.stock, unit: 'UNIT' },
         images,
+    };
+}
+
+export function mapErliOfferDetails(offer: ErliOfferDetails): MarketplaceListingDetails {
+    const category = getErliOfferCategory(offer);
+    const parameters = offer.attributes.map((attribute) => ({
+        name: attribute.name,
+        values: (Array.isArray(attribute.values) ? attribute.values.map(String) : [`${attribute.values.from} – ${attribute.values.to}`])
+            .map((value) => attribute.unit ? `${value} ${attribute.unit}` : value),
+    }));
+    const fields = [
+        { label: 'EAN', value: offer.ean ?? '' },
+        { label: 'Kategorie ERLI', value: offer.categories.map((path) => path.map((item) => item.name).join(' → ')).join('\n') },
+        { label: 'Czas przygotowania wysyłki', value: offer.dispatchTime ? `${offer.dispatchTime.period} ${{ hour: 'godz.', day: 'dni roboczych', month: 'mies.' }[offer.dispatchTime.unit ?? 'day']}` : '' },
+    ].filter((field) => field.value !== '');
+    const sections = offer.description?.sections ?? [];
+    return {
+        ...mapErliOfferPreview(offer),
+        externalId: offer.externalId,
+        category: category ? { id: category.id, name: category.name } : null,
         summary: null,
         description: sections.length > 0 ? sections.map((section) => ({
             items: section.items.map((item) => item.type === 'TEXT' ? { ...item, content: sanitizeListingHtml(item.content, false, ['h1']) } : item),

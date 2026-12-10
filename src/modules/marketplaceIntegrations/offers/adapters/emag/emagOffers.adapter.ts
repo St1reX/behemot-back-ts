@@ -8,7 +8,7 @@ import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceLis
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { EmagOffersApiClient } from './emagOffers.apiClient';
 import { EmagOffersQuerySchema, type EmagOfferCategory, type EmagOfferDetails } from './emagOffers.schema';
-import { mapEmagOfferDetails, mapEmagPublicationStatus } from './emagOffers.mapper';
+import { mapEmagOfferDetails, mapEmagOfferPreview, mapEmagPublicationStatus } from './emagOffers.mapper';
 import { buildEmagOfferPatch, confirmsEmagOfferPatch } from './editing/emagOfferUpdate';
 import { loadEmagEditorOptions } from './editing/emagOfferEditOptions';
 import {
@@ -42,6 +42,14 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
         return { publicationStatus: mapEmagPublicationStatus(offer.status), operationId: null, retryAfterMs: 0, error: null };
+    }
+
+    async getListingPreview(context: MarketplaceConnectionContext, externalId: string) {
+        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
+        return mapEmagOfferPreview(offer, offer.sale_price == null ? null : {
+            amount: offer.sale_price, currency: offer.currency ?? null, label: 'Cena netto',
+        });
     }
 
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails> {

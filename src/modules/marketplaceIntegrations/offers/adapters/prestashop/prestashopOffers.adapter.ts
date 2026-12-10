@@ -9,7 +9,7 @@ import type { MarketplaceListingDetails, PrestashopListingEditOptions, Marketpla
 import { PrestashopOffersApiClient, type PrestashopOfferConnection } from './prestashopOffers.apiClient';
 import { PrestashopOffersQuerySchema } from './prestashopOffers.schema';
 import {
-    mapPrestashopCategoryOptions, mapPrestashopListingEditOptions, mapPrestashopOfferDetails, mapPrestashopPublicationStatus,
+    mapPrestashopCategoryOptions, mapPrestashopListingEditOptions, mapPrestashopOfferDetails, mapPrestashopOfferPreview, mapPrestashopPublicationStatus,
 } from './prestashopOffers.mapper';
 import { loadPrestashopListingEditFeatures } from './editing/prestashopOfferFeatures';
 import { updatePrestashopListing, updatePrestashopListingImage } from './editing/prestashopOfferUpdate';
@@ -31,6 +31,12 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
         const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
         const product = await PrestashopOffersApiClient.getOfferPublication(baseUrl, apiKey, shopId, externalId);
         return { publicationStatus: mapPrestashopPublicationStatus(product), operationId: null, retryAfterMs: 0, error: null };
+    }
+
+    async getListingPreview(context: MarketplaceConnectionContext, externalId: string) {
+        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const product = await PrestashopOffersApiClient.getOffer(baseUrl, apiKey, shopId, externalId);
+        return mapPrestashopOfferPreview(product, baseUrl, getListingLanguage(product.name), null);
     }
 
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails> {

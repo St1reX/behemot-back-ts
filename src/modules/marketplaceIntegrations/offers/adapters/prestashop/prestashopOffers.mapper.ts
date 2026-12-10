@@ -1,5 +1,5 @@
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
-import type { MarketplaceListingDetails, PrestashopListingEditFeatures, PrestashopListingEditOptions, MarketplaceListingImages, MarketplaceListingOption } from '../../types/offers.response.types';
+import type { MarketplaceListingDetails, PrestashopListingEditFeatures, PrestashopListingEditOptions, MarketplaceListingImages, MarketplaceListingOption, MarketplaceListingPreview } from '../../types/offers.response.types';
 import type {
     PrestashopCategoryForEdit, PrestashopEditableFeatureValue, PrestashopFeatureValue,
     PrestashopLocalizedText, PrestashopOfferDetails, PrestashopOfferForEdit,
@@ -100,6 +100,17 @@ export function mapPrestashopFeatureOptions(product: PrestashopOfferForEdit, opt
     };
 }
 
+export function mapPrestashopOfferPreview(product: PrestashopOfferDetails, baseUrl: string, languageId: string | undefined, quantity: number | null): MarketplaceListingPreview {
+    return {
+        title: getPrestashopTranslation(product.name, languageId),
+        externalReference: product.reference ?? null,
+        publicationStatus: mapPrestashopPublicationStatus(product),
+        price: { amount: getPrestashopGrossPrice(product.price), currency: null, label: 'Cena brutto' },
+        stock: quantity === null ? null : { available: quantity, unit: 'UNIT' },
+        images: getPrestashopOfferImages(baseUrl, product.associations?.images ?? [], product.id_default_image).map(({ url }) => url),
+    };
+}
+
 export function mapPrestashopOfferDetails(product: PrestashopOfferDetails, baseUrl: string, context: {
     languageId?: string;
     categoryName: string | null;
@@ -122,14 +133,9 @@ export function mapPrestashopOfferDetails(product: PrestashopOfferDetails, baseU
     ].filter((field) => field.value !== '');
 
     return {
+        ...mapPrestashopOfferPreview(product, baseUrl, context.languageId, context.quantity),
         externalId: product.id,
-        title: text(product.name),
-        externalReference: product.reference ?? null,
-        publicationStatus: mapPrestashopPublicationStatus(product),
         category: product.id_category_default !== '0' ? { id: product.id_category_default, name: context.categoryName } : null,
-        price: { amount: getPrestashopGrossPrice(product.price), currency: null, label: 'Cena brutto' },
-        stock: context.quantity === null ? null : { available: context.quantity, unit: 'UNIT' },
-        images: getPrestashopOfferImages(baseUrl, product.associations?.images ?? [], product.id_default_image).map(({ url }) => url),
         summary: summary.trim() ? [{ items: [{ type: 'TEXT', content: sanitizeListingHtml(summary, true) }] }] : [],
         description: description.trim() ? [{ items: [{ type: 'TEXT', content: sanitizeListingHtml(description, true) }] }] : [],
         parameterGroups: parameters.length > 0 ? [{ title: 'Cechy produktu', parameters }] : [],

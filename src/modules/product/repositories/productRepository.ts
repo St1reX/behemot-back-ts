@@ -97,7 +97,7 @@ const productSelect = {
         select: {
             id: true,
             integrationId: true,
-            integration: { select: { id: true, name: true } },
+            integration: { select: { id: true, name: true, isEnabled: true } },
             channel: true,
             externalId: true,
             externalUrl: true,
