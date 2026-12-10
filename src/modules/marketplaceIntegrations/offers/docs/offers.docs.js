@@ -15,6 +15,18 @@ const listingImages = {
     images: { type: 'array', items: object({ id: text, url: { ...text, format: 'uri' } }) },
     coverImageId: nullableText,
 };
+const textArray = { type: 'array', items: text };
+const allegroParameterValue = {
+    type: 'object', nullable: true, additionalProperties: false,
+    properties: { values: textArray, valuesIds: textArray, rangeValue: object({ from: text, to: text }) },
+};
+const allegroParameterCondition = {
+    type: 'object', nullable: true,
+    properties: {
+        parametersWithValue: { type: 'array', items: object({ id: text, oneOfValueIds: textArray }) },
+        parametersWithoutValue: { type: 'array', items: object({ id: text }) },
+    },
+};
 
 module.exports = {
     schemas: {
@@ -47,6 +59,26 @@ module.exports = {
             quantity: { type: 'integer', nullable: true },
             categoryId: nullableText, languageId: nullableText,
             warnings: { type: 'array', items: text },
+        }),
+        AllegroListingEditOptions: object({
+            ...listingImages,
+            title: text, reference: text, price: { ...object({ amount: text, currency: text }), nullable: true },
+            quantity: { type: 'integer', nullable: true }, description: listingDescription,
+            category: listingOption, categoryOptions: { type: 'array', items: listingOption }, warnings: textArray,
+            parameterGroups: { type: 'array', items: object({
+                label: text, productIndex: { type: 'integer', nullable: true }, productId: nullableText,
+                parameters: { type: 'array', items: object({
+                    id: text, name: text, type: text, unit: nullableText, value: allegroParameterValue,
+                    required: { type: 'boolean' }, editable: { type: 'boolean' }, displayValue: text,
+                    displayedIf: allegroParameterCondition, requiredIf: allegroParameterCondition,
+                    dependsOnParameterId: nullableText, customValueId: nullableText,
+                    dictionary: { type: 'array', items: {
+                        ...object({ id: text, value: text, dependsOnValueIds: { ...textArray, nullable: true } }),
+                        required: ['id', 'value'],
+                    } },
+                    restrictions: { type: 'object' },
+                }) },
+            }) },
         }),
         MarketplaceListingEditFeatures: object({
             features: { type: 'array', items: object({
@@ -129,15 +161,15 @@ module.exports = {
                 },
             },
             patch: {
-                tags: ['MarketplaceIntegrations'], summary: 'Edit a linked PrestaShop offer',
-                description: 'Requires INTEGRATION and PRODUCT read and update privileges. Edits the linked PrestaShop product, including its current-language name and descriptions, seller reference, EAN, gross price, main category, feature values and cover photo. With 23% VAT, the adapter divides the declared gross price by 1.23, sends the net price and verifies the amount after saving. The quantity field updates base product stock. Omit fields to keep current values. The API key needs PATCH on products and stock_availables as applicable. When PrestaShop returns localized values without IDs, GET access to languages is required to resolve the shop language. Cache-Control: no-store.',
+                tags: ['MarketplaceIntegrations'], summary: 'Edit a linked marketplace offer',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges. PrestaShop supports localized content, seller reference, EAN, gross price at 23% VAT, base product stock, main category, features and cover photo. The API key needs PATCH on products and stock_availables as applicable. When localized values have no IDs, GET access to languages is required. Allegro supports title, reference, price in the existing currency, stock, cover photo and the fields in the allegro object. Parameter changes are merged with a fresh offer read before sending complete parameter arrays to Allegro. Save a category change before editing parameters for the new category. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
                 parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
                 requestBody: { required: true, content: { 'application/json': { schema: {
                     type: 'object', additionalProperties: false, minProperties: 1,
                     properties: {
                         title: { ...text, minLength: 1, maxLength: 128 },
-                        reference: { ...text, maxLength: 64 },
+                        reference: { ...text, maxLength: 100, description: 'Up to 64 characters for PrestaShop and 100 for Allegro.' },
                         ean: { ...text, maxLength: 13 },
                         summary: text,
                         description: text,
@@ -146,6 +178,13 @@ module.exports = {
                         coverImageId: text,
                         categoryId: text,
                         featureValues: { type: 'object', additionalProperties: { type: 'array', maxItems: 1, items: text } },
+                        allegro: { type: 'object', additionalProperties: false, properties: {
+                            categoryId: text, description: listingDescription, parametersCategoryId: text,
+                            parameters: { type: 'array', items: {
+                                ...object({ id: text, productIndex: { type: 'integer', minimum: 0 }, productId: uuid, value: allegroParameterValue }),
+                                required: ['id', 'value'],
+                            } },
+                        } },
                     },
                 } } } },
                 responses: {
@@ -155,23 +194,26 @@ module.exports = {
                     403: { description: 'Missing required privileges.' },
                     404: { description: 'Linked offer, integration or remote resource not found.' },
                     422: { description: 'Invalid category or feature value, or remote authorization failed.' },
-                    502: { description: 'PrestaShop did not confirm the changes or could not return details.' },
+                    409: { description: 'An Allegro edit is already in progress.' },
+                    502: { description: 'The marketplace did not confirm the changes or could not return details.' },
                 },
             },
         },
         '/marketplace-integrations/{id}/listings/{listingId}/edit-options': {
             get: {
-                tags: ['MarketplaceIntegrations'], summary: 'Read editing options for a linked PrestaShop offer',
-                description: 'Requires INTEGRATION and PRODUCT read and update privileges. Returns the current product values, photos, main category ID and language ID. Gross price is calculated from the base net price using 23% VAT. A null quantity means base stock is unavailable. Cache-Control: no-store.',
+                tags: ['MarketplaceIntegrations'], summary: 'Read editing options for a linked marketplace offer',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges. PrestaShop returns the current product values, photos, main category ID and language ID. Gross price is calculated from the base net price using 23% VAT. Allegro returns structured description, gallery, category options from the product catalog, and category-specific parameters with their current values and editable status. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
                 parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
                 responses: {
-                    200: { description: 'Current offer values.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingEditOptions' } } } },
+                    200: { description: 'Current offer values.', content: { 'application/json': { schema: { oneOf: [
+                        { $ref: '#/components/schemas/MarketplaceListingEditOptions' }, { $ref: '#/components/schemas/AllegroListingEditOptions' },
+                    ] } } } },
                     400: { description: 'Integration is disabled or editing is not supported by this channel.' },
                     401: { description: 'User not authenticated.' },
                     403: { description: 'Missing required privileges.' },
                     404: { description: 'Linked offer, integration or remote offer not found.' },
-                    502: { description: 'PrestaShop could not return editing options.' },
+                    502: { description: 'The marketplace could not return editing options.' },
                 },
             },
         },
@@ -202,22 +244,22 @@ module.exports = {
         },
         '/marketplace-integrations/{id}/listings/{listingId}/images': {
             post: {
-                tags: ['MarketplaceIntegrations'], summary: 'Add a photo to a linked PrestaShop offer',
-                description: 'Requires INTEGRATION and PRODUCT read and update privileges and POST access to PrestaShop images. Adds a JPEG or PNG of at most 10 MiB. Cache-Control: no-store.',
+                tags: ['MarketplaceIntegrations'], summary: 'Add a photo to a linked marketplace offer',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges. Adds a JPEG or PNG of at most 10 MiB to PrestaShop or Allegro. PrestaShop requires POST access to images. Allegro uploads the file and then updates the offer gallery. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
                 parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
                 requestBody: { required: true, content: { 'multipart/form-data': { schema: object({ image: { type: 'string', format: 'binary' } }) } } },
                 responses: {
                     201: { description: 'Current photos and cover photo.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingImages' } } } },
                     422: { description: 'Invalid image or remote authorization failed.' },
-                    502: { description: 'PrestaShop did not confirm the image upload.' },
+                    502: { description: 'The marketplace did not confirm the image upload.' },
                 },
             },
         },
         '/marketplace-integrations/{id}/listings/{listingId}/images/{imageId}': {
             delete: {
-                tags: ['MarketplaceIntegrations'], summary: 'Remove a photo from a linked PrestaShop offer',
-                description: 'Requires INTEGRATION and PRODUCT read and update privileges and DELETE access to PrestaShop images. Only images of the linked offer can be removed. Cache-Control: no-store.',
+                tags: ['MarketplaceIntegrations'], summary: 'Remove a photo from a linked marketplace offer',
+                description: 'Requires INTEGRATION and PRODUCT read and update privileges. Only gallery images of the linked offer can be removed. PrestaShop requires DELETE access to images. Allegro requires images used in the description to be removed from the description first. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
                 parameters: [
                     ...['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
@@ -226,7 +268,7 @@ module.exports = {
                 responses: {
                     200: { description: 'Photo removed.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MessageResponse' } } } },
                     422: { description: 'Invalid identifier or remote authorization failed.' },
-                    502: { description: 'PrestaShop did not confirm the image removal.' },
+                    502: { description: 'The marketplace did not confirm the image removal.' },
                 },
             },
         },

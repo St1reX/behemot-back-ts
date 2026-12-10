@@ -3,13 +3,58 @@ import { AllegroValidationMessageSchema } from '../../../providers/allegro/alleg
 
 const imageUrl = z.string().url().refine((value) => /^https?:\/\//i.test(value));
 const reference = z.object({ id: z.string() });
+const parameterCondition = z.object({
+    parametersWithValue: z.array(z.object({ id: z.string(), oneOfValueIds: z.array(z.string()) })).nullish(),
+    parametersWithoutValue: z.array(z.object({ id: z.string() })).nullish(),
+});
 const parameter = z.object({
     id: z.string(),
     name: z.string(),
     values: z.array(z.string()).nullish(),
     valuesIds: z.array(z.string()).nullish(),
     rangeValue: z.object({ from: z.string(), to: z.string() }).nullish(),
+    options: z.object({ isTrusted: z.boolean().optional() }).nullish(),
 });
+
+export const AllegroCategoryParametersSchema = z.object({
+    parameters: z.array(z.object({
+        id: z.string(),
+        name: z.string(),
+        type: z.string(),
+        required: z.boolean(),
+        requiredIf: parameterCondition.nullish(),
+        displayedIf: parameterCondition.nullish(),
+        unit: z.string().nullish(),
+        options: z.object({
+            describesProduct: z.boolean(),
+            ambiguousValueId: z.string().nullish(),
+            customValuesEnabled: z.boolean().optional(),
+            dependsOnParameterId: z.string().nullish(),
+        }),
+        dictionary: z.array(z.object({ id: z.string(), value: z.string(), dependsOnValueIds: z.array(z.string()).nullish() })).nullish(),
+        restrictions: z.object({
+            multipleChoices: z.boolean().optional(),
+            allowedNumberOfValues: z.number().optional(),
+            minLength: z.number().optional(),
+            maxLength: z.number().optional(),
+            range: z.boolean().optional(),
+            min: z.number().optional(),
+            max: z.number().optional(),
+            precision: z.number().optional(),
+        }).nullish(),
+    })),
+});
+
+const catalogCategory = reference.extend({ path: z.array(reference.extend({ name: z.string() })).nullish() });
+export const AllegroCatalogProductSchema = z.object({
+    category: catalogCategory.extend({ similar: z.array(catalogCategory).nullish() }),
+    parameters: z.array(z.object({
+        id: z.string(),
+        options: z.object({ identifiesProduct: z.boolean().optional(), isTrusted: z.boolean().optional() }).nullish(),
+    })),
+});
+
+export const AllegroUploadedImageSchema = z.object({ location: imageUrl });
 
 export const AllegroPublicationOperationIdSchema = z.string().uuid();
 
@@ -38,10 +83,27 @@ export const AllegroOfferDetailsSchema = z.object({
     })) }).nullish(),
     parameters: z.array(parameter).nullish(),
     productSet: z.array(z.object({
-        product: z.object({ id: z.string().nullish(), parameters: z.array(parameter).nullish() }),
+        product: z.object({
+            id: z.string().nullish(),
+            parameters: z.array(parameter).nullish(),
+        }),
         quantity: z.object({ value: z.number() }).nullish(),
         responsibleProducer: reference.nullish(),
         responsiblePerson: reference.nullish(),
+        safetyInformation: z.object({
+            type: z.string(),
+            description: z.string().nullish(),
+            attachments: z.array(reference).nullish(),
+        }).nullish(),
+        marketedBeforeGPSRObligation: z.boolean().nullish(),
+        deposits: z.array(z.object({ id: z.string(), quantity: z.number() })).nullish(),
+        composition: z.object({
+            mode: z.string(),
+            components: z.array(z.object({
+                name: z.string(),
+                ingredients: z.array(z.object({ name: z.string() })),
+            })).nullish(),
+        }).nullish(),
     })).nullish(),
     validation: z.object({
         errors: z.array(AllegroValidationMessageSchema).nullish(),

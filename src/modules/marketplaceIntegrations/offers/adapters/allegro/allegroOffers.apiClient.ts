@@ -1,4 +1,7 @@
+import { openAsBlob } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
+import type { UploadedFile } from '../../../../../types/upload.types';
 import { readAllegroResponseError } from '../../../providers/allegro/allegro.errors';
 import { requestAllegro } from '../../../providers/allegro/allegro.request';
 import { parseAllegroResponse } from '../../../providers/allegro/allegro.response';
@@ -6,10 +9,15 @@ import type { MarketplaceListingPublication, MarketplaceListingsPageOptions } fr
 import {
     AllegroOfferCategorySchema, AllegroOfferDetailsSchema, AllegroOffersQuerySchema, AllegroOffersSchema,
     AllegroPublicationOperationIdSchema, AllegroPublicationSchema,
+    AllegroCatalogProductSchema, AllegroCategoryParametersSchema, AllegroUploadedImageSchema,
 } from './allegroOffers.schema';
 
 function productOfferPath(externalId: string) {
     return `sale/product-offers/${encodeURIComponent(externalId)}`;
+}
+
+function offerOperationPath(externalId: string, operationId: string) {
+    return `${productOfferPath(externalId)}/operations/${encodeURIComponent(operationId)}`;
 }
 
 export class AllegroOffersApiClient {
@@ -31,7 +39,7 @@ export class AllegroOffersApiClient {
     }
 
     static getPublicationOperation(baseUrl: string, accessToken: string, externalId: string, operationId: string) {
-        return requestAllegro(baseUrl, accessToken, `${productOfferPath(externalId)}/operations/${encodeURIComponent(operationId)}`, async (response) => {
+        return requestAllegro(baseUrl, accessToken, offerOperationPath(externalId, operationId), async (response) => {
             if (response.status === 303) {
                 await response.body?.cancel().catch(() => undefined);
                 return this.getOfferPublication(baseUrl, accessToken, externalId);
@@ -41,7 +49,7 @@ export class AllegroOffersApiClient {
                 const current = await this.getOfferPublication(baseUrl, accessToken, externalId);
                 return { ...current, error: error.message };
             }
-            return this.readPublication(response, baseUrl, externalId);
+            return this.readPublication(response, baseUrl, externalId, operationId);
         }, { redirect: 'manual', acceptLanguage: 'pl-PL' });
     }
 
@@ -59,6 +67,47 @@ export class AllegroOffersApiClient {
         });
     }
 
+    static getCategoryParameters(baseUrl: string, accessToken: string, categoryId: string) {
+        return requestAllegro(baseUrl, accessToken, `sale/categories/${encodeURIComponent(categoryId)}/parameters`,
+            AllegroCategoryParametersSchema, { acceptLanguage: 'pl-PL' });
+    }
+
+    static getCatalogProduct(baseUrl: string, accessToken: string, productId: string) {
+        return requestAllegro(baseUrl, accessToken, `sale/products/${encodeURIComponent(productId)}`, AllegroCatalogProductSchema,
+            { query: { language: 'pl-PL' }, acceptLanguage: 'pl-PL' });
+    }
+
+    static async uploadImage(accessToken: string, file: UploadedFile) {
+        const upload = await openAsBlob(file.filePath, { type: file.mimeType });
+        const { location } = await requestAllegro('https://upload.allegro.pl', accessToken, 'sale/images', AllegroUploadedImageSchema,
+            { upload, acceptLanguage: 'pl-PL' });
+        return location;
+    }
+
+    static async updateOffer(baseUrl: string, accessToken: string, externalId: string, patch: object) {
+        let pending = await requestAllegro(baseUrl, accessToken, productOfferPath(externalId), async (response) => {
+            if (response.status === 202) return this.readPendingOperation(response, baseUrl, externalId);
+            const offer = await parseAllegroResponse(response, AllegroPublicationSchema);
+            this.ensureOfferMatches(offer.id, externalId);
+            return null;
+        }, { patch, redirect: 'manual', acceptLanguage: 'pl-PL' });
+        const deadline = Date.now() + 40_000;
+        while (pending) {
+            const { operationId, retryAfterMs } = pending;
+            if (Date.now() + retryAfterMs >= deadline) {
+                throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502,
+                    'Allegro nadal przetwarza zmianę. Sprawdź ofertę przed ponowieniem zapisu.');
+            }
+            await delay(retryAfterMs);
+            pending = await requestAllegro(baseUrl, accessToken, offerOperationPath(externalId, operationId), async (response) => {
+                if (response.status === 202) return this.readPendingOperation(response, baseUrl, externalId, operationId);
+                if (response.status !== 303) throw await readAllegroResponseError(response);
+                await response.body?.cancel().catch(() => undefined);
+                return null;
+            }, { redirect: 'manual', acceptLanguage: 'pl-PL' });
+        }
+    }
+
     static async getOffers(baseUrl: string, accessToken: string, options: MarketplaceListingsPageOptions = {}) {
         const { limit, offset } = AllegroOffersQuerySchema.parse(options);
         return requestAllegro(baseUrl, accessToken, 'sale/offers', AllegroOffersSchema, {
@@ -66,18 +115,27 @@ export class AllegroOffersApiClient {
         });
     }
 
-    private static async readPublication(response: Response, baseUrl: string, externalId: string): Promise<MarketplaceListingPublication> {
-        if (response.status === 202) {
-            await response.body?.cancel().catch(() => undefined);
-            const location = new URL(response.headers.get('location') ?? '', baseUrl);
+    private static async readPendingOperation(response: Response, baseUrl: string, externalId: string, pendingOperationId?: string) {
+        await response.body?.cancel().catch(() => undefined);
+        const locationHeader = response.headers.get('location');
+        let operationId = pendingOperationId;
+        if (locationHeader) {
+            const location = new URL(locationHeader, baseUrl);
             const operationPath = new URL(`${productOfferPath(externalId)}/operations/`, baseUrl);
-            const operationId = location.pathname.startsWith(operationPath.pathname) ? location.pathname.slice(operationPath.pathname.length) : '';
-            // Poll only a verified operation ID on the configured Allegro origin.
-            if (location.origin !== operationPath.origin || !AllegroPublicationOperationIdSchema.safeParse(operationId).success) {
-                throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Allegro nie zwróciło poprawnego identyfikatora operacji. Sprawdź status oferty przed ponowieniem zmiany.');
-            }
-            const seconds = Number(response.headers.get('retry-after') ?? 5);
-            return { publicationStatus: null, operationId, retryAfterMs: Number.isFinite(seconds) ? Math.max(1000, seconds * 1000) : 5000, error: null };
+            operationId = location.origin === operationPath.origin && location.pathname.startsWith(operationPath.pathname)
+                ? location.pathname.slice(operationPath.pathname.length) : undefined;
+        }
+        if (!operationId || !AllegroPublicationOperationIdSchema.safeParse(operationId).success) {
+            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Allegro nie zwróciło poprawnego identyfikatora operacji. Sprawdź status oferty przed ponowieniem zmiany.');
+        }
+        const seconds = Number(response.headers.get('retry-after') ?? 5);
+        return { operationId, retryAfterMs: Number.isFinite(seconds) ? Math.max(1000, seconds * 1000) : 5000 };
+    }
+
+    private static async readPublication(response: Response, baseUrl: string, externalId: string, pendingOperationId?: string): Promise<MarketplaceListingPublication> {
+        if (response.status === 202) {
+            const pending = await this.readPendingOperation(response, baseUrl, externalId, pendingOperationId);
+            return { publicationStatus: null, ...pending, error: null };
         }
         const offer = await parseAllegroResponse(response, AllegroPublicationSchema);
         this.ensureOfferMatches(offer.id, externalId);

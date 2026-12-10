@@ -5,6 +5,7 @@ import { parseAllegroResponse } from './allegro.response';
 type RequestOptions = {
     query?: Record<string, string>;
     patch?: object;
+    upload?: Blob;
     redirect?: 'manual';
     acceptLanguage?: string;
 };
@@ -19,15 +20,16 @@ export async function requestAllegro<T>(
 
         const mediaType = 'application/vnd.allegro.public.v1+json';
         const response = await fetch(url, {
-            method: options.patch ? 'PATCH' : 'GET',
+            method: options.upload ? 'POST' : options.patch ? 'PATCH' : 'GET',
             headers: {
                 Authorization: `Bearer ${accessToken}`,
                 Accept: mediaType,
                 'User-Agent': 'Behemot/1.0',
                 ...(options.patch && { 'Content-Type': mediaType }),
+                ...(options.upload && { 'Content-Type': options.upload.type }),
                 ...(options.acceptLanguage && { 'Accept-Language': options.acceptLanguage }),
             },
-            body: options.patch && JSON.stringify(options.patch),
+            body: options.upload ?? (options.patch && JSON.stringify(options.patch)),
             signal: AbortSignal.timeout(10_000),
             redirect: options.redirect ?? 'error',
         });

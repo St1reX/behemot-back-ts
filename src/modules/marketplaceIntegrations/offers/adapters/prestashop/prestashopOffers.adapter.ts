@@ -204,6 +204,9 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate): Promise<void> {
+        if (input.allegro || (input.reference?.length ?? 0) > 64 || (input.coverImageId && !/^[1-9]\d{0,15}$/.test(input.coverImageId))) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazano nieprawidłowe pola edycji PrestaShop.');
+        }
         const connection = this.ensureConnectionConfiguration(context);
         const { baseUrl, apiKey, shopId } = connection;
         const requestedFeatures = Object.entries(input.featureValues ?? {});
@@ -255,6 +258,9 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async updateListingImage(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages> {
+        if ('imageId' in change && !/^[1-9]\d{0,15}$/.test(change.imageId)) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nieprawidłowy identyfikator zdjęcia PrestaShop.');
+        }
         const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
         const before = mapPrestashopListingImages(await PrestashopOffersApiClient.getOfferForEdit(baseUrl, apiKey, shopId, externalId), baseUrl);
         if ('file' in change) {

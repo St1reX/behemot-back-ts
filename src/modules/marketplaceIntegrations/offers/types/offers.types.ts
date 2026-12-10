@@ -2,11 +2,13 @@ import type { MarketplaceConnectionContext } from '../../providers/types/marketp
 import type { ListingPublicationStatus } from '@prisma/client';
 import type { UploadedFile } from '../../../../types/upload.types';
 import type { MarketplaceListingUpdate } from '../schemas/offers.schema';
+import type { loadAllegroEditorOptions } from '../adapters/allegro/allegroOfferEditor';
 
 export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
     getListingDetails?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails>;
-    getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingEditOptions>;
+    getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string):
+        Promise<MarketplaceListingEditOptions | Awaited<ReturnType<typeof loadAllegroEditorOptions>>>;
     getListingEditCategories?(context: MarketplaceConnectionContext, languageId?: string): Promise<MarketplaceListingOption[]>;
     getListingEditFeatures?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingEditFeatures>;
     updateListing?(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate): Promise<void>;
