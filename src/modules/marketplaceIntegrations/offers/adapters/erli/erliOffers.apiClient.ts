@@ -1,7 +1,7 @@
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import { requestErli } from '../../../providers/erli/erli.request';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
-import { ErliOfferDetailsSchema, ErliOffersQuerySchema, ErliOffersSchema } from './erliOffers.schema';
+import { ErliOfferDetailsSchema, ErliOffersSchema } from './erliOffers.schema';
 
 export class ErliOffersApiClient {
     static updateOfferStatus(baseUrl: string, token: string, externalId: string, status: 'active' | 'inactive') {
@@ -19,8 +19,7 @@ export class ErliOffersApiClient {
         return offer;
     }
 
-    static async getOffers(baseUrl: string, token: string, options: MarketplaceListingsPageOptions = {}) {
-        const { limit, offset } = ErliOffersQuerySchema.parse(options);
+    static getOffers(baseUrl: string, token: string, { limit, offset }: Required<MarketplaceListingsPageOptions>) {
         return requestErli(baseUrl, token, 'products/_search', ErliOffersSchema, {
             method: 'POST',
             body: {

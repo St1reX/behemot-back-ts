@@ -2,10 +2,11 @@ import { IntegrationEnvironment } from '@prisma/client';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.schema';
-import type { MarketplaceOffersAdapter, MarketplaceListingPublication, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingPublication } from '../../types/offers.response.types';
 import { ErliOffersApiClient } from './erliOffers.apiClient';
 import { ErliOffersQuerySchema } from './erliOffers.schema';
-import { mapErliOfferDetails, mapErliPublicationStatus } from './erliOfferDetails.mapper';
+import { mapErliOfferDetails, mapErliPublicationStatus } from './erliOffers.mapper';
 
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {

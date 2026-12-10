@@ -4,7 +4,7 @@ import { EmagResponseSchema } from '../../../providers/emag/emag.response';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
 import {
     EmagOfferCategorySchema, EmagOfferDetailsSchema, EmagOfferIdSchema,
-    EmagOffersQuerySchema, EmagOffersSchema, EmagVatRatesSchema,
+    EmagOffersSchema, EmagVatRatesSchema,
 } from './emagOffers.schema';
 
 export class EmagOffersApiClient {
@@ -32,8 +32,7 @@ export class EmagOffersApiClient {
             { id: Number(categoryId), currentPage: 1, itemsPerPage: 1, valuesPerPage: 1 }, EmagOfferCategorySchema, { retryRead: true });
     }
 
-    static async getOffers(baseUrl: string, username: string, password: string, options: MarketplaceListingsPageOptions = {}) {
-        const { limit, offset } = EmagOffersQuerySchema.parse(options);
+    static getOffers(baseUrl: string, username: string, password: string, { limit, offset }: Required<MarketplaceListingsPageOptions>) {
         return requestEmag(baseUrl, username, password, 'product_offer/read',
             { currentPage: offset / limit + 1, itemsPerPage: limit }, EmagOffersSchema, { retryRead: true });
     }

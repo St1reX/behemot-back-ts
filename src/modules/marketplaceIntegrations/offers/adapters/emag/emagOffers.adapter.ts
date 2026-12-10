@@ -2,10 +2,11 @@ import { IntegrationEnvironment } from '@prisma/client';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
-import type { MarketplaceOffersAdapter, MarketplaceListingDetails, MarketplaceListingPublication, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingDetails, MarketplaceListingPublication } from '../../types/offers.response.types';
 import { EmagOffersApiClient } from './emagOffers.apiClient';
 import { EmagOffersQuerySchema } from './emagOffers.schema';
-import { mapEmagOfferDetails, mapEmagPublicationStatus } from './emagOfferDetails.mapper';
+import { mapEmagOfferDetails, mapEmagPublicationStatus } from './emagOffers.mapper';
 import type { EmagOfferCategory } from './emagOffers.schema';
 
 const publicBaseUrls = {

@@ -1,11 +1,7 @@
 const { object, text, uuid } = require('../../../../swagger/docs/crudDocs');
 const nullableText = { ...text, nullable: true };
-const date = { type: 'string', format: 'date-time' };
-const syncCounters = object(Object.fromEntries(['created', 'existing', 'missingSku', 'unmatched', 'conflict']
-    .map((key) => [key, { type: 'integer', minimum: 0 }])));
-const syncProgress = {
-    processed: { type: 'integer', minimum: 0 }, total: { type: 'integer', minimum: 0, nullable: true }, counts: syncCounters,
-};
+const numericId = { ...text, pattern: '^[1-9]\\d{0,15}$' };
+const imageId = { ...text, pattern: '^(?:[1-9]\\d{0,15}|[a-f0-9]{64})$' };
 const listingDescription = { type: 'array', items: object({ items: { type: 'array', items: { oneOf: [
     object({ type: { ...text, enum: ['TEXT'] }, content: { ...text, description: 'Sanitized listing HTML.' } }),
     object({ type: { ...text, enum: ['IMAGE'] }, url: { ...text, format: 'uri' } }),
@@ -20,6 +16,23 @@ const allegroParameterValue = {
     type: 'object', nullable: true, additionalProperties: false,
     properties: { values: textArray, valuesIds: textArray, rangeValue: object({ from: text, to: text }) },
 };
+const allegroParameterText = { ...text, minLength: 1, maxLength: 2000 };
+const allegroParameterValues = { type: 'array', items: allegroParameterText, maxItems: 100 };
+const allegroParameterUpdateValue = {
+    ...allegroParameterValue,
+    properties: {
+        values: allegroParameterValues,
+        valuesIds: allegroParameterValues,
+        rangeValue: { ...object({ from: allegroParameterText, to: allegroParameterText }), additionalProperties: false },
+    },
+};
+const allegroDescriptionUpdate = { type: 'array', maxItems: 100, items: {
+    ...object({ items: { type: 'array', minItems: 1, maxItems: 2, items: { oneOf: [
+        { ...object({ type: { ...text, enum: ['TEXT'] }, content: { ...text, minLength: 1, maxLength: 40000 } }), additionalProperties: false },
+        { ...object({ type: { ...text, enum: ['IMAGE'] }, url: { ...text, format: 'uri', maxLength: 2048 } }), additionalProperties: false },
+    ] } } }),
+    additionalProperties: false,
+} };
 const allegroParameterCondition = {
     type: 'object', nullable: true,
     properties: {
@@ -90,46 +103,33 @@ module.exports = {
             warnings: { type: 'array', items: text },
         }),
         MarketplaceListingImages: object(listingImages),
-        MarketplaceListingsSyncEvent: {
-            oneOf: [
-                { type: 'object', required: ['type', 'stage', 'processed', 'total', 'counts'], properties: {
-                    type: { type: 'string', enum: ['progress'] }, stage: { type: 'string', enum: ['loading', 'linking', 'waiting'] },
-                    message: text, ...syncProgress,
-                } },
-                { type: 'object', required: ['type', 'completed', 'startedAt', 'finishedAt', 'processed', 'total', 'counts', 'issues'], properties: {
-                    type: { type: 'string', enum: ['complete'] }, completed: { type: 'boolean' }, startedAt: date, finishedAt: date,
-                    error: text, ...syncProgress,
-                    issues: { type: 'array', maxItems: 20, items: object({ externalId: text, sku: nullableText, message: text }) },
-                } },
-                object({ type: { type: 'string', enum: ['heartbeat'] } }),
-                object({ type: { type: 'string', enum: ['error'] }, message: text }),
-            ],
-        },
     },
     paths: {
         '/marketplace-integrations/{id}/listings/{listingId}/publication': {
             get: {
                 tags: ['MarketplaceIntegrations'], summary: 'Check linked offer publication status',
-                description: 'Requires INTEGRATION:UPDATE and PRODUCT:UPDATE because this read reconciles publicationStatus in the local listing. Currently supports Allegro only. If operationId is provided in the query, checks GET /sale/product-offers/{offerId}/operations/{operationId}; HTTP 202 remains pending and HTTP 303 triggers a fresh offer read. An operation rejection is returned in error with the current publicationStatus, not reported as success. Without operationId, reads the current offer directly. The backend stores no publication operation state and uses no Redis locks. Updates only publicationStatus; content synchronization fields are unchanged. Cache-Control: no-store.',
+                description: 'Requires INTEGRATION:UPDATE and PRODUCT:UPDATE because it reconciles the local publication status. Supports Allegro, ERLI, eMAG and PrestaShop. For Allegro, operationId is the UUID returned by the publication update. It checks the pending operation and reports any rejection in error alongside the current publication status. Without an Allegro operationId, the adapter reads the current offer. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
-                parameters: [...['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })), { name: 'operationId', in: 'query', required: false, schema: { ...text, minLength: 1, maxLength: 255 } }],
+                parameters: [...['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })), { name: 'operationId', in: 'query', required: false, schema: { ...uuid, minLength: 1, maxLength: 255 }, description: 'Only used by Allegro.' }],
                 responses: {
                     200: { description: 'Current publication status or a pending operation. Inspect error and operationId.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingPublication' } } } },
                     400: { description: 'Integration disabled or channel not supported.' },
                     401: { description: 'User not authenticated.' },
                     403: { description: 'Missing INTEGRATION:UPDATE or PRODUCT:UPDATE.' },
-                    404: { description: 'Linked offer, integration or Allegro operation not found.' },
-                    422: { description: 'Invalid identifiers or Allegro authorization rejected.' },
-                    429: { description: 'Allegro rate limit exceeded.' },
-                    502: { description: 'Allegro connection failed or returned an invalid response.' },
+                    404: { description: 'Linked offer, integration or remote offer not found.' },
+                    422: { description: 'Invalid identifiers or marketplace authorization rejected.' },
+                    429: { description: 'Marketplace rate limit exceeded.' },
+                    502: { description: 'Marketplace connection failed or returned an invalid response.' },
                 },
             },
             patch: {
-                tags: ['MarketplaceIntegrations'], summary: 'Activate or end a linked Allegro offer',
-                description: 'Requires INTEGRATION:UPDATE and PRODUCT:UPDATE. Resolves the external offer ID and credentials from the saved integration. Sends only publication.status to PATCH /sale/product-offers/{offerId}: ACTIVE activates/resumes an offer, ENDED ends it. No worker is used. HTTP 202 means Allegro accepted the request, not that publication succeeded; poll the GET endpoint using retryAfterMs. The response returns operationId to the frontend for subsequent status requests. An audit log records the requested change. Existing OAuth connections need reauthorization with allegro:api:sale:offers:write. An ambiguous connection failure must be followed by a status check before resending. Cache-Control: no-store.',
+                tags: ['MarketplaceIntegrations'], summary: 'Change publication status of a linked marketplace offer',
+                description: 'Requires INTEGRATION:UPDATE and PRODUCT:UPDATE. ACTIVE activates the offer. ENDED ends it in Allegro and deactivates it in ERLI, eMAG and PrestaShop, which return INACTIVE after confirmation. Allegro may return HTTP 202. Poll the GET endpoint with operationId after retryAfterMs. Allegro requires the OAuth scope allegro:api:sale:offers:write. An audit log records the requested change. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
                 parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
-                requestBody: { required: true, content: { 'application/json': { schema: object({ status: { ...text, enum: ['ACTIVE', 'ENDED'] } }) } } },
+                requestBody: { required: true, content: { 'application/json': { schema: {
+                    ...object({ status: { ...text, enum: ['ACTIVE', 'ENDED'] } }), additionalProperties: false,
+                } } } },
                 responses: {
                     200: { description: 'Operation finished synchronously; inspect error and publicationStatus.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingPublication' } } } },
                     202: { description: 'Allegro accepted the change for asynchronous processing.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingPublication' } } } },
@@ -137,9 +137,9 @@ module.exports = {
                     401: { description: 'User not authenticated.' },
                     403: { description: 'Missing INTEGRATION:UPDATE or PRODUCT:UPDATE.' },
                     404: { description: 'Linked offer or integration not found.' },
-                    422: { description: 'Invalid request, missing Allegro write permission or offer validation failed.' },
-                    429: { description: 'Allegro rate limit exceeded.' },
-                    502: { description: 'Allegro connection failed or returned an invalid response; check offer status before retrying.' },
+                    422: { description: 'Invalid request, missing marketplace write permission or offer validation failed.' },
+                    429: { description: 'Marketplace rate limit exceeded.' },
+                    502: { description: 'Marketplace connection failed or returned an invalid response. Check offer status before retrying.' },
                 },
             },
         },
@@ -168,23 +168,30 @@ module.exports = {
                 requestBody: { required: true, content: { 'application/json': { schema: {
                     type: 'object', additionalProperties: false, minProperties: 1,
                     properties: {
-                        title: { ...text, minLength: 1, maxLength: 128 },
+                        title: { ...text, minLength: 1, maxLength: 128, description: 'Allegro requires 12–75 characters and at least three words.' },
                         reference: { ...text, maxLength: 100, description: 'Up to 64 characters for PrestaShop and 100 for Allegro.' },
-                        ean: { ...text, maxLength: 13 },
-                        summary: text,
-                        description: text,
-                        grossPrice: { ...text, description: 'Customer-facing gross price in the shop currency, with up to two decimal places.' },
-                        quantity: { type: 'integer', minimum: -2147483648, maximum: 2147483647 },
-                        coverImageId: text,
-                        categoryId: text,
-                        featureValues: { type: 'object', additionalProperties: { type: 'array', maxItems: 1, items: text } },
-                        allegro: { type: 'object', additionalProperties: false, properties: {
-                            categoryId: text, description: listingDescription, parametersCategoryId: text,
-                            parameters: { type: 'array', items: {
-                                ...object({ id: text, productIndex: { type: 'integer', minimum: 0 }, productId: uuid, value: allegroParameterValue }),
-                                required: ['id', 'value'],
-                            } },
-                        } },
+                        ean: { ...text, maxLength: 13, pattern: '^\\d{0,13}$' },
+                        summary: { ...text, maxLength: 100000 },
+                        description: { ...text, maxLength: 1000000 },
+                        grossPrice: { ...text, pattern: '^\\d{1,10}(\\.\\d{1,2})?$', description: 'Customer-facing gross price in the shop currency. Allegro requires a positive amount.' },
+                        quantity: { type: 'integer', minimum: -2147483648, maximum: 2147483647, description: 'Allegro requires a non-negative quantity.' },
+                        coverImageId: imageId,
+                        categoryId: numericId,
+                        featureValues: { type: 'object', description: 'Keys are numeric PrestaShop feature IDs.', additionalProperties: { type: 'array', maxItems: 1, items: numericId } },
+                        allegro: {
+                            type: 'object', additionalProperties: false,
+                            description: 'Send a category change, description or parameter changes. Parameter changes require parametersCategoryId. For a product parameter, send both productIndex and productId. A null value removes the parameter.',
+                            properties: {
+                                categoryId: { ...text, pattern: '^[a-zA-Z0-9-]{1,64}$' },
+                                description: { ...allegroDescriptionUpdate, description: 'The prepared description must fit within 40,000 bytes.' },
+                                parametersCategoryId: { ...text, maxLength: 64 },
+                                parameters: { type: 'array', minItems: 1, maxItems: 500, items: {
+                                    ...object({ id: numericId, productIndex: { type: 'integer', minimum: 0 }, productId: uuid, value: allegroParameterUpdateValue }),
+                                    additionalProperties: false,
+                                    required: ['id', 'value'],
+                                } },
+                            },
+                        },
                     },
                 } } } },
                 responses: {
@@ -224,7 +231,7 @@ module.exports = {
                 security: [{ cookieAuth: [] }],
                 parameters: [
                     ...['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
-                    { name: 'languageId', in: 'query', required: false, schema: text },
+                    { name: 'languageId', in: 'query', required: false, schema: numericId },
                 ],
                 responses: {
                     200: { description: 'Selectable categories.', content: { 'application/json': { schema: { type: 'array', items: listingOption } } } },
@@ -263,29 +270,12 @@ module.exports = {
                 security: [{ cookieAuth: [] }],
                 parameters: [
                     ...['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
-                    { name: 'imageId', in: 'path', required: true, schema: text },
+                    { name: 'imageId', in: 'path', required: true, schema: imageId },
                 ],
                 responses: {
                     200: { description: 'Photo removed.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MessageResponse' } } } },
                     422: { description: 'Invalid identifier or remote authorization failed.' },
                     502: { description: 'The marketplace did not confirm the image removal.' },
-                },
-            },
-        },
-        '/marketplace-integrations/{id}/listings/synchronize': {
-            post: {
-                tags: ['MarketplaceIntegrations'], summary: 'Synchronize marketplace offer links with local products',
-                description: 'Requires INTEGRATION:UPDATE and PRODUCT:UPDATE. Resolves the channel and credentials from the saved integration and uses its adapter.offers.getListings method. Allegro, ERLI, eMAG and PrestaShop implement offer retrieval; unsupported channels return 400 before the stream starts. Adapter results provide offer IDs, SKU references and pagination; page size is selected by the adapter. ERLI uses POST /products/_search with pages of 200, ascending marketplaceId as a numeric pagination cursor, externalId as the API offer identifier and sku as the product reference. PrestaShop reads products only (not combinations) in pages of 200, matches reference to local SKU and uses the saved externalAccountId as id_shop. Its API key requires GET access to products. Product active and state flags determine publication status. eMAG uses POST /product_offer/read with top-level currentPage and itemsPerPage (100 per page), without a status filter. It maps id to the offer identifier, part_number to the SKU reference, and status 0/1/2 to INACTIVE/ACTIVE/ENDED. part_number_key builds a public catalogue product link for the saved market; the seller website url is not used. eMAG progress also has an unknown total without an extra count request. Its read request retries transient failures up to three times after 1, 2 and 3 seconds (four attempts in total): network/timeouts, invalid response JSON or schema, HTTP 408/5xx and isError=true. Permanent 4xx and HTTP 429 are not retried by the eMAG read helper; rate limiting remains handled by the synchronization service. Progress total is null when the adapter does not provide a total count; successful completion sets it to processed. Creates missing ProductExternalListing links on the integration channel without changing remote offers, product content, legacy flags or content sync status. Refreshes externalUrl, publicationStatus and lastImportedAt on existing valid links without reassigning products or altering existing operation statuses and sent-content versions. New links explicitly use SYNCED for the successful import, with lastSyncedContentVersion and lastSyncedAt left null; no content upload is claimed. Conflicting or deleted links and unknown SKU are reported without reassignment. The existing counter includes refreshed links. Concurrent synchronization runs are not currently prevented. Retries a rate-limited page at most three times after 60, 120 and 180 seconds. Disconnect stops further batches; committed links remain. The stream emits progress, complete, heartbeat and error events. HTTP 200 alone does not confirm success: inspect complete.completed and complete.error. Completion includes counters and the first 20 skipped-offer examples. Allegro profile-only OAuth connections require reauthorization.',
-                security: [{ cookieAuth: [] }],
-                parameters: [{ name: 'id', in: 'path', required: true, schema: uuid }],
-                responses: {
-                    200: { description: 'NDJSON events, one JSON object per line.', content: { 'application/x-ndjson': { schema: { $ref: '#/components/schemas/MarketplaceListingsSyncEvent' } } } },
-                    400: { description: 'Integration is disabled or its adapter does not support listing synchronization yet.' },
-                    401: { description: 'User not authenticated.' },
-                    403: { description: 'Missing INTEGRATION:UPDATE or PRODUCT:UPDATE.' },
-                    404: { description: 'Integration not found.' },
-                    409: { description: 'Integration was deleted, disabled or changed during synchronization.' },
-                    422: { description: 'Invalid integration identifier.' },
                 },
             },
         },

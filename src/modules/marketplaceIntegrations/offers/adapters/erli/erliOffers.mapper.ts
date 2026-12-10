@@ -1,6 +1,6 @@
 import type { ListingPublicationStatus } from '@prisma/client';
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
-import type { MarketplaceListingDetails } from '../../types/offers.types';
+import type { MarketplaceListingDetails } from '../../types/offers.response.types';
 import type { ErliOfferDetails } from './erliOffers.schema';
 
 const buyableProblemLabels: Record<string, string> = {

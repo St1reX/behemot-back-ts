@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
-import type { MarketplaceListingDetails } from '../../types/offers.types';
-import type { AllegroOfferDetails } from './allegroOffers.schema';
+import type { MarketplaceListingDetails, MarketplaceListingImages } from '../../types/offers.response.types';
+import type { AllegroCatalogProduct, AllegroOfferDetails } from './allegroOffers.schema';
 
 export function mapAllegroOfferDetails(offer: AllegroOfferDetails, categoryName: string): MarketplaceListingDetails {
     const products = offer.productSet ?? [];
@@ -45,4 +46,18 @@ export function mapAllegroOfferDetails(offer: AllegroOfferDetails, categoryName:
             ...(offer.validation?.warnings ?? []).map((warning) => ({ type: 'warning' as const, message: warning.userMessage ?? warning.code })),
         ],
     };
+}
+
+export function mapAllegroCatalogCategories(product: AllegroCatalogProduct) {
+    return [product.category, ...(product.category.similar ?? [])].map(({ id, path }) => ({
+        id, name: path?.at(-1)?.name ?? null,
+    }));
+}
+
+export function mapAllegroListingImages(offer: AllegroOfferDetails): MarketplaceListingImages {
+    const images = [...new Set(offer.images ?? [])].map((url) => ({
+        id: createHash('sha256').update(url).digest('hex'),
+        url,
+    }));
+    return { images, coverImageId: images[0]?.id ?? null };
 }

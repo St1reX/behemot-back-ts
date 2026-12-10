@@ -5,9 +5,10 @@ import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceList
 import { AllegroOffersApiClient } from './allegroOffers.apiClient';
 import { AllegroOffersQuerySchema, AllegroPublicationOperationIdSchema } from './allegroOffers.schema';
 import { AllegroAccessTokenProvider } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
-import { mapAllegroOfferDetails } from './allegroOfferDetails.mapper';
-import type { MarketplaceListingUpdate } from '../../schemas/offers.schema';
-import { buildAllegroOfferPatch, loadAllegroEditorOptions, mapAllegroListingImages } from './allegroOfferEditor';
+import { mapAllegroListingImages, mapAllegroOfferDetails } from './allegroOffers.mapper';
+import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
+import { loadAllegroEditorOptions } from './editing/allegroOfferEditOptions';
+import { buildAllegroOfferPatch } from './editing/allegroOfferUpdate';
 
 export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     private static readonly editingOffers = new Set<string>();

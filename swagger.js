@@ -9,6 +9,7 @@ const operationsDocs = require('./src/swagger/docs/operations.docs');
 
 const moduleDocs = [commonDocs, operationsDocs, ...fg.sync('./src/modules/**/docs/*.docs.js').sort().map((file) => require(path.resolve(file)))];
 const documentedPaths = Object.assign({}, ...moduleDocs.map(({ paths = {} }) => paths));
+const documentedSchemas = Object.assign({}, ...moduleDocs.map(({ schemas = {} }) => schemas));
 
 const doc = {
   info: {
@@ -23,7 +24,8 @@ const doc = {
       {},
       ...moduleDocs.map(({ securitySchemes = {} }) => securitySchemes),
     ),
-    schemas: Object.assign({}, ...moduleDocs.map(({ schemas = {} }) => schemas)),
+    // swagger-autogen mutates the schemas supplied to it.
+    schemas: structuredClone(documentedSchemas),
   },
 };
 
@@ -79,7 +81,7 @@ swaggerAutogen(outputFile, endpointsFiles, doc).then(({ success }) => {
   const generatedDocs = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
 
   generatedDocs.paths = documentedPaths;
-  Object.assign(generatedDocs.components.schemas, doc.components.schemas);
+  Object.assign(generatedDocs.components.schemas, documentedSchemas);
 
   fs.writeFileSync(outputFile, JSON.stringify(generatedDocs, null, 2));
   console.log(`Documented ${documentedOperations.size} operations; route coverage is complete.`);

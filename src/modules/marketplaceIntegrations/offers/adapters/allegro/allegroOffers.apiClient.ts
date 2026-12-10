@@ -5,9 +5,10 @@ import type { UploadedFile } from '../../../../../types/upload.types';
 import { readAllegroResponseError } from '../../../providers/allegro/allegro.errors';
 import { requestAllegro } from '../../../providers/allegro/allegro.request';
 import { parseAllegroResponse } from '../../../providers/allegro/allegro.response';
-import type { MarketplaceListingPublication, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingPublication } from '../../types/offers.response.types';
 import {
-    AllegroOfferCategorySchema, AllegroOfferDetailsSchema, AllegroOffersQuerySchema, AllegroOffersSchema,
+    AllegroOfferCategorySchema, AllegroOfferDetailsSchema, AllegroOffersSchema,
     AllegroPublicationOperationIdSchema, AllegroPublicationSchema,
     AllegroCatalogProductSchema, AllegroCategoryParametersSchema, AllegroUploadedImageSchema,
 } from './allegroOffers.schema';
@@ -108,8 +109,7 @@ export class AllegroOffersApiClient {
         }
     }
 
-    static async getOffers(baseUrl: string, accessToken: string, options: MarketplaceListingsPageOptions = {}) {
-        const { limit, offset } = AllegroOffersQuerySchema.parse(options);
+    static getOffers(baseUrl: string, accessToken: string, { limit, offset }: Required<MarketplaceListingsPageOptions>) {
         return requestAllegro(baseUrl, accessToken, 'sale/offers', AllegroOffersSchema, {
             query: { limit: String(limit), offset: String(offset) },
         });

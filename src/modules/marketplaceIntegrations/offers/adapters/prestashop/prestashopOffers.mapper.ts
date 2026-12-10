@@ -1,7 +1,5 @@
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
-import type {
-    MarketplaceListingDetails, MarketplaceListingEditFeatures, MarketplaceListingEditOptions, MarketplaceListingImages, MarketplaceListingOption,
-} from '../../types/offers.types';
+import type { MarketplaceListingDetails, PrestashopListingEditFeatures, PrestashopListingEditOptions, MarketplaceListingImages, MarketplaceListingOption } from '../../types/offers.response.types';
 import type {
     PrestashopCategoryForEdit, PrestashopEditableFeatureValue, PrestashopFeatureValue,
     PrestashopLocalizedText, PrestashopOfferDetails, PrestashopOfferForEdit,
@@ -26,7 +24,7 @@ export function mapPrestashopListingEditOptions(product: PrestashopOfferForEdit,
     languageId?: string;
     quantity: number | null;
     warnings: string[];
-}): MarketplaceListingEditOptions {
+}): PrestashopListingEditOptions {
     const text = (value: PrestashopLocalizedText | null | undefined) => getPrestashopTranslation(value, options.languageId);
     return {
         ...mapPrestashopListingImages(product, baseUrl),
@@ -77,7 +75,7 @@ export function mapPrestashopFeatureOptions(product: PrestashopOfferForEdit, opt
     features: { id: string | null; name: string; values: PrestashopEditableFeatureValue[] }[];
     assignedValues: PrestashopFeatureValue[];
     warnings: string[];
-}): MarketplaceListingEditFeatures {
+}): PrestashopListingEditFeatures {
     const assignedFeatures = product.associations?.product_features ?? [];
     const features = options.features.flatMap(({ id, name, values }) => {
         if (id === null) return [];

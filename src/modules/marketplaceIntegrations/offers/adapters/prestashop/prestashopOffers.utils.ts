@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import type { PrestashopLocalizedText } from './prestashopOffers.schema';
+import type { PrestashopLocalizedText, PrestashopOfferForEdit } from './prestashopOffers.schema';
 
 const polishVatMultiplier = '1.23';
 
@@ -18,4 +18,8 @@ export function getListingLanguage(name: PrestashopLocalizedText) {
 export function getPrestashopTranslation(value: PrestashopLocalizedText | null | undefined, languageId?: string): string {
     if (typeof value === 'string') return value;
     return value?.find((translation) => translation.id === languageId)?.value ?? '';
+}
+
+export function getPrestashopBaseStockId(product: Pick<PrestashopOfferForEdit, 'associations'>) {
+    return product.associations?.stock_availables?.find((stock) => stock.id_product_attribute === '0')?.id;
 }

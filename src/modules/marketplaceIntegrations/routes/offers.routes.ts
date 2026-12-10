@@ -76,11 +76,4 @@ router.delete(
     MarketplaceOffersController.deleteListingImage,
 );
 
-router.post(
-    '/:id/listings/synchronize',
-    requireAuth,
-    ...marketplaceOffersAccess.synchronizeListings,
-    MarketplaceOffersController.synchronizeListings,
-);
-
 export default router;

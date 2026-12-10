@@ -138,15 +138,6 @@ export class MarketplaceAccountsRepository {
         });
     }
 
-    static updateListingSyncResult(id: string, finishedAt: Date, error: string | null) {
-        return prisma.marketplaceIntegration.updateMany({
-            where: { id, deletedAt: null },
-            data: error ? { lastErrorAt: finishedAt, lastErrorMessage: error } : {
-                lastSuccessfulSyncAt: finishedAt, lastErrorAt: null, lastErrorMessage: null,
-            },
-        });
-    }
-
     static updateConfiguration(id: string, configuration: PreparedMarketplaceConfiguration) {
         return prisma.marketplaceIntegration.update({
             where: { id, channel: configuration.channel, deletedAt: null },

@@ -1,0 +1,105 @@
+import type { ListingPublicationStatus } from '@prisma/client';
+import type { AllegroParameterValue } from './offers.request.types';
+
+export interface MarketplaceListingOption {
+    id: string;
+    name: string | null;
+}
+
+export interface MarketplaceListingImages {
+    images: { id: string; url: string }[];
+    coverImageId: string | null;
+}
+
+export interface PrestashopListingEditOptions extends MarketplaceListingImages {
+    title: string;
+    reference: string;
+    ean: string;
+    summary: string;
+    description: string;
+    grossPrice: string;
+    quantity: number | null;
+    categoryId: string | null;
+    languageId: string | null;
+    warnings: string[];
+}
+
+export interface PrestashopListingEditFeatures {
+    features: (MarketplaceListingOption & {
+        valueIds: string[];
+        values: MarketplaceListingOption[];
+    })[];
+    unavailableFeatures: string[];
+    warnings: string[];
+}
+
+export interface MarketplaceListingPublication {
+    publicationStatus: ListingPublicationStatus | null;
+    operationId: string | null;
+    retryAfterMs: number;
+    error: string | null;
+}
+
+export interface MarketplaceListingDetails {
+    externalId: string;
+    title: string;
+    externalReference: string | null;
+    publicationStatus: ListingPublicationStatus;
+    category: { id: string; name: string | null } | null;
+    price: { amount: string; currency: string | null; label?: string } | null;
+    stock: { available: number; unit: string } | null;
+    images: string[];
+    summary: MarketplaceListingDetails['description'] | null;
+    description: { items: ({ type: 'TEXT'; content: string } | { type: 'IMAGE'; url: string })[] }[];
+    parameterGroups: { title: string; parameters: { name: string; values: string[] }[] }[];
+    informationGroups: { title: string; fields: { label: string; value: string }[] }[];
+    messages: { type: 'error' | 'warning'; message: string }[];
+}
+
+interface AllegroParameterCondition {
+    parametersWithValue?: { id: string; oneOfValueIds: string[] }[] | null;
+    parametersWithoutValue?: { id: string }[] | null;
+}
+
+export interface AllegroListingParameter {
+    id: string;
+    name: string;
+    type: string;
+    required: boolean;
+    requiredIf: AllegroParameterCondition | null;
+    displayedIf: AllegroParameterCondition | null;
+    dependsOnParameterId: string | null;
+    unit: string | null;
+    value: AllegroParameterValue | null;
+    displayValue: string;
+    editable: boolean;
+    dictionary: { id: string; value: string; dependsOnValueIds?: string[] | null }[];
+    customValueId: string | null;
+    restrictions: {
+        multipleChoices?: boolean;
+        allowedNumberOfValues?: number;
+        minLength?: number;
+        maxLength?: number;
+        range?: boolean;
+        min?: number;
+        max?: number;
+        precision?: number;
+    };
+}
+
+export interface AllegroListingEditOptions extends MarketplaceListingImages {
+    title: string;
+    reference: string;
+    price: { amount: string; currency: string } | null;
+    quantity: number | null;
+    category: MarketplaceListingOption;
+    categoryOptions: MarketplaceListingOption[];
+    description: MarketplaceListingDetails['description'];
+    warnings: string[];
+    parameterGroups: {
+        label: string;
+        productIndex: number | null;
+        productId: string | null;
+        parameters: AllegroListingParameter[];
+    }[];
+}

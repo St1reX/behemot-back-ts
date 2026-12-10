@@ -3,6 +3,7 @@ import { AllegroValidationMessageSchema } from '../../../providers/allegro/alleg
 
 const imageUrl = z.string().url().refine((value) => /^https?:\/\//i.test(value));
 const reference = z.object({ id: z.string() });
+const publication = z.object({ status: z.enum(['INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED']) });
 const parameterCondition = z.object({
     parametersWithValue: z.array(z.object({ id: z.string(), oneOfValueIds: z.array(z.string()) })).nullish(),
     parametersWithoutValue: z.array(z.object({ id: z.string() })).nullish(),
@@ -60,7 +61,7 @@ export const AllegroPublicationOperationIdSchema = z.string().uuid();
 
 export const AllegroPublicationSchema = z.object({
     id: z.string().min(1),
-    publication: z.object({ status: z.enum(['INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED']) }),
+    publication,
     validation: z.object({ errors: z.array(AllegroValidationMessageSchema).nullish() }).nullish(),
 });
 
@@ -69,7 +70,7 @@ export const AllegroOfferDetailsSchema = z.object({
     name: z.string(),
     external: z.object({ id: z.string().nullish() }).nullish(),
     category: reference,
-    publication: z.object({ status: z.enum(['INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED']) }),
+    publication,
     sellingMode: z.object({
         price: z.object({ amount: z.string(), currency: z.string() }).nullish(),
     }).nullish(),
@@ -113,6 +114,9 @@ export const AllegroOfferDetailsSchema = z.object({
 
 export const AllegroOfferCategorySchema = z.object({ id: z.string(), name: z.string() });
 export type AllegroOfferDetails = z.infer<typeof AllegroOfferDetailsSchema>;
+export type AllegroOfferParameter = z.infer<typeof parameter>;
+export type AllegroCatalogProduct = z.infer<typeof AllegroCatalogProductSchema>;
+export type AllegroCategoryParameter = z.infer<typeof AllegroCategoryParametersSchema>['parameters'][number];
 
 export const AllegroOffersQuerySchema = z.object({
     limit: z.number().int().min(1).max(1000).default(1000),
@@ -125,9 +129,7 @@ export const AllegroOffersQuerySchema = z.object({
 export const AllegroOffersSchema = z.object({
     offers: z.array(z.object({
         id: z.string().min(1).max(255),
-        publication: z.object({
-            status: z.enum(['INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED']),
-        }),
+        publication,
         external: z.object({
             id: z.string().max(100).nullish(),
         }).nullish(),

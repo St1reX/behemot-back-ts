@@ -14,8 +14,4 @@ export const marketplaceOffersAccess = {
         requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.READ}`),
         requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.READ}`),
     ],
-    synchronizeListings: [
-        requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`),
-        requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.UPDATE}`),
-    ],
 };

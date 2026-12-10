@@ -1,12 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
 import { MarketplaceOffersService } from './offers.service';
-import { IdParamsSchema } from '../../../shared/schema/commonSchema';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { errorWinston } from '../../../config/logger/errorWinston';
 import { deleteUploadedFiles, toUploadedFile } from '../../../config/multer';
-import { createNdjsonStream } from '../../../shared/utils/ndjsonStream';
-import type { MarketplaceListingsSyncEvent } from './types/offers.types';
-import { MarketplaceListingCategoriesQuerySchema, MarketplaceListingImageParamsSchema, MarketplaceListingParamsSchema, MarketplaceListingPublicationSchema, MarketplaceListingUpdateSchema, MarketplacePublicationQuerySchema } from './schemas/offers.schema';
+import { MarketplaceListingCategoriesQuerySchema, MarketplaceListingImageParamsSchema, MarketplaceListingParamsSchema, MarketplaceListingPublicationSchema, MarketplacePublicationQuerySchema } from './schemas/offers.schema';
+import { MarketplaceListingUpdateSchema } from './schemas/offersUpdate.schema';
 
 export class MarketplaceOffersController {
     static async getListingPublication(req: Request, res: Response, next: NextFunction) {
@@ -113,27 +111,6 @@ export class MarketplaceOffersController {
             res.status(200).json({ message: 'Usunięto zdjęcie oferty.' });
         } catch (error) {
             next(error);
-        }
-    }
-
-    static async synchronizeListings(req: Request, res: Response, next: NextFunction) {
-        const stream = createNdjsonStream<MarketplaceListingsSyncEvent>(res, { type: 'heartbeat' });
-        try {
-            const { id } = IdParamsSchema.parse(req.params);
-            const result = await MarketplaceOffersService.synchronizeListings(id, req.user!.id, stream.isDisconnected,
-                (progress) => stream.send({ type: 'progress', ...progress }, true));
-            stream.send({ type: 'complete', ...result });
-            stream.end();
-        } catch (error) {
-            if (!stream.isDisconnected()) {
-                if (!res.headersSent) next(error);
-                else {
-                    stream.send({ type: 'error', message: error instanceof AppError ? error.message : 'Nie udało się zakończyć synchronizacji. Zapisane powiązania pozostają w bazie.' });
-                    stream.end();
-                }
-            }
-        } finally {
-            stream.dispose();
         }
     }
 }

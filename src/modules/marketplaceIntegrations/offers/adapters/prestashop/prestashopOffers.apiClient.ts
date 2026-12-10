@@ -1,16 +1,28 @@
-import type { ZodType, ZodTypeDef } from 'zod';
 import { openAsBlob } from 'node:fs';
+import type { z, ZodType, ZodTypeDef } from 'zod';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import { escapeListingText } from '../../../../productListingTemplate/utils/rendering/listingHtml';
 import type { UploadedFile } from '../../../../../types/upload.types';
+import type { PrestashopConnectionSchema } from '../../../providers/prestashop/prestashopConnection.schema';
 import { requestPrestashop } from '../../../providers/prestashop/prestashop.request';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
-import type { PrestashopOfferChanges } from './types/prestashopOffers.request.types';
 import {
     PrestashopEditableFeatureValuesSchema, PrestashopLanguagesSchema, PrestashopOfferCategoriesSchema, PrestashopOfferCategorySchema, PrestashopOfferDetailsSchema,
-    PrestashopOfferForEditSchema, PrestashopOfferPublicationSchema, PrestashopOffersQuerySchema, PrestashopOffersSchema, PrestashopOfferStockSchema,
+    PrestashopOfferForEditSchema, PrestashopOfferPublicationSchema, PrestashopOffersSchema, PrestashopOfferStockSchema,
     PrestashopProductFeaturesSchema, PrestashopProductFeatureValuesSchema,
 } from './prestashopOffers.schema';
+
+export type PrestashopOfferConnection = z.infer<typeof PrestashopConnectionSchema> & { shopId: string };
+
+export interface PrestashopOfferChanges {
+    fields: Partial<Record<'reference' | 'ean13' | 'price', string>>;
+    translations: Partial<Record<'name' | 'description_short' | 'description', string>>;
+    languageId?: string;
+    coverImageId?: string;
+    categoryId?: string;
+    categories?: string[];
+    features?: { id: string; id_feature_value: string }[];
+}
 
 export class PrestashopOffersApiClient {
     static updateOfferActive(baseUrl: string, apiKey: string, shopId: string, externalId: string, active: boolean) {
@@ -114,8 +126,7 @@ export class PrestashopOffersApiClient {
         });
     }
 
-    static async getOffers(baseUrl: string, apiKey: string, shopId: string, options: MarketplaceListingsPageOptions = {}) {
-        const { limit, offset } = PrestashopOffersQuerySchema.parse(options);
+    static getOffers(baseUrl: string, apiKey: string, shopId: string, { limit, offset }: Required<MarketplaceListingsPageOptions>) {
         return requestPrestashop(baseUrl, apiKey, 'products', PrestashopOffersSchema, {
             shopId,
             query: { display: '[id,reference,active,state]', sort: '[id_ASC]', limit: `${offset},${limit}` },

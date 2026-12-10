@@ -1,5 +1,5 @@
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
-import type { MarketplaceListingDetails } from '../../types/offers.types';
+import type { MarketplaceListingDetails } from '../../types/offers.response.types';
 import type { EmagOfferCategory, EmagOfferDetails } from './emagOffers.schema';
 import { Prisma, type ListingPublicationStatus } from '@prisma/client';
 
