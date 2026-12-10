@@ -82,9 +82,15 @@ export interface EmagListingEditOptions {
         title: string;
         description: string;
         images: string[] | null;
-        parameters: EmagListingParameter[];
-        categoryName: string | null;
+        canLoadParameters: boolean;
     } | null;
+    warnings: string[];
+}
+
+export interface EmagListingEditFeatures {
+    version: string;
+    parameters: EmagListingParameter[];
+    categoryName: string | null;
     warnings: string[];
 }
 

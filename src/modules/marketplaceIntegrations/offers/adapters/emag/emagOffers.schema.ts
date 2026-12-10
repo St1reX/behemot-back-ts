@@ -26,16 +26,25 @@ const validationStatuses = z.union([validationStatus, z.array(validationStatus)]
 const imageUrl = z.string().url().refine((value) => /^https?:\/\//i.test(value));
 
 export const emagMaxStock = 65_535;
-export const emagMaxProductId = 16_777_215;
+export const emagWarehouseId = 1;
 const warehouseId = identifier.pipe(z.coerce.number().int().positive().safe());
+const count = z.union([z.number(), z.string().regex(/^\d+$/).transform(Number)]);
 const stockItem = z.object({
     warehouse_id: warehouseId,
-    value: z.number().int().min(0).max(emagMaxStock),
+    value: count.pipe(z.number().int().min(0).max(emagMaxStock)),
 });
+const handlingTimeDays = count.pipe(z.number().int().min(0).max(255));
 const handlingTimeItem = z.object({
     warehouse_id: warehouseId,
-    value: z.number().int().min(0).max(255),
+    value: handlingTimeDays,
 });
+const numericKey = z.string().regex(/^\d+$/);
+const handlingTime = z.union([
+    z.array(handlingTimeItem),
+    z.record(numericKey, handlingTimeItem).transform(Object.values),
+    handlingTimeItem.transform((item) => [item]),
+    handlingTimeDays.transform((value) => [{ warehouse_id: emagWarehouseId, value }]),
+]).nullish();
 const sourceLanguage = z.enum([
     'en_GB', 'ro_RO', 'pl_PL', 'bg_BG', 'hu_HU', 'de_DE', 'it_IT', 'fr_FR',
     'es_ES', 'nl_NL', 'cs_CZ', 'ru_RU', 'el_GR', 'lt_LT', 'sk_SK', 'uk_UA',
@@ -64,10 +73,10 @@ export const EmagOfferDetailsSchema = EmagResponseSchema.extend({
         currency: z.string().regex(/^[A-Z]{3}$/).nullish(),
         vat_id: z.union([z.number().int().nonnegative(), z.string().regex(/^\d+$/)]).transform(String).nullish(),
         status: z.union([z.literal(0), z.literal(1), z.literal(2)]),
-        general_stock: z.number().int().nullish(),
-        estimated_stock: z.number().int().nullish(),
-        stock: z.array(stockItem).nullish().catch(null),
-        handling_time: z.array(handlingTimeItem).nullish().catch(null),
+        general_stock: count.pipe(z.number().int()).nullish(),
+        estimated_stock: count.pipe(z.number().int()).nullish(),
+        stock: z.union([z.array(stockItem), z.record(numericKey, stockItem).transform(Object.values)]).nullish().catch(null),
+        handling_time: handlingTime.catch(null),
         family: z.object({ id: identifier }).nullish().catch(null),
         images: z.array(z.object({
             url: imageUrl,

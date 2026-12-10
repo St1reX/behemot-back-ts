@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ZodType, ZodTypeDef } from 'zod';
+import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import { throwEmagError } from './emag.errors';
 import { parseEmagResponse } from './emag.response';
 import { withEmagReadRetry } from './emag.retry';
@@ -7,6 +8,8 @@ import { withEmagReadRetry } from './emag.retry';
 type RequestOptions = {
     retryRead?: boolean;
     throttle?: boolean;
+    includeErrorMessages?: boolean;
+    signal?: AbortSignal;
 };
 
 export async function requestEmag<T extends { isError: boolean }>(
@@ -15,7 +18,8 @@ export async function requestEmag<T extends { isError: boolean }>(
 ) {
     const send = async () => {
         // eMAG allows three requests per second across non-order resources.
-        if (options.throttle !== false) await delay(350);
+        if (options.throttle !== false) await delay(350, undefined, { signal: options.signal });
+        const timeout = AbortSignal.timeout(10_000);
         const response = await fetch(new URL(path, baseUrl), {
             method: 'POST',
             headers: {
@@ -25,16 +29,18 @@ export async function requestEmag<T extends { isError: boolean }>(
                 'User-Agent': 'Behemot/1.0',
             },
             body: JSON.stringify(body),
-            signal: AbortSignal.timeout(10_000),
+            signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
             redirect: 'error',
         });
-        return parseEmagResponse(response, schema);
+        return parseEmagResponse(response, schema, options.includeErrorMessages);
     };
 
-    if (options.retryRead) return withEmagReadRetry(send);
     try {
-        return await send();
+        return options.retryRead ? await withEmagReadRetry(send, options.signal) : await send();
     } catch (error) {
+        if (options.signal?.aborted) {
+            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 504, 'eMAG nie odpowiedział w wyznaczonym czasie.');
+        }
         throwEmagError(error);
     }
 }

@@ -3,7 +3,7 @@ import type { UploadedFile } from '../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../providers/types/marketplaceConnection.types';
 import type { MarketplaceListingUpdate } from './offers.request.types';
 import type {
-    AllegroListingEditOptions, EmagListingEditOptions, ErliListingEditOptions, MarketplaceListingDetails, MarketplaceListingImages, MarketplaceListingOption,
+    AllegroListingEditOptions, EmagListingEditFeatures, EmagListingEditOptions, ErliListingEditOptions, MarketplaceListingDetails, MarketplaceListingImages, MarketplaceListingOption,
     MarketplaceListingPublication, PrestashopListingEditFeatures, PrestashopListingEditOptions,
 } from './offers.response.types';
 
@@ -13,7 +13,7 @@ export interface MarketplaceOffersAdapter {
     getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string):
         Promise<PrestashopListingEditOptions | AllegroListingEditOptions | ErliListingEditOptions | EmagListingEditOptions>;
     getListingEditCategories?(context: MarketplaceConnectionContext, languageId?: string): Promise<MarketplaceListingOption[]>;
-    getListingEditFeatures?(context: MarketplaceConnectionContext, externalId: string): Promise<PrestashopListingEditFeatures>;
+    getListingEditFeatures?(context: MarketplaceConnectionContext, externalId: string): Promise<PrestashopListingEditFeatures | EmagListingEditFeatures>;
     updateListing?(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate):
         Promise<void | MarketplaceListingDetails>;
     updateListingImage?(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages>;

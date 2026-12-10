@@ -4,7 +4,7 @@ import { EmagResponseSchema } from '../../../providers/emag/emag.response';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
 import {
     EmagOfferCategorySchema, EmagOfferDetailsSchema, EmagOfferIdSchema,
-    EmagOffersSchema, EmagVatRatesSchema, emagMaxProductId, type EmagOfferPatch, type EmagProductSave,
+    EmagOffersSchema, EmagVatRatesSchema, type EmagOfferPatch, type EmagProductSave,
 } from './emagOffers.schema';
 
 export class EmagOffersApiClient {
@@ -15,17 +15,15 @@ export class EmagOffersApiClient {
 
     static async updateProduct(baseUrl: string, username: string, password: string, externalId: string, product: EmagProductSave) {
         const id = EmagOfferIdSchema.parse(externalId);
-        if (id > emagMaxProductId) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Identyfikator oferty przekracza zakres zapisu dokumentacji eMAG.');
-        }
-        await requestEmag(baseUrl, username, password, 'product_offer/save', { data: [{ id, ...product }] }, EmagResponseSchema);
+        await requestEmag(baseUrl, username, password, 'product_offer/save',
+            { data: [{ id, ...product }] }, EmagResponseSchema, { includeErrorMessages: true });
     }
 
-    static async getOffer(baseUrl: string, username: string, password: string, externalId: string) {
+    static async getOffer(baseUrl: string, username: string, password: string, externalId: string, signal?: AbortSignal) {
         const id = EmagOfferIdSchema.parse(externalId);
         // Read filters belong at the top level of the request body.
         const { results } = await requestEmag(baseUrl, username, password, 'product_offer/read',
-            { id, currentPage: 1, itemsPerPage: 2 }, EmagOfferDetailsSchema, { retryRead: true });
+            { id, currentPage: 1, itemsPerPage: 2 }, EmagOfferDetailsSchema, { retryRead: true, signal });
         if (results.length === 0) {
             throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono oferty w eMAG.');
         }
@@ -35,23 +33,28 @@ export class EmagOffersApiClient {
         return results[0];
     }
 
-    static getCategory(baseUrl: string, username: string, password: string, categoryId: string, valuesCurrentPage = 1, valuesPerPage = 1) {
+    static getCategory(baseUrl: string, username: string, password: string, categoryId: string, valuesCurrentPage = 1, valuesPerPage = 1, signal?: AbortSignal) {
         return requestEmag(baseUrl, username, password, 'category/read?language=PL',
-            { id: Number(categoryId), currentPage: 1, itemsPerPage: 1, valuesCurrentPage, valuesPerPage }, EmagOfferCategorySchema, { retryRead: true });
+            { id: Number(categoryId), currentPage: 1, itemsPerPage: 1, valuesCurrentPage, valuesPerPage }, EmagOfferCategorySchema, { retryRead: true, signal });
     }
 
-    static async getCategoryForEditing(baseUrl: string, username: string, password: string, categoryId: string) {
+    static async getCategoryForEditing(baseUrl: string, username: string, password: string, categoryId: string, signal: AbortSignal) {
         const valuesPerPage = 100;
-        const firstPage = await this.getCategory(baseUrl, username, password, categoryId, 1, valuesPerPage);
+        const firstPage = await this.getCategory(baseUrl, username, password, categoryId, 1, valuesPerPage, signal);
         const category = firstPage.results.find(({ id }) => id === categoryId);
-        if (!category?.characteristics) return category ?? null;
+        if (!category?.characteristics) return { category: category ?? null, incomplete: false };
 
         const dictionaries = new Map(category.characteristics
             .filter(({ allow_new_value }) => allow_new_value !== true)
             .map(({ id, values }) => [id, new Set(values ?? [])]));
         let nextPageNeeded = [...dictionaries.values()].some((values) => values.size >= valuesPerPage);
-        for (let page = 2; nextPageNeeded; page++) {
-            const response = await this.getCategory(baseUrl, username, password, categoryId, page, valuesPerPage);
+        for (let page = 2; nextPageNeeded && !signal.aborted; page++) {
+            const response = await this.getCategory(baseUrl, username, password, categoryId, page, valuesPerPage, signal)
+                .catch((error: unknown) => {
+                    if (signal.aborted || (error instanceof AppError && error.statusCode === 429)) return null;
+                    throw error;
+                });
+            if (!response) break;
             const characteristics = response.results.find(({ id }) => id === categoryId)?.characteristics ?? [];
             nextPageNeeded = false;
             for (const { id, values } of characteristics) {
@@ -63,11 +66,14 @@ export class EmagOffersApiClient {
             }
         }
         return {
-            ...category,
-            characteristics: category.characteristics.map((field) => {
-                const dictionary = dictionaries.get(field.id);
-                return dictionary ? { ...field, values: [...dictionary] } : field;
-            }),
+            category: {
+                ...category,
+                characteristics: category.characteristics.map((field) => {
+                    const dictionary = dictionaries.get(field.id);
+                    return dictionary ? { ...field, values: [...dictionary] } : field;
+                }),
+            },
+            incomplete: nextPageNeeded,
         };
     }
 
@@ -76,8 +82,8 @@ export class EmagOffersApiClient {
             { currentPage: offset / limit + 1, itemsPerPage: limit }, EmagOffersSchema, { retryRead: true });
     }
 
-    static async getVatRate(baseUrl: string, username: string, password: string, vatId: string) {
-        const { results } = await requestEmag(baseUrl, username, password, 'vat/read', {}, EmagVatRatesSchema, { retryRead: true });
+    static async getVatRate(baseUrl: string, username: string, password: string, vatId: string, signal?: AbortSignal) {
+        const { results } = await requestEmag(baseUrl, username, password, 'vat/read', {}, EmagVatRatesSchema, { retryRead: true, signal });
         return results.find((rate) => rate.vat_id === vatId)?.vat_rate ?? null;
     }
 }

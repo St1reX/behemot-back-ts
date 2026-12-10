@@ -3,42 +3,41 @@ import { AppError, ErrorNames } from '../../../../../../errors/errorHandler';
 import { hasListingText, sanitizeListingHtml } from '../../../../../productListingTemplate/utils/rendering/listingHtml';
 import type { EmagDocumentationUpdate } from '../../../types/offers.request.types';
 import type { EmagListingEditOptions, EmagListingParameter } from '../../../types/offers.response.types';
-import { emagMaxProductId, type EmagOfferCategory, type EmagOfferDetails, type EmagOfferPatch, type EmagProductSave } from '../emagOffers.schema';
-import { getEmagCurrencyType, type EmagMarket } from './emagOfferUpdate';
+import { emagWarehouseId, type EmagOfferCategory, type EmagOfferDetails, type EmagOfferPatch, type EmagProductSave } from '../emagOffers.schema';
+import { getEmagCurrencyType, getEmagOfferStock, type EmagMarket } from './emagOfferUpdate';
 
 export function getEmagDocumentationOfferData(offer: EmagOfferDetails, market: EmagMarket) {
     if (offer.ownership !== true) {
         return { error: 'eMAG nie potwierdził prawa sprzedawcy do aktualizacji dokumentacji produktu.' };
     }
-    if (Number(offer.id) > emagMaxProductId) {
-        return { error: 'Identyfikator oferty przekracza zakres zapisu dokumentacji eMAG.' };
-    }
     const salePrice = Number(offer.sale_price);
     const vatId = Number(offer.vat_id);
     const currencyType = getEmagCurrencyType(offer.currency, market);
-    const stock = offer.stock;
     if (!(salePrice > 0) || !Number.isFinite(salePrice) || offer.vat_id == null || !Number.isSafeInteger(vatId)
-        || currencyType === null || !stock?.length || offer.handling_time == null
-        || new Set(stock.map(({ warehouse_id }) => warehouse_id)).size !== stock.length
+        || currencyType === null) {
+        return { error: 'Do zapisu dokumentacji eMAG potrzebna jest aktualna cena, waluta i identyfikator stawki VAT oferty.' };
+    }
+    const stock = getEmagOfferStock(offer);
+    if (!stock.length || new Set(stock.map(({ warehouse_id }) => warehouse_id)).size !== stock.length
         || (offer.general_stock != null && offer.general_stock !== stock.reduce((total, { value }) => total + value, 0))) {
-        return { error: 'eMAG wymaga aktualnej ceny, stawki VAT, stanu magazynów i czasu realizacji, aby zapisać treść produktu.' };
+        return { error: 'Do zapisu dokumentacji eMAG potrzebne są aktualne stany poszczególnych magazynów. Brakuje ich w odpowiedzi eMAG albo ich suma różni się od łącznego stanu oferty.' };
     }
     return {
         data: {
             status: offer.status, sale_price: salePrice, currency_type: currencyType, vat_id: vatId,
-            stock, handling_time: offer.handling_time, source_language: offer.source_language ?? undefined,
+            stock, source_language: offer.source_language ?? undefined,
         },
     };
 }
 
-function getDocumentationVersion(offer: EmagOfferDetails) {
+export function getEmagDocumentationVersion(offer: EmagOfferDetails) {
     return createHash('sha256').update(JSON.stringify([
         offer.category_id, offer.source_language, offer.name, offer.description, offer.images, offer.characteristics,
         offer.validation_status.map(({ value }) => value),
     ])).digest('hex');
 }
 
-function getCategoryParameters(offer: EmagOfferDetails, category: EmagOfferCategory | null): EmagListingParameter[] {
+export function getEmagCategoryParameters(offer: EmagOfferDetails, category: EmagOfferCategory | null): EmagListingParameter[] {
     const currentValues = new Map<string, NonNullable<EmagOfferDetails['characteristics']>>();
     for (const entry of offer.characteristics ?? []) {
         const values = currentValues.get(entry.id) ?? [];
@@ -70,27 +69,27 @@ function getCategoryParameters(offer: EmagOfferDetails, category: EmagOfferCateg
     });
 }
 
-export function getEmagDocumentationOptions(offer: EmagOfferDetails, category: EmagOfferCategory | null): NonNullable<EmagListingEditOptions['documentation']> {
+export function getEmagDocumentationOptions(offer: EmagOfferDetails): NonNullable<EmagListingEditOptions['documentation']> {
     const images = offer.images == null ? null : [
         ...offer.images.filter(({ display_type }) => display_type === 1),
         ...offer.images.filter(({ display_type }) => display_type !== 1),
     ];
     return {
-        version: getDocumentationVersion(offer),
+        version: getEmagDocumentationVersion(offer),
         title: offer.name ?? '',
         description: sanitizeListingHtml(offer.description ?? '', true, ['h1']),
         images: images && [...new Set(images.map(({ url }) => url))],
-        parameters: getCategoryParameters(offer, category),
-        categoryName: category?.name ?? null,
+        canLoadParameters: Boolean(offer.category_id && offer.characteristics != null),
     };
 }
 
 export function buildEmagProductSave(
     offer: EmagOfferDetails, category: EmagOfferCategory | null, input: EmagDocumentationUpdate, sales: EmagOfferPatch, market: EmagMarket,
+    incompleteDictionary = false,
 ): EmagProductSave | null {
     const current = getEmagDocumentationOfferData(offer, market);
     if (!current.data) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, current.error);
-    const options = getEmagDocumentationOptions(offer, category);
+    const options = getEmagDocumentationOptions(offer);
     if (input.version !== options.version) {
         throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Dokumentacja produktu zmieniła się w eMAG. Otwórz edytor ponownie.');
     }
@@ -116,7 +115,7 @@ export function buildEmagProductSave(
         }
     }
     if (parameters) {
-        const fields = new Map(options.parameters.map((field) => [`${field.id}:${field.tag ?? ''}`, field]));
+        const fields = new Map(getEmagCategoryParameters(offer, category).map((field) => [`${field.id}:${field.tag ?? ''}`, field]));
         const seen = new Set<string>();
         const changes = new Map<string, NonNullable<EmagProductSave['characteristics']>>();
         for (const { id, tag, values } of parameters) {
@@ -129,8 +128,14 @@ export function buildEmagProductSave(
             if (!field?.editable) {
                 throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Co najmniej jeden parametr eMAG jest niedostępny do edycji w tej kategorii.');
             }
-            if ((!field.multiple && values.length !== 1) || new Set(values).size !== values.length
-                || (!field.allowCustomValues && values.some((value) => !field.dictionary.includes(value) && !field.values.includes(value)))) {
+            if (!field.allowCustomValues && values.some((value) => !field.dictionary.includes(value) && !field.values.includes(value))) {
+                if (incompleteDictionary) {
+                    throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502,
+                        `Nie udało się potwierdzić wartości parametru „${field.name}”. eMAG udostępnił tylko część słownika.`);
+                }
+                throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Podaj dozwolone wartości parametru „${field.name}”.`);
+            }
+            if ((!field.multiple && values.length !== 1) || new Set(values).size !== values.length) {
                 throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Podaj różne, dozwolone wartości parametru „${field.name}”.`);
             }
             if (JSON.stringify([...values].sort()) !== JSON.stringify([...field.values].sort())) {
@@ -155,6 +160,7 @@ export function buildEmagProductSave(
         ...current.data,
         ...documentation,
         sale_price: sales.sale_price ?? current.data.sale_price,
+        handling_time: offer.handling_time?.length ? offer.handling_time : [{ warehouse_id: emagWarehouseId, value: 0 }],
         stock: updatedStock ? current.data.stock.map((entry) => entry.warehouse_id === updatedStock.warehouse_id ? updatedStock : entry) : current.data.stock,
     };
 }

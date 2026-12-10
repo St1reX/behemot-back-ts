@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { AppError, ErrorNames } from '../../../../../../errors/errorHandler';
 import type { MarketplaceListingUpdate } from '../../../types/offers.request.types';
 import { mapEmagGrossPrice } from '../emagOffers.mapper';
-import { emagMaxStock, type EmagOfferDetails, type EmagOfferPatch } from '../emagOffers.schema';
+import { emagMaxStock, emagWarehouseId, type EmagOfferDetails, type EmagOfferPatch } from '../emagOffers.schema';
 
 const marketCurrencies = { RO: 'RON', BG: 'EUR', HU: 'HUF' };
 export type EmagMarket = keyof typeof marketCurrencies;
@@ -20,12 +20,25 @@ function getEditablePrice(offer: EmagOfferDetails, vatRate: string | null, marke
         : null;
 }
 
+export function getEmagOfferStock(offer: EmagOfferDetails) {
+    const total = offer.general_stock;
+    if (total != null && total >= 0 && total <= emagMaxStock
+        && (!offer.stock?.length || (offer.stock.length === 1 && offer.stock[0].warehouse_id === emagWarehouseId))) {
+        return [{ warehouse_id: emagWarehouseId, value: total }];
+    }
+    return offer.stock ?? [];
+}
+
+function getEmagWarehouseQuantity(offer: EmagOfferDetails) {
+    return getEmagOfferStock(offer).find(({ warehouse_id }) => warehouse_id === emagWarehouseId)?.value ?? null;
+}
+
 export function getEmagOfferEditOptions(offer: EmagOfferDetails, vatRate: string | null, market: EmagMarket) {
     const warnings: string[] = [];
     const price = getEditablePrice(offer, vatRate, market);
-    const quantity = offer.stock?.length === 1 ? offer.stock[0].value : null;
+    const quantity = getEmagWarehouseQuantity(offer);
     if (!price) warnings.push('Edycja ceny wymaga aktualnej ceny, obsługiwanej waluty i stawki VAT oferty.');
-    if (quantity === null) warnings.push('Edycja stanu jest dostępna, gdy eMAG zwraca stan jednego magazynu sprzedawcy.');
+    if (quantity === null) warnings.push('eMAG nie udostępnił stanu magazynu nr 1 dla tej oferty.');
     return { price, quantity, warnings };
 }
 
@@ -55,11 +68,11 @@ export function buildEmagOfferPatch(offer: EmagOfferDetails, input: MarketplaceL
         if (quantity < 0 || quantity > emagMaxStock) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Podaj stan magazynowy eMAG od 0 do ${emagMaxStock}.`);
         }
-        if (offer.stock?.length !== 1) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'eMAG nie zwrócił stanu pojedynczego magazynu dla tej oferty.');
+        const currentQuantity = getEmagWarehouseQuantity(offer);
+        if (currentQuantity === null) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'eMAG nie udostępnił stanu magazynu nr 1 dla tej oferty.');
         }
-        const [{ warehouse_id, value }] = offer.stock;
-        if (quantity !== value) patch.stock = [{ warehouse_id, value: quantity }];
+        if (quantity !== currentQuantity) patch.stock = [{ warehouse_id: emagWarehouseId, value: quantity }];
     }
     if (!emag && Object.keys(patch).length === 0) {
         throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazane wartości są już zapisane w ofercie eMAG.');
@@ -72,6 +85,6 @@ export function confirmsEmagOfferPatch(current: EmagOfferDetails, previous: Emag
         && (current.sale_price == null || !new Prisma.Decimal(current.sale_price).eq(patch.sale_price)
             || current.currency !== previous.currency || current.vat_id !== previous.vat_id)) return false;
     return patch.stock?.every(({ warehouse_id, value }) =>
-        current.stock?.some((entry) => entry.warehouse_id === warehouse_id && entry.value === value),
+        getEmagOfferStock(current).some((entry) => entry.warehouse_id === warehouse_id && entry.value === value),
     ) ?? true;
 }
