@@ -53,7 +53,7 @@
     },
     {
       "name": "MarketplaceIntegrations",
-      "description": "Marketplace accounts and configuration. Credentials and settings are never returned."
+      "description": "Marketplace accounts and configuration. Credentials and connection metadata are never returned."
     },
     {
       "name": "Producers",
@@ -6235,6 +6235,248 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/marketplace-integrations/{id}/publication-defaults": {
+      "get": {
+        "tags": [
+          "MarketplaceIntegrations"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "summary": "Get account publication defaults",
+        "description": "Requires INTEGRATION:READ. Returns an empty defaults object for accounts that have not been configured.",
+        "responses": {
+          "200": {
+            "description": "Account publication defaults.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplacePublicationDefaults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "User not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing INTEGRATION:READ.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Integration account not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "MarketplaceIntegrations"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "summary": "Update account publication defaults",
+        "description": "Requires INTEGRATION:READ and INTEGRATION:UPDATE. Send only changed fields. A null value clears a default. Changes are saved for this account and do not update marketplace offers.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketplacePublicationDefaults"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated account publication defaults.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplacePublicationDefaults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "User not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing integration privileges.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Integration account not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The channel does not match the account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid publication defaults.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
                 }
               }
             }
@@ -16644,6 +16886,135 @@
             }
           }
         }
+      },
+      "MarketplacePublicationDefaults": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "ALLEGRO"
+                ]
+              },
+              "defaults": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "shippingRateId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
+                  },
+                  "returnPolicyId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
+                  }
+                }
+              }
+            },
+            "required": [
+              "channel",
+              "defaults"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "EMAG"
+                ]
+              },
+              "defaults": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "vatId": {
+                    "type": "string",
+                    "nullable": true,
+                    "pattern": "^\\d{1,15}$"
+                  },
+                  "handlingTimeDays": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255,
+                    "nullable": true
+                  }
+                }
+              }
+            },
+            "required": [
+              "channel",
+              "defaults"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "ERLI"
+                ]
+              },
+              "defaults": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "dispatchTimeDays": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "nullable": true
+                  }
+                }
+              }
+            },
+            "required": [
+              "channel",
+              "defaults"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "PRESTASHOP"
+                ]
+              },
+              "defaults": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "languageId": {
+                    "type": "string",
+                    "nullable": true,
+                    "pattern": "^[1-9]\\d{0,15}$"
+                  },
+                  "categoryId": {
+                    "type": "string",
+                    "nullable": true,
+                    "pattern": "^[1-9]\\d{0,15}$"
+                  }
+                }
+              }
+            },
+            "required": [
+              "channel",
+              "defaults"
+            ],
+            "additionalProperties": false
+          }
+        ]
       },
       "ConnectionCheckResponse": {
         "type": "object",

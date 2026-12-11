@@ -1,10 +1,33 @@
 import { NextFunction, Request, Response } from 'express';
 import { MarketplaceAccountsService } from './accounts.service';
-import { MarketplaceChannelParamsSchema } from './schemas/accounts.schema';
+import { MarketplaceChannelParamsSchema, MarketplacePublicationDefaultsSchema } from './schemas/accounts.schema';
 import { IdParamsSchema } from '../../../shared/schema/commonSchema';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 
 export class MarketplaceAccountsController {
+    static async getPublicationDefaults(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id } = IdParamsSchema.parse(req.params);
+            const settings = await MarketplaceAccountsService.getPublicationDefaults(id);
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(200).json(settings);
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    static async updatePublicationDefaults(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id } = IdParamsSchema.parse(req.params);
+            const input = MarketplacePublicationDefaultsSchema.parse(req.body);
+            const settings = await MarketplaceAccountsService.updatePublicationDefaults(id, input);
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(200).json(settings);
+        } catch (error) {
+            next(error);
+        }
+    }
+
     static async checkMarketplaceConnection(
         req: Request,
         res: Response<Awaited<ReturnType<typeof MarketplaceAccountsService.checkConnection>>>,

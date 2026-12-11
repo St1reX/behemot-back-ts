@@ -3,6 +3,20 @@ const { object, text, uuid } = require('../../../../swagger/docs/crudDocs');
 const nullableText = { ...text, nullable: true };
 const date = { type: 'string', format: 'date-time' };
 const nullableDate = { ...date, nullable: true };
+const nullableUuid = { ...uuid, nullable: true };
+const prestashopId = { ...nullableText, pattern: '^[1-9]\\d{0,15}$' };
+const days = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, nullable: true };
+const publicationDefaultFields = {
+    ALLEGRO: { shippingRateId: nullableUuid, returnPolicyId: nullableUuid },
+    EMAG: { vatId: { ...nullableText, pattern: '^\\d{1,15}$' }, handlingTimeDays: { ...days, maximum: 255 } },
+    ERLI: { dispatchTimeDays: days },
+    PRESTASHOP: { languageId: prestashopId, categoryId: prestashopId },
+};
+const publicationDefaultsContent = { 'application/json': { schema: { $ref: '#/components/schemas/MarketplacePublicationDefaults' } } };
+const publicationDefaultsAccess = {
+    tags: ['MarketplaceIntegrations'], security: [{ cookieAuth: [] }],
+    parameters: [{ name: 'id', in: 'path', required: true, schema: uuid }],
+};
 const marketplaceIntegration = object({
     id: uuid,
     name: text,
@@ -23,7 +37,7 @@ const marketplaceIntegration = object({
 });
 
 module.exports = {
-    tags: [{ name: 'MarketplaceIntegrations', description: 'Marketplace accounts and configuration. Credentials and settings are never returned.' }],
+    tags: [{ name: 'MarketplaceIntegrations', description: 'Marketplace accounts and configuration. Credentials and connection metadata are never returned.' }],
     schemas: {
         AllegroAuthorization: {
             type: 'object', additionalProperties: false, required: ['baseUrl', 'clientId', 'clientSecret'],
@@ -60,6 +74,12 @@ module.exports = {
             },
         },
         MarketplaceIntegration: marketplaceIntegration,
+        MarketplacePublicationDefaults: {
+            oneOf: Object.entries(publicationDefaultFields).map(([channel, properties]) => ({
+                ...object({ channel: { ...text, enum: [channel] }, defaults: { type: 'object', additionalProperties: false, properties } }),
+                additionalProperties: false,
+            })),
+        },
         ConnectionCheckResponse: object({
             integration: { $ref: '#/components/schemas/MarketplaceIntegration' },
             error: { type: 'string', nullable: true, description: 'Safe connection failure description, or null on success.' },
@@ -108,6 +128,31 @@ module.exports = {
                     303: { description: 'Redirect to the frontend integrations page with connected, cancelled or error result.', headers: { Location: { schema: { type: 'string', format: 'uri' } } } },
                     401: { description: 'User not authenticated.' },
                     403: { description: 'Missing INTEGRATION:CREATE or INTEGRATION:UPDATE privilege.' },
+                },
+            },
+        },
+        '/marketplace-integrations/{id}/publication-defaults': {
+            get: {
+                ...publicationDefaultsAccess, summary: 'Get account publication defaults',
+                description: 'Requires INTEGRATION:READ. Returns an empty defaults object for accounts that have not been configured.',
+                responses: {
+                    200: { description: 'Account publication defaults.', content: publicationDefaultsContent },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing INTEGRATION:READ.' },
+                    404: { description: 'Integration account not found.' },
+                },
+            },
+            patch: {
+                ...publicationDefaultsAccess, summary: 'Update account publication defaults',
+                description: 'Requires INTEGRATION:READ and INTEGRATION:UPDATE. Send only changed fields. A null value clears a default. Changes are saved for this account and do not update marketplace offers.',
+                requestBody: { required: true, content: publicationDefaultsContent },
+                responses: {
+                    200: { description: 'Updated account publication defaults.', content: publicationDefaultsContent },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing integration privileges.' },
+                    404: { description: 'Integration account not found.' },
+                    409: { description: 'The channel does not match the account.' },
+                    422: { description: 'Invalid publication defaults.' },
                 },
             },
         },

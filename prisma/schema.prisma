@@ -84,9 +84,10 @@ model MarketplaceIntegration {
   encryptedPassword     String?
   accessTokenExpiresAt  DateTime?
 
-  baseUrl  String?
-  market   String?
-  settings Json?
+  baseUrl             String?
+  market              String?
+  settings            Json?
+  publicationDefaults Json?
 
   isEnabled Boolean                      @default(true)
   status    MarketplaceIntegrationStatus @default(PENDING)

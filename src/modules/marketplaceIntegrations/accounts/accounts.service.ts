@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { MarketplaceIntegrationChannel, MarketplaceIntegrationStatus, OperationStatus } from '@prisma/client';
 import { createAuditLog } from '../../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../../shared/constants/actions';
@@ -7,9 +8,52 @@ import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { decryptSecret } from '../../../shared/utils/secretEncryption';
 import { createMarketplaceAdapter } from '../marketplaceAdapter.factory';
 import { MarketplaceAccountsRepository } from './repositories/accounts.repository';
+import { MarketplacePublicationDefaultsSchema } from './schemas/accounts.schema';
+import type { MarketplacePublicationDefaultsUpdate } from './types/accounts.request.types';
 import type { MarketplaceAccountData, PreparedMarketplaceConfiguration } from './types/accounts.types';
 
 export class MarketplaceAccountsService {
+    static async getPublicationDefaults(integrationId: string) {
+        const integration = await MarketplaceAccountsRepository.findPublicationDefaults(integrationId);
+        this.ensureIntegrationExists(integration);
+        return this.parsePublicationDefaults(integration.channel, integration.publicationDefaults);
+    }
+
+    static async updatePublicationDefaults(integrationId: string, input: MarketplacePublicationDefaultsUpdate) {
+        const { previous, settings, changed } = await MarketplaceAccountsRepository.withIntegrationLock(integrationId, async (tx) => {
+            const integration = await MarketplaceAccountsRepository.findPublicationDefaults(integrationId, tx);
+            this.ensureIntegrationExists(integration);
+            if (integration.channel !== input.channel) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Ustawienia publikacji nie pasują do kanału tego konta.');
+            }
+
+            const previous = this.parsePublicationDefaults(integration.channel, integration.publicationDefaults);
+            const defaults = Object.fromEntries(Object.entries({ ...previous.defaults, ...input.defaults }).filter(([, value]) => value != null));
+            const settings = this.parsePublicationDefaults(input.channel, defaults);
+            const changed = !isDeepStrictEqual(previous.defaults, settings.defaults);
+            if (changed) await MarketplaceAccountsRepository.updatePublicationDefaults(integrationId, input.channel, settings.defaults, tx);
+            return { previous, settings, changed };
+        });
+        if (changed) await createAuditLog({
+            entityName: ENTITIES.INTEGRATION,
+            entityId: integrationId,
+            action: ACTIONS.UPDATE,
+            operationStatus: OperationStatus.SUCCESS,
+            dataBefore: { publicationDefaults: previous.defaults },
+            dataAfter: { publicationDefaults: settings.defaults },
+            comment: 'Zapisano domyślne ustawienia publikacji ofert.',
+        });
+        return settings;
+    }
+
+    private static parsePublicationDefaults(channel: MarketplaceIntegrationChannel, defaults: unknown) {
+        const parsed = MarketplacePublicationDefaultsSchema.safeParse({ channel, defaults: defaults ?? {} });
+        if (!parsed.success) {
+            throw new AppError(ErrorNames.DATABASE_ERROR, 500, 'Zapisane ustawienia publikacji mają nieprawidłowy format.');
+        }
+        return parsed.data;
+    }
+
     static async checkConnection(integrationId: string) {
         const storedIntegration = await MarketplaceAccountsRepository.findForConnectionCheck(integrationId);
         this.ensureIntegrationExists(storedIntegration);

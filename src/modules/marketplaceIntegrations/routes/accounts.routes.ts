@@ -6,13 +6,17 @@ import { ENTITIES } from '../../../shared/constants/entities';
 import { MarketplaceAccountsController } from '../accounts/accounts.controller';
 
 const router = Router();
+const canReadIntegrations = requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.READ}`);
+const canUpdateIntegrations = requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`);
 
 router.get(
     '/',
     requireAuth,
-    requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.READ}`),
+    canReadIntegrations,
     MarketplaceAccountsController.getIntegrations,
 );
+router.get('/:id/publication-defaults', requireAuth, canReadIntegrations, MarketplaceAccountsController.getPublicationDefaults);
+router.patch('/:id/publication-defaults', requireAuth, canReadIntegrations, canUpdateIntegrations, MarketplaceAccountsController.updatePublicationDefaults);
 router.post(
     '/:channel',
     requireAuth,
@@ -28,7 +32,7 @@ router.delete(
 router.post(
     '/:id/check-status',
     requireAuth,
-    requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`),
+    canUpdateIntegrations,
     MarketplaceAccountsController.checkMarketplaceConnection,
 );
 

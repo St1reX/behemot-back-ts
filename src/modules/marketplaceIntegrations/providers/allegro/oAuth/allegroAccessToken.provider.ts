@@ -18,7 +18,7 @@ export class AllegroAccessTokenProvider {
     }
 
     private static getAccessToken(integrationId: string, rejectedToken?: string) {
-        return MarketplaceAccountsRepository.withTokenRefreshLock(integrationId, async (tx) => {
+        return MarketplaceAccountsRepository.withIntegrationLock(integrationId, async (tx) => {
             const integration = this.ensureConnectionConfiguration(
                 await MarketplaceAccountsRepository.findForTokenRefresh(integrationId, tx),
             );

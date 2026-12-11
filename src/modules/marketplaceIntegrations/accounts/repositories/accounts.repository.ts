@@ -1,4 +1,4 @@
-import { IntegrationEnvironment, Prisma } from '@prisma/client';
+import { IntegrationEnvironment, Prisma, type MarketplaceIntegrationChannel } from '@prisma/client';
 import { prisma } from '../../../../config/database';
 import type { PreparedMarketplaceConfiguration } from '../types/accounts.types';
 import { AppError, ErrorNames } from '../../../../errors/errorHandler';
@@ -23,6 +23,21 @@ const integrationSelect = {
 } satisfies Prisma.MarketplaceIntegrationSelect;
 
 export class MarketplaceAccountsRepository {
+    static findPublicationDefaults(id: string, tx: Prisma.TransactionClient = prisma) {
+        return tx.marketplaceIntegration.findFirst({
+            where: { id, deletedAt: null },
+            select: { channel: true, publicationDefaults: true },
+        });
+    }
+
+    static updatePublicationDefaults(id: string, channel: MarketplaceIntegrationChannel, publicationDefaults: Prisma.InputJsonObject, tx: Prisma.TransactionClient) {
+        return tx.marketplaceIntegration.update({
+            where: { id, channel, deletedAt: null },
+            data: { publicationDefaults },
+            select: { publicationDefaults: true },
+        });
+    }
+
     static findExisting(configuration: PreparedMarketplaceConfiguration) {
         return prisma.marketplaceIntegration.findFirst({
             where: {
@@ -69,7 +84,7 @@ export class MarketplaceAccountsRepository {
         });
     }
 
-    static withTokenRefreshLock<T>(
+    static withIntegrationLock<T>(
         id: string,
         operation: (tx: Prisma.TransactionClient) => Promise<T>,
     ) {
