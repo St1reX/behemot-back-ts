@@ -9,7 +9,10 @@ const days = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, nu
 const publicationDefaultFields = {
     ALLEGRO: { shippingRateId: nullableUuid, returnPolicyId: nullableUuid },
     EMAG: { vatId: { ...nullableText, pattern: '^\\d{1,15}$' }, handlingTimeDays: { ...days, maximum: 255 } },
-    ERLI: { dispatchTimeDays: days },
+    ERLI: { dispatchTime: { ...object({
+        period: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+        unit: { ...text, enum: ['hour', 'day', 'month'] },
+    }), additionalProperties: false, nullable: true } },
     PRESTASHOP: { languageId: prestashopId, categoryId: prestashopId },
 };
 const publicationDefaultsContent = { 'application/json': { schema: { $ref: '#/components/schemas/MarketplacePublicationDefaults' } } };
@@ -74,6 +77,15 @@ module.exports = {
             },
         },
         MarketplaceIntegration: marketplaceIntegration,
+        MarketplaceIntegrationListItem: {
+            allOf: [
+                { $ref: '#/components/schemas/MarketplaceIntegration' },
+                object({ publicationDefaultsConfigured: {
+                    type: 'boolean', nullable: true,
+                    description: 'Whether the account has the required publication defaults. Null means the channel has no publication-default requirements in Behemot yet.',
+                } }),
+            ],
+        },
         MarketplacePublicationDefaults: {
             oneOf: Object.entries(publicationDefaultFields).map(([channel, properties]) => ({
                 ...object({ channel: { ...text, enum: [channel] }, defaults: { type: 'object', additionalProperties: false, properties } }),
@@ -225,7 +237,7 @@ module.exports = {
                 responses: {
                     200: {
                         description: 'Integration overview without credentials.',
-                        content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/MarketplaceIntegration' } } } },
+                        content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/MarketplaceIntegrationListItem' } } } },
                     },
                     401: { description: 'User not authenticated.' },
                     403: { description: 'Missing INTEGRATION:READ privilege.' },

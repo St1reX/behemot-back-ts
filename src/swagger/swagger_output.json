@@ -6917,7 +6917,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/MarketplaceIntegration"
+                    "$ref": "#/components/schemas/MarketplaceIntegrationListItem"
                   }
                 }
               }
@@ -16967,10 +16967,28 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "dispatchTimeDays": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991,
+                  "dispatchTime": {
+                    "type": "object",
+                    "properties": {
+                      "period": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "hour",
+                          "day",
+                          "month"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "period",
+                      "unit"
+                    ],
+                    "additionalProperties": false,
                     "nullable": true
                   }
                 }
@@ -22264,6 +22282,26 @@
           "parameterGroups",
           "informationGroups",
           "messages"
+        ]
+      },
+      "MarketplaceIntegrationListItem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MarketplaceIntegration"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "publicationDefaultsConfigured": {
+                "type": "boolean",
+                "nullable": true,
+                "description": "Whether the account has the required publication defaults. Null means the channel has no publication-default requirements in Behemot yet."
+              }
+            },
+            "required": [
+              "publicationDefaultsConfigured"
+            ]
+          }
         ]
       }
     }

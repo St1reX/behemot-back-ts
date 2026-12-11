@@ -8,7 +8,7 @@ import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { decryptSecret } from '../../../shared/utils/secretEncryption';
 import { createMarketplaceAdapter } from '../marketplaceAdapter.factory';
 import { MarketplaceAccountsRepository } from './repositories/accounts.repository';
-import { MarketplacePublicationDefaultsSchema } from './schemas/accounts.schema';
+import { ErliStoredPublicationDefaultsSchema, MarketplacePublicationDefaultsSchema } from './schemas/accounts.schema';
 import type { MarketplacePublicationDefaultsUpdate } from './types/accounts.request.types';
 import type { MarketplaceAccountData, PreparedMarketplaceConfiguration } from './types/accounts.types';
 
@@ -47,7 +47,9 @@ export class MarketplaceAccountsService {
     }
 
     private static parsePublicationDefaults(channel: MarketplaceIntegrationChannel, defaults: unknown) {
-        const parsed = MarketplacePublicationDefaultsSchema.safeParse({ channel, defaults: defaults ?? {} });
+        const parsed = channel === 'ERLI'
+            ? ErliStoredPublicationDefaultsSchema.safeParse(defaults ?? {})
+            : MarketplacePublicationDefaultsSchema.safeParse({ channel, defaults: defaults ?? {} });
         if (!parsed.success) {
             throw new AppError(ErrorNames.DATABASE_ERROR, 500, 'Zapisane ustawienia publikacji mają nieprawidłowy format.');
         }
@@ -108,8 +110,13 @@ export class MarketplaceAccountsService {
         return { integration, error: errorMessage };
     }
 
-    static getIntegrations() {
-        return MarketplaceAccountsRepository.findAll();
+    static async getIntegrations() {
+        const accounts = await MarketplaceAccountsRepository.findAll();
+        return accounts.map(({ publicationDefaults, ...account }) => {
+            if (account.channel !== 'ERLI') return { ...account, publicationDefaultsConfigured: null };
+            const settings = ErliStoredPublicationDefaultsSchema.safeParse(publicationDefaults ?? {});
+            return { ...account, publicationDefaultsConfigured: settings.success && settings.data.defaults.dispatchTime != null };
+        });
     }
 
     static async createIntegration(channel: MarketplaceIntegrationChannel, input: unknown) {

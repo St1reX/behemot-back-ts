@@ -198,7 +198,7 @@ export class MarketplaceAccountsRepository {
     static findAll() {
         return prisma.marketplaceIntegration.findMany({
             where: { deletedAt: null },
-            select: integrationSelect,
+            select: { ...integrationSelect, publicationDefaults: true },
             orderBy: [{ channel: 'asc' }, { name: 'asc' }, { id: 'asc' }],
         });
     }
