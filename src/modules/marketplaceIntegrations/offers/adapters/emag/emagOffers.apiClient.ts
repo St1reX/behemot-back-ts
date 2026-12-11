@@ -1,10 +1,11 @@
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import { requestEmag } from '../../../providers/emag/emag.request';
 import { EmagResponseSchema } from '../../../providers/emag/emag.response';
+import { getEmagVatRates } from '../../../providers/emag/emag.vat';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
 import {
     EmagOfferCategorySchema, EmagOfferDetailsSchema, EmagOfferIdSchema,
-    EmagOffersSchema, EmagVatRatesSchema, type EmagOfferPatch, type EmagProductSave,
+    EmagOffersSchema, type EmagOfferPatch, type EmagProductSave,
 } from './emagOffers.schema';
 
 export class EmagOffersApiClient {
@@ -83,7 +84,7 @@ export class EmagOffersApiClient {
     }
 
     static async getVatRate(baseUrl: string, username: string, password: string, vatId: string, signal?: AbortSignal) {
-        const { results } = await requestEmag(baseUrl, username, password, 'vat/read', {}, EmagVatRatesSchema, { retryRead: true, signal });
-        return results.find((rate) => rate.vat_id === vatId)?.vat_rate ?? null;
+        const rates = await getEmagVatRates(baseUrl, username, password, signal);
+        return rates.find((rate) => rate.vat_id === vatId)?.vat_rate ?? null;
     }
 }

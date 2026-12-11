@@ -5,6 +5,28 @@ import { IdParamsSchema } from '../../../shared/schema/commonSchema';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 
 export class MarketplaceAccountsController {
+    static async getAllegroPublicationOptions(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id } = IdParamsSchema.parse(req.params);
+            const options = await MarketplaceAccountsService.getAllegroPublicationOptions(id);
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(200).json(options);
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    static async getEmagVatRates(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id } = IdParamsSchema.parse(req.params);
+            const rates = await MarketplaceAccountsService.getEmagVatRates(id);
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(200).json(rates);
+        } catch (error) {
+            next(error);
+        }
+    }
+
     static async getPrestashopTaxRuleGroups(req: Request, res: Response, next: NextFunction) {
         try {
             const { id } = IdParamsSchema.parse(req.params);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UuidSchema } from '../../../../../shared/schema/commonSchema';
 import { AllegroConnectionSchema } from '../../../providers/allegro/allegroConnection.schema';
 
 export const AllegroAuthorizationSchema = AllegroConnectionSchema.extend({
@@ -19,4 +20,9 @@ export const AllegroUserSchema = z.object({
     id: z.string().min(1).max(255),
     login: z.string().min(1).max(255),
 });
+
+const publicationOptions = z.array(z.object({ id: UuidSchema, name: z.string().min(1) }));
+
+export const AllegroReturnPoliciesSchema = z.object({ returnPolicies: publicationOptions });
+export const AllegroImpliedWarrantiesSchema = z.object({ impliedWarranties: publicationOptions });
 

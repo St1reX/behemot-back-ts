@@ -7,6 +7,11 @@ export const MarketplaceChannelParamsSchema = z.object({
 });
 
 const prestashopId = z.string().regex(/^[1-9]\d{0,15}$/, 'Podaj dodatni identyfikator PrestaShop.');
+export const EmagPublicationDefaultsSchema = z.object({
+    vatId: z.string().regex(/^\d{1,15}$/, 'Podaj numeryczny identyfikator stawki VAT eMAG.').nullish(),
+    handlingTimeDays: z.number().int().min(0).max(255).nullish(),
+}).strict();
+
 export const PrestashopPublicationDefaultsSchema = z.object({
     languageId: prestashopId.nullish(),
     categoryId: prestashopId.nullish(),
@@ -29,11 +34,9 @@ export const MarketplacePublicationDefaultsSchema = z.discriminatedUnion('channe
     z.object({ channel: z.literal('ALLEGRO'), defaults: z.object({
         shippingRateId: UuidSchema.nullish(),
         returnPolicyId: UuidSchema.nullish(),
+        impliedWarrantyId: UuidSchema.nullish(),
     }).strict() }).strict(),
-    z.object({ channel: z.literal('EMAG'), defaults: z.object({
-        vatId: z.string().regex(/^\d{1,15}$/, 'Podaj numeryczny identyfikator stawki VAT eMAG.').nullish(),
-        handlingTimeDays: z.number().int().min(0).max(255).nullish(),
-    }).strict() }).strict(),
+    z.object({ channel: z.literal('EMAG'), defaults: EmagPublicationDefaultsSchema }).strict(),
     z.object({ channel: z.literal('ERLI'), defaults: erliPublicationDefaults.strict() }).strict(),
     z.object({ channel: z.literal('PRESTASHOP'), defaults: PrestashopPublicationDefaultsSchema }).strict(),
 ]);

@@ -5,6 +5,7 @@ import type { MarketplaceAccountData, MarketplaceAccountsAdapter, PreparedMarket
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { EmagAccountsApiClient } from './emagAccounts.apiClient';
 import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
+import { getEmagVatRates } from '../../../providers/emag/emag.vat';
 
 export class EmagAccountsAdapter implements MarketplaceAccountsAdapter {
     async prepareConfiguration(input: unknown, integrationId: string): Promise<PreparedMarketplaceConfiguration> {
@@ -25,6 +26,12 @@ export class EmagAccountsAdapter implements MarketplaceAccountsAdapter {
         const { baseUrl, market, username, password } = this.ensureConnectionConfiguration(context);
         await EmagAccountsApiClient.checkConnection(baseUrl, username, password);
         return { name: `eMAG ${market} — ${username}`, externalAccountId: null, externalUsername: username, settings: {} };
+    }
+
+    async getVatRates(context: MarketplaceConnectionContext) {
+        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const rates = await getEmagVatRates(baseUrl, username, password, AbortSignal.timeout(15_000));
+        return rates.map(({ vat_id, vat_rate }) => ({ id: vat_id, rate: vat_rate }));
     }
 
     private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {

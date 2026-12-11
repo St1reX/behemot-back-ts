@@ -7,7 +7,7 @@ const nullableUuid = { ...uuid, nullable: true };
 const prestashopId = { ...nullableText, pattern: '^[1-9]\\d{0,15}$' };
 const days = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, nullable: true };
 const publicationDefaultFields = {
-    ALLEGRO: { shippingRateId: nullableUuid, returnPolicyId: nullableUuid },
+    ALLEGRO: { shippingRateId: nullableUuid, returnPolicyId: nullableUuid, impliedWarrantyId: nullableUuid },
     EMAG: { vatId: { ...nullableText, pattern: '^\\d{1,15}$' }, handlingTimeDays: { ...days, maximum: 255 } },
     ERLI: { dispatchTime: { ...object({
         period: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
@@ -20,6 +20,7 @@ const publicationDefaultsAccess = {
     tags: ['MarketplaceIntegrations'], security: [{ cookieAuth: [] }],
     parameters: [{ name: 'id', in: 'path', required: true, schema: uuid }],
 };
+const allegroPolicyOptions = { type: 'array', items: object({ id: uuid, name: text }) };
 const marketplaceIntegration = object({
     id: uuid,
     name: text,
@@ -99,6 +100,43 @@ module.exports = {
 
     },
     paths: {
+        '/marketplace-integrations/{id}/allegro/publication-options': {
+            get: {
+                ...publicationDefaultsAccess, summary: 'List Allegro options for publication defaults',
+                description: 'Requires INTEGRATION:READ and Allegro OAuth scope allegro:api:sale:settings:read. Lists the connected seller’s return policies and implied warranties.',
+                responses: {
+                    200: { description: 'Available return and complaint policies.', content: { 'application/json': { schema: object({
+                        returnPolicies: allegroPolicyOptions,
+                        impliedWarranties: allegroPolicyOptions,
+                    }) } } },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing INTEGRATION:READ.' },
+                    404: { description: 'Allegro integration or provider resource not found.' },
+                    422: { description: 'Invalid integration identifier, connection or provider permissions.' },
+                    502: { description: 'Provider request failed or returned invalid data.' },
+                },
+            },
+        },
+        '/marketplace-integrations/{id}/emag/vat-rates': {
+            get: {
+                ...publicationDefaultsAccess, summary: 'List eMAG VAT rates',
+                description: 'Requires INTEGRATION:READ. Reads vat/read from the API configured for this eMAG market account.',
+                responses: {
+                    200: { description: 'VAT rates for the connected market.', content: {
+                        'application/json': { schema: { type: 'array', items: object({
+                            id: { ...text, pattern: '^\\d{1,15}$' },
+                            rate: { ...text, description: 'Fractional VAT rate, for example 0.20 for 20%.' },
+                        }) } },
+                    } },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing INTEGRATION:READ.' },
+                    404: { description: 'eMAG integration or provider resource not found.' },
+                    422: { description: 'Invalid integration identifier, connection or provider permissions.' },
+                    502: { description: 'Provider request failed or returned invalid data.' },
+                    504: { description: 'Provider request timed out.' },
+                },
+            },
+        },
         '/marketplace-integrations/{id}/prestashop/tax-rule-groups': {
             get: {
                 ...publicationDefaultsAccess, summary: 'List active PrestaShop tax rule groups',
@@ -130,7 +168,7 @@ module.exports = {
         '/marketplace-integrations/allegro/authorize': {
             post: {
                 tags: ['MarketplaceIntegrations'], summary: 'Start Allegro OAuth2 Authorization Code',
-                description: 'Requires both INTEGRATION:CREATE and INTEGRATION:UPDATE, enforced by route middleware. Requires API base URL, Client ID and Client Secret from the form. Returns an Allegro authorization URL. Credentials and the server-generated redirect URI are held in encrypted, session-bound state for up to 10 minutes, consumed once, then credentials are stored encrypted on the verified integration. Requests allegro:api:profile:read, allegro:api:sale:offers:read and allegro:api:sale:offers:write. Existing read-only connections require reauthorization to change offer publication status. No application credentials are read from the environment.',
+                description: 'Requires both INTEGRATION:CREATE and INTEGRATION:UPDATE, enforced by route middleware. Requires API base URL, Client ID and Client Secret from the form. Returns an Allegro authorization URL. Credentials and the server-generated redirect URI are held in encrypted, session-bound state for up to 10 minutes, consumed once, then credentials are stored encrypted on the verified integration. Requests allegro:api:profile:read, allegro:api:sale:offers:read, allegro:api:sale:offers:write and allegro:api:sale:settings:read. Previously connected accounts require reauthorization to grant any missing scopes. No application credentials are read from the environment.',
                 security: [{ cookieAuth: [] }],
                 requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/AllegroAuthorization' } } } },
                 responses: {
@@ -172,7 +210,7 @@ module.exports = {
             },
             patch: {
                 ...publicationDefaultsAccess, summary: 'Update account publication defaults',
-                description: 'Requires INTEGRATION:READ and INTEGRATION:UPDATE. Send only changed fields. A null value clears a default. Changes are saved for this account and do not update marketplace offers. A PrestaShop taxRulesGroupId must identify an active group in the connected shop.',
+                description: 'Requires INTEGRATION:READ and INTEGRATION:UPDATE. Send only changed fields. A null value clears a default. Changes are saved for this account and do not update marketplace offers. An Allegro returnPolicyId or impliedWarrantyId must identify a policy on the connected account. A PrestaShop taxRulesGroupId must identify an active group in the connected shop. An eMAG vatId must identify a rate available for the connected market.',
                 requestBody: { required: true, content: publicationDefaultsContent },
                 responses: {
                     200: { description: 'Updated account publication defaults.', content: publicationDefaultsContent },
@@ -181,7 +219,8 @@ module.exports = {
                     404: { description: 'Integration account not found.' },
                     409: { description: 'The channel does not match the account.' },
                     422: { description: 'Invalid publication defaults.' },
-                    502: { description: 'Provider request failed while validating a PrestaShop tax rule group.' },
+                    502: { description: 'Provider request failed while validating a publication default.' },
+                    504: { description: 'Provider request timed out while validating the eMAG VAT rate.' },
                 },
             },
         },

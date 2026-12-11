@@ -112,13 +112,6 @@ export const EmagOfferCategorySchema = EmagResponseSchema.extend({
     })),
 });
 
-export const EmagVatRatesSchema = EmagResponseSchema.extend({
-    results: z.array(z.object({
-        vat_id: z.union([z.number().int().nonnegative(), z.string().regex(/^\d+$/)]).transform(String),
-        vat_rate: decimal.refine((value) => Number(value) >= 0 && Number(value) <= 1, 'Nieprawidłowa ułamkowa stawka VAT eMAG.'),
-    })),
-});
-
 export type EmagOfferDetails = z.infer<typeof EmagOfferDetailsSchema>['results'][number];
 export type EmagOfferCategory = z.infer<typeof EmagOfferCategorySchema>['results'][number];
 export type EmagOfferPatch = {
