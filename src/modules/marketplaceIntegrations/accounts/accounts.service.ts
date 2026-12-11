@@ -7,12 +7,21 @@ import { ENTITIES } from '../../../shared/constants/entities';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { decryptSecret } from '../../../shared/utils/secretEncryption';
 import { createMarketplaceAdapter } from '../marketplaceAdapter.factory';
+import { PrestashopAccountsAdapter } from './adapters/prestashop/prestashopAccounts.adapter';
 import { MarketplaceAccountsRepository } from './repositories/accounts.repository';
-import { ErliStoredPublicationDefaultsSchema, MarketplacePublicationDefaultsSchema } from './schemas/accounts.schema';
+import { ErliStoredPublicationDefaultsSchema, MarketplacePublicationDefaultsSchema, PrestashopPublicationDefaultsSchema } from './schemas/accounts.schema';
 import type { MarketplacePublicationDefaultsUpdate } from './types/accounts.request.types';
 import type { MarketplaceAccountData, PreparedMarketplaceConfiguration } from './types/accounts.types';
 
 export class MarketplaceAccountsService {
+    static async getPrestashopTaxRuleGroups(integrationId: string) {
+        const integration = await MarketplaceAccountsRepository.findForConnectionCheck(integrationId);
+        this.ensureIntegrationExists(integration, MarketplaceIntegrationChannel.PRESTASHOP);
+        const { baseUrl, encryptedApiKey, externalAccountId, environment } = integration;
+        const apiKey = encryptedApiKey ? decryptSecret(encryptedApiKey, `marketplace:${integrationId}:encryptedApiKey`) : undefined;
+        return new PrestashopAccountsAdapter().getTaxRuleGroups({ apiKey, baseUrl, externalAccountId, environment });
+    }
+
     static async getPublicationDefaults(integrationId: string) {
         const integration = await MarketplaceAccountsRepository.findPublicationDefaults(integrationId);
         this.ensureIntegrationExists(integration);
@@ -20,6 +29,13 @@ export class MarketplaceAccountsService {
     }
 
     static async updatePublicationDefaults(integrationId: string, input: MarketplacePublicationDefaultsUpdate) {
+        if (input.channel === 'PRESTASHOP' && input.defaults.taxRulesGroupId != null) {
+            const { taxRulesGroupId } = input.defaults;
+            const groups = await this.getPrestashopTaxRuleGroups(integrationId);
+            if (!groups.some(({ id }) => id === taxRulesGroupId)) {
+                throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybierz aktywną grupę reguł VAT dostępną w tym sklepie PrestaShop.');
+            }
+        }
         const { previous, settings, changed } = await MarketplaceAccountsRepository.withIntegrationLock(integrationId, async (tx) => {
             const integration = await MarketplaceAccountsRepository.findPublicationDefaults(integrationId, tx);
             this.ensureIntegrationExists(integration);
@@ -113,6 +129,10 @@ export class MarketplaceAccountsService {
     static async getIntegrations() {
         const accounts = await MarketplaceAccountsRepository.findAll();
         return accounts.map(({ publicationDefaults, ...account }) => {
+            if (account.channel === 'PRESTASHOP') {
+                const settings = PrestashopPublicationDefaultsSchema.safeParse(publicationDefaults ?? {});
+                return { ...account, publicationDefaultsConfigured: settings.success && settings.data.taxRulesGroupId != null };
+            }
             if (account.channel !== 'ERLI') return { ...account, publicationDefaultsConfigured: null };
             const settings = ErliStoredPublicationDefaultsSchema.safeParse(publicationDefaults ?? {});
             return { ...account, publicationDefaultsConfigured: settings.success && settings.data.defaults.dispatchTime != null };

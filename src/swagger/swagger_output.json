@@ -6389,7 +6389,7 @@
           }
         ],
         "summary": "Update account publication defaults",
-        "description": "Requires INTEGRATION:READ and INTEGRATION:UPDATE. Send only changed fields. A null value clears a default. Changes are saved for this account and do not update marketplace offers.",
+        "description": "Requires INTEGRATION:READ and INTEGRATION:UPDATE. Send only changed fields. A null value clears a default. Changes are saved for this account and do not update marketplace offers. A PrestaShop taxRulesGroupId must identify an active group in the connected shop.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6493,6 +6493,159 @@
           },
           "500": {
             "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Provider request failed while validating a PrestaShop tax rule group.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/marketplace-integrations/{id}/prestashop/tax-rule-groups": {
+      "get": {
+        "tags": [
+          "MarketplaceIntegrations"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "summary": "List active PrestaShop tax rule groups",
+        "description": "Requires INTEGRATION:READ and PrestaShop Webservice GET access to tax_rule_groups.",
+        "responses": {
+          "200": {
+            "description": "Active tax rule groups for the connected shop.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[1-9]\\d{0,15}$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "User not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing INTEGRATION:READ.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "PrestaShop integration or provider resource not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid integration identifier, connection or provider permissions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Provider request failed or returned invalid data.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17019,6 +17172,11 @@
                     "pattern": "^[1-9]\\d{0,15}$"
                   },
                   "categoryId": {
+                    "type": "string",
+                    "nullable": true,
+                    "pattern": "^[1-9]\\d{0,15}$"
+                  },
+                  "taxRulesGroupId": {
                     "type": "string",
                     "nullable": true,
                     "pattern": "^[1-9]\\d{0,15}$"

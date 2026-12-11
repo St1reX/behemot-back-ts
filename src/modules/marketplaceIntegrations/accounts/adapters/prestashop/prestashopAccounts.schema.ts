@@ -12,3 +12,11 @@ export const PrestashopShopsSchema = z.object({
         id_shop_group: identifierSchema,
     })).min(1),
 });
+
+export const PrestashopTaxRuleGroupsSchema = z.union([
+    z.object({ tax_rule_groups: z.array(z.object({
+        id: identifierSchema.pipe(z.string().regex(/^[1-9]\d{0,15}$/)),
+        name: z.string().trim().min(1),
+    })) }),
+    z.tuple([]).transform(() => ({ tax_rule_groups: [] })),
+]);

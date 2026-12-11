@@ -17,6 +17,7 @@ router.get(
 );
 router.get('/:id/publication-defaults', requireAuth, canReadIntegrations, MarketplaceAccountsController.getPublicationDefaults);
 router.patch('/:id/publication-defaults', requireAuth, canReadIntegrations, canUpdateIntegrations, MarketplaceAccountsController.updatePublicationDefaults);
+router.get('/:id/prestashop/tax-rule-groups', requireAuth, canReadIntegrations, MarketplaceAccountsController.getPrestashopTaxRuleGroups);
 router.post(
     '/:channel',
     requireAuth,

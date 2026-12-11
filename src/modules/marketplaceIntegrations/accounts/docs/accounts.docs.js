@@ -13,7 +13,7 @@ const publicationDefaultFields = {
         period: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
         unit: { ...text, enum: ['hour', 'day', 'month'] },
     }), additionalProperties: false, nullable: true } },
-    PRESTASHOP: { languageId: prestashopId, categoryId: prestashopId },
+    PRESTASHOP: { languageId: prestashopId, categoryId: prestashopId, taxRulesGroupId: prestashopId },
 };
 const publicationDefaultsContent = { 'application/json': { schema: { $ref: '#/components/schemas/MarketplacePublicationDefaults' } } };
 const publicationDefaultsAccess = {
@@ -99,6 +99,22 @@ module.exports = {
 
     },
     paths: {
+        '/marketplace-integrations/{id}/prestashop/tax-rule-groups': {
+            get: {
+                ...publicationDefaultsAccess, summary: 'List active PrestaShop tax rule groups',
+                description: 'Requires INTEGRATION:READ and PrestaShop Webservice GET access to tax_rule_groups.',
+                responses: {
+                    200: { description: 'Active tax rule groups for the connected shop.', content: {
+                        'application/json': { schema: { type: 'array', items: object({ id: { ...text, pattern: prestashopId.pattern }, name: text }) } },
+                    } },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Missing INTEGRATION:READ.' },
+                    404: { description: 'PrestaShop integration or provider resource not found.' },
+                    422: { description: 'Invalid integration identifier, connection or provider permissions.' },
+                    502: { description: 'Provider request failed or returned invalid data.' },
+                },
+            },
+        },
         '/marketplace-integrations/allegro/configuration': {
             get: {
                 tags: ['MarketplaceIntegrations'], summary: 'Read Allegro redirect URI',
@@ -156,7 +172,7 @@ module.exports = {
             },
             patch: {
                 ...publicationDefaultsAccess, summary: 'Update account publication defaults',
-                description: 'Requires INTEGRATION:READ and INTEGRATION:UPDATE. Send only changed fields. A null value clears a default. Changes are saved for this account and do not update marketplace offers.',
+                description: 'Requires INTEGRATION:READ and INTEGRATION:UPDATE. Send only changed fields. A null value clears a default. Changes are saved for this account and do not update marketplace offers. A PrestaShop taxRulesGroupId must identify an active group in the connected shop.',
                 requestBody: { required: true, content: publicationDefaultsContent },
                 responses: {
                     200: { description: 'Updated account publication defaults.', content: publicationDefaultsContent },
@@ -165,6 +181,7 @@ module.exports = {
                     404: { description: 'Integration account not found.' },
                     409: { description: 'The channel does not match the account.' },
                     422: { description: 'Invalid publication defaults.' },
+                    502: { description: 'Provider request failed while validating a PrestaShop tax rule group.' },
                 },
             },
         },

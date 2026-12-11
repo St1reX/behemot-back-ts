@@ -5,6 +5,17 @@ import { IdParamsSchema } from '../../../shared/schema/commonSchema';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 
 export class MarketplaceAccountsController {
+    static async getPrestashopTaxRuleGroups(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id } = IdParamsSchema.parse(req.params);
+            const groups = await MarketplaceAccountsService.getPrestashopTaxRuleGroups(id);
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(200).json(groups);
+        } catch (error) {
+            next(error);
+        }
+    }
+
     static async getPublicationDefaults(req: Request, res: Response, next: NextFunction) {
         try {
             const { id } = IdParamsSchema.parse(req.params);

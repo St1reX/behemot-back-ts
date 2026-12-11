@@ -7,6 +7,12 @@ export const MarketplaceChannelParamsSchema = z.object({
 });
 
 const prestashopId = z.string().regex(/^[1-9]\d{0,15}$/, 'Podaj dodatni identyfikator PrestaShop.');
+export const PrestashopPublicationDefaultsSchema = z.object({
+    languageId: prestashopId.nullish(),
+    categoryId: prestashopId.nullish(),
+    taxRulesGroupId: prestashopId.nullish(),
+}).strict();
+
 const erliPeriod = z.number().int().nonnegative().safe();
 const erliDispatchTime = z.object({ period: erliPeriod, unit: z.enum(['hour', 'day', 'month']) }).strict();
 const erliPublicationDefaults = z.object({ dispatchTime: erliDispatchTime.nullish() });
@@ -29,8 +35,5 @@ export const MarketplacePublicationDefaultsSchema = z.discriminatedUnion('channe
         handlingTimeDays: z.number().int().min(0).max(255).nullish(),
     }).strict() }).strict(),
     z.object({ channel: z.literal('ERLI'), defaults: erliPublicationDefaults.strict() }).strict(),
-    z.object({ channel: z.literal('PRESTASHOP'), defaults: z.object({
-        languageId: prestashopId.nullish(),
-        categoryId: prestashopId.nullish(),
-    }).strict() }).strict(),
+    z.object({ channel: z.literal('PRESTASHOP'), defaults: PrestashopPublicationDefaultsSchema }).strict(),
 ]);

@@ -31,6 +31,15 @@ export class PrestashopAccountsAdapter implements MarketplaceAccountsAdapter {
         };
     }
 
+    async getTaxRuleGroups(context: MarketplaceConnectionContext) {
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const shopId = context.externalAccountId;
+        if (!shopId || !/^[1-9]\d*$/.test(shopId)) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego identyfikatora sklepu PrestaShop. Sprawdź połączenie i odśwież dane konta.');
+        }
+        return PrestashopAccountsApiClient.getTaxRuleGroups(baseUrl, apiKey, shopId);
+    }
+
     private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {
         if (!context.apiKey) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma zapisanego klucza API PrestaShop.');
