@@ -7,7 +7,7 @@ import { ENTITIES } from '../../../shared/constants/entities';
 import { MarketplaceOfferSyncRepository } from './repositories/offerSync.repository';
 import type { MarketplaceListingsPage } from '../offers/types/offers.types';
 import type { MarketplaceListingsSyncCompletion, MarketplaceListingsSyncProgress } from './types/offerSync.response.types';
-import { buildOffersConnectionContext, loadOffersIntegration } from '../marketplaceOffersConnection';
+import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../providers/marketplaceConnection';
 
 export class MarketplaceOfferSyncService {
     static async synchronizeListings(
@@ -17,7 +17,7 @@ export class MarketplaceOfferSyncService {
         onProgress: (progress: MarketplaceListingsSyncProgress) => void,
     ): Promise<MarketplaceListingsSyncCompletion> {
         const { integration, adapter } = await loadOffersIntegration(integrationId);
-        const context = buildOffersConnectionContext(integration);
+        const context = buildMarketplaceConnectionContext(integration);
 
         const ensureActive = () => {
             if (isDisconnected()) {

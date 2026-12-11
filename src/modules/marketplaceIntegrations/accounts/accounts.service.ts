@@ -5,8 +5,8 @@ import { createAuditLog } from '../../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
-import { decryptSecret } from '../../../shared/utils/secretEncryption';
 import { createMarketplaceAdapter } from '../marketplaceAdapter.factory';
+import { buildMarketplaceConnectionContext, loadMarketplaceIntegrationForConnection } from '../providers/marketplaceConnection';
 import { AllegroAccessTokenProvider } from '../providers/allegro/oAuth/allegroAccessToken.provider';
 import { AllegroAccountsApiClient } from './adapters/allegro/allegroAccounts.apiClient';
 import { EmagAccountsAdapter } from './adapters/emag/emagAccounts.adapter';
@@ -20,25 +20,19 @@ import type { MarketplaceAccountData, PreparedMarketplaceConfiguration } from '.
 
 export class MarketplaceAccountsService {
     static async getPublicationOptions(integrationId: string, expectedChannel?: MarketplaceIntegrationChannel) {
-        const integration = await MarketplaceAccountsRepository.findForConnectionCheck(integrationId);
-        this.ensureIntegrationExists(integration, expectedChannel);
-
-        const { channel, baseUrl, environment } = integration;
+        const integration = await loadMarketplaceIntegrationForConnection(integrationId, expectedChannel);
+        const { channel } = integration;
         switch (channel) {
             case MarketplaceIntegrationChannel.ALLEGRO: {
                 const options = await AllegroAccessTokenProvider.withAccessToken(integrationId, AllegroAccountsApiClient.getPublicationOptions);
                 return { channel, options };
             }
             case MarketplaceIntegrationChannel.EMAG: {
-                const { encryptedPassword, externalUsername, market } = integration;
-                const password = encryptedPassword ? decryptSecret(encryptedPassword, `marketplace:${integrationId}:encryptedPassword`) : undefined;
-                const options = await new EmagAccountsAdapter().getVatRates({ baseUrl, username: externalUsername, password, environment, market });
+                const options = await new EmagAccountsAdapter().getVatRates(buildMarketplaceConnectionContext(integration));
                 return { channel, options };
             }
             case MarketplaceIntegrationChannel.PRESTASHOP: {
-                const { encryptedApiKey, externalAccountId } = integration;
-                const apiKey = encryptedApiKey ? decryptSecret(encryptedApiKey, `marketplace:${integrationId}:encryptedApiKey`) : undefined;
-                const options = await new PrestashopAccountsAdapter().getTaxRuleGroups({ apiKey, baseUrl, externalAccountId, environment });
+                const options = await new PrestashopAccountsAdapter().getTaxRuleGroups(buildMarketplaceConnectionContext(integration));
                 return { channel, options };
             }
             case MarketplaceIntegrationChannel.ERLI:
@@ -119,8 +113,7 @@ export class MarketplaceAccountsService {
     }
 
     static async checkConnection(integrationId: string) {
-        const storedIntegration = await MarketplaceAccountsRepository.findForConnectionCheck(integrationId);
-        this.ensureIntegrationExists(storedIntegration);
+        const storedIntegration = await loadMarketplaceIntegrationForConnection(integrationId);
 
         const { encryptedApiKey, encryptedPassword, ...integrationBefore } = storedIntegration;
         const adapter = createMarketplaceAdapter(storedIntegration.channel).accounts;
@@ -128,17 +121,7 @@ export class MarketplaceAccountsService {
         let errorMessage: string | null = null;
 
         try {
-            const apiKey = encryptedApiKey ? decryptSecret(encryptedApiKey, `marketplace:${integrationId}:encryptedApiKey`) : undefined;
-            const password = encryptedPassword ? decryptSecret(encryptedPassword, `marketplace:${integrationId}:encryptedPassword`) : undefined;
-            account = await adapter.checkConnection({
-                integrationId,
-                apiKey,
-                password,
-                username: storedIntegration.externalUsername,
-                market: storedIntegration.market,
-                environment: storedIntegration.environment,
-                baseUrl: storedIntegration.baseUrl,
-            });
+            account = await adapter.checkConnection(buildMarketplaceConnectionContext(storedIntegration));
         } catch (error) {
             errorMessage = error instanceof AppError
                 ? error.message

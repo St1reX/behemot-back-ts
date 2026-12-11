@@ -61,7 +61,7 @@ export class MarketplaceAccountsRepository {
         });
     }
 
-    static findForConnectionCheck(id: string) {
+    static findForConnection(id: string) {
         return prisma.marketplaceIntegration.findFirst({
             where: { id, deletedAt: null },
             select: { ...integrationSelect, encryptedApiKey: true, encryptedPassword: true },

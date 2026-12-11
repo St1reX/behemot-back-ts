@@ -7,7 +7,7 @@ import type { UploadedFile } from '../../../types/upload.types';
 import { MarketplaceOffersRepository } from './repositories/offers.repository';
 import type { MarketplaceListingsMerge, MarketplaceListingUpdate } from './types/offers.request.types';
 import type { MarketplaceListingMergeOutcome, MarketplaceListingPublication } from './types/offers.response.types';
-import { buildOffersConnectionContext, loadOffersIntegration } from '../marketplaceOffersConnection';
+import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../providers/marketplaceConnection';
 
 export class MarketplaceOffersService {
     private static readonly mergingListings = new Set<string>();
@@ -63,7 +63,7 @@ export class MarketplaceOffersService {
     static async updateListingPublication(integrationId: string, listingId: string, userId: string, requestedStatus?: 'ACTIVE' | 'ENDED', operationId?: string): Promise<MarketplaceListingPublication> {
         try {
             const { externalId, integration, adapter } = await this.loadLinkedOffer(integrationId, listingId);
-            const context = buildOffersConnectionContext(integration);
+            const context = buildMarketplaceConnectionContext(integration);
             let result: MarketplaceListingPublication;
             if (requestedStatus) {
                 if (!adapter.setListingPublication) {
@@ -106,7 +106,7 @@ export class MarketplaceOffersService {
         if (!adapter.getListingPreview) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Skrócony podgląd ofert tego kanału nie jest jeszcze dostępny.');
         }
-        const preview = await adapter.getListingPreview(buildOffersConnectionContext(integration), externalId);
+        const preview = await adapter.getListingPreview(buildMarketplaceConnectionContext(integration), externalId);
         return { ...preview, images: preview.images.slice(0, 1) };
     }
 
@@ -115,7 +115,7 @@ export class MarketplaceOffersService {
         if (!adapter.getListingDetails) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Podgląd ofert tego kanału nie jest jeszcze obsługiwany.');
         }
-        return adapter.getListingDetails(buildOffersConnectionContext(integration), externalId);
+        return adapter.getListingDetails(buildMarketplaceConnectionContext(integration), externalId);
     }
 
     static async getListingEditOptions(integrationId: string, listingId: string) {
@@ -123,7 +123,7 @@ export class MarketplaceOffersService {
         if (!adapter.getListingEditOptions) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja ofert tego kanału nie jest jeszcze dostępna.');
         }
-        return adapter.getListingEditOptions(buildOffersConnectionContext(integration), externalId);
+        return adapter.getListingEditOptions(buildMarketplaceConnectionContext(integration), externalId);
     }
 
     static async getListingEditCategories(integrationId: string, listingId: string, languageId?: string) {
@@ -131,7 +131,7 @@ export class MarketplaceOffersService {
         if (!adapter.getListingEditCategories) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja kategorii ofert tego kanału nie jest jeszcze dostępna.');
         }
-        return adapter.getListingEditCategories(buildOffersConnectionContext(integration), languageId);
+        return adapter.getListingEditCategories(buildMarketplaceConnectionContext(integration), languageId);
     }
 
     static async getListingEditFeatures(integrationId: string, listingId: string) {
@@ -139,7 +139,7 @@ export class MarketplaceOffersService {
         if (!adapter.getListingEditFeatures) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja cech ofert tego kanału nie jest jeszcze dostępna.');
         }
-        return adapter.getListingEditFeatures(buildOffersConnectionContext(integration), externalId);
+        return adapter.getListingEditFeatures(buildMarketplaceConnectionContext(integration), externalId);
     }
 
     static async updateListing(integrationId: string, listingId: string, userId: string, input: MarketplaceListingUpdate) {
@@ -147,7 +147,7 @@ export class MarketplaceOffersService {
         if (!adapter.updateListing || !adapter.getListingDetails) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja ofert tego kanału nie jest jeszcze dostępna.');
         }
-        const context = buildOffersConnectionContext(integration);
+        const context = buildMarketplaceConnectionContext(integration);
         const details = await adapter.updateListing(context, externalId, input);
         await createAuditLog({
             userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
@@ -163,7 +163,7 @@ export class MarketplaceOffersService {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja zdjęć ofert tego kanału nie jest jeszcze dostępna.');
         }
         if ('file' in change) await validateImageSignature(change.file);
-        const images = await adapter.updateListingImage(buildOffersConnectionContext(integration), externalId, change);
+        const images = await adapter.updateListingImage(buildMarketplaceConnectionContext(integration), externalId, change);
         await createAuditLog({
             userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
             operationStatus: 'SUCCESS', dataBefore: null,
