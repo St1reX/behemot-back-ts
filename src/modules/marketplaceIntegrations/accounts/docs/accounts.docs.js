@@ -21,6 +21,15 @@ const publicationDefaultsAccess = {
     parameters: [{ name: 'id', in: 'path', required: true, schema: uuid }],
 };
 const allegroPolicyOptions = { type: 'array', items: object({ id: uuid, name: text }) };
+const publicationOptionsByChannel = {
+    ALLEGRO: object({ returnPolicies: allegroPolicyOptions, impliedWarranties: allegroPolicyOptions }),
+    EMAG: { type: 'array', items: object({
+        id: { ...text, pattern: '^\\d+$' },
+        rate: { ...text, description: 'Fractional VAT rate, for example 0.20 for 20%.' },
+    }) },
+    PRESTASHOP: { type: 'array', items: object({ id: { ...text, pattern: prestashopId.pattern }, name: text }) },
+    ERLI: { type: 'array', items: {}, maxItems: 0 },
+};
 const marketplaceIntegration = object({
     id: uuid,
     name: text,
@@ -93,6 +102,10 @@ module.exports = {
                 additionalProperties: false,
             })),
         },
+        MarketplacePublicationOptions: {
+            oneOf: Object.entries(publicationOptionsByChannel).map(([channel, options]) =>
+                object({ channel: { ...text, enum: [channel] }, options })),
+        },
         ConnectionCheckResponse: object({
             integration: { $ref: '#/components/schemas/MarketplaceIntegration' },
             error: { type: 'string', nullable: true, description: 'Safe connection failure description, or null on success.' },
@@ -100,56 +113,21 @@ module.exports = {
 
     },
     paths: {
-        '/marketplace-integrations/{id}/allegro/publication-options': {
+        '/marketplace-integrations/{id}/publication-options': {
             get: {
-                ...publicationDefaultsAccess, summary: 'List Allegro options for publication defaults',
-                description: 'Requires INTEGRATION:READ and Allegro OAuth scope allegro:api:sale:settings:read. Lists the connected seller’s return policies and implied warranties.',
+                ...publicationDefaultsAccess, summary: 'List available options for publication defaults',
+                description: 'Requires INTEGRATION:READ. The account determines the channel. Allegro lists return policies and implied warranties (requires OAuth scope allegro:api:sale:settings:read). eMAG lists market VAT rates. PrestaShop lists active tax rule groups (requires Webservice GET access to tax_rule_groups). ERLI has no remote options.',
                 responses: {
-                    200: { description: 'Available return and complaint policies.', content: { 'application/json': { schema: object({
-                        returnPolicies: allegroPolicyOptions,
-                        impliedWarranties: allegroPolicyOptions,
-                    }) } } },
-                    401: { description: 'User not authenticated.' },
-                    403: { description: 'Missing INTEGRATION:READ.' },
-                    404: { description: 'Allegro integration or provider resource not found.' },
-                    422: { description: 'Invalid integration identifier, connection or provider permissions.' },
-                    502: { description: 'Provider request failed or returned invalid data.' },
-                },
-            },
-        },
-        '/marketplace-integrations/{id}/emag/vat-rates': {
-            get: {
-                ...publicationDefaultsAccess, summary: 'List eMAG VAT rates',
-                description: 'Requires INTEGRATION:READ. Reads vat/read from the API configured for this eMAG market account.',
-                responses: {
-                    200: { description: 'VAT rates for the connected market.', content: {
-                        'application/json': { schema: { type: 'array', items: object({
-                            id: { ...text, pattern: '^\\d{1,15}$' },
-                            rate: { ...text, description: 'Fractional VAT rate, for example 0.20 for 20%.' },
-                        }) } },
+                    200: { description: 'Available options for the account.', content: {
+                        'application/json': { schema: { $ref: '#/components/schemas/MarketplacePublicationOptions' } },
                     } },
+                    400: { description: 'Unsupported integration environment.' },
                     401: { description: 'User not authenticated.' },
                     403: { description: 'Missing INTEGRATION:READ.' },
-                    404: { description: 'eMAG integration or provider resource not found.' },
+                    404: { description: 'Integration or provider resource not found.' },
                     422: { description: 'Invalid integration identifier, connection or provider permissions.' },
                     502: { description: 'Provider request failed or returned invalid data.' },
                     504: { description: 'Provider request timed out.' },
-                },
-            },
-        },
-        '/marketplace-integrations/{id}/prestashop/tax-rule-groups': {
-            get: {
-                ...publicationDefaultsAccess, summary: 'List active PrestaShop tax rule groups',
-                description: 'Requires INTEGRATION:READ and PrestaShop Webservice GET access to tax_rule_groups.',
-                responses: {
-                    200: { description: 'Active tax rule groups for the connected shop.', content: {
-                        'application/json': { schema: { type: 'array', items: object({ id: { ...text, pattern: prestashopId.pattern }, name: text }) } },
-                    } },
-                    401: { description: 'User not authenticated.' },
-                    403: { description: 'Missing INTEGRATION:READ.' },
-                    404: { description: 'PrestaShop integration or provider resource not found.' },
-                    422: { description: 'Invalid integration identifier, connection or provider permissions.' },
-                    502: { description: 'Provider request failed or returned invalid data.' },
                 },
             },
         },

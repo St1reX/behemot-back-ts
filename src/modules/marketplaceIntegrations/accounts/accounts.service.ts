@@ -13,30 +13,37 @@ import { EmagAccountsAdapter } from './adapters/emag/emagAccounts.adapter';
 import { PrestashopAccountsAdapter } from './adapters/prestashop/prestashopAccounts.adapter';
 import { MarketplaceAccountsRepository } from './repositories/accounts.repository';
 import {
-    EmagPublicationDefaultsSchema, ErliStoredPublicationDefaultsSchema, MarketplacePublicationDefaultsSchema, PrestashopPublicationDefaultsSchema,
+    ErliStoredPublicationDefaultsSchema, MarketplacePublicationDefaultsSchema,
 } from './schemas/accounts.schema';
 import type { MarketplacePublicationDefaultsUpdate } from './types/accounts.request.types';
 import type { MarketplaceAccountData, PreparedMarketplaceConfiguration } from './types/accounts.types';
 
 export class MarketplaceAccountsService {
-    static getAllegroPublicationOptions(integrationId: string) {
-        return AllegroAccessTokenProvider.withAccessToken(integrationId, AllegroAccountsApiClient.getPublicationOptions);
-    }
-
-    static async getEmagVatRates(integrationId: string) {
+    static async getPublicationOptions(integrationId: string, expectedChannel?: MarketplaceIntegrationChannel) {
         const integration = await MarketplaceAccountsRepository.findForConnectionCheck(integrationId);
-        this.ensureIntegrationExists(integration, MarketplaceIntegrationChannel.EMAG);
-        const { baseUrl, encryptedPassword, externalUsername, environment, market } = integration;
-        const password = encryptedPassword ? decryptSecret(encryptedPassword, `marketplace:${integrationId}:encryptedPassword`) : undefined;
-        return new EmagAccountsAdapter().getVatRates({ baseUrl, username: externalUsername, password, environment, market });
-    }
+        this.ensureIntegrationExists(integration, expectedChannel);
 
-    static async getPrestashopTaxRuleGroups(integrationId: string) {
-        const integration = await MarketplaceAccountsRepository.findForConnectionCheck(integrationId);
-        this.ensureIntegrationExists(integration, MarketplaceIntegrationChannel.PRESTASHOP);
-        const { baseUrl, encryptedApiKey, externalAccountId, environment } = integration;
-        const apiKey = encryptedApiKey ? decryptSecret(encryptedApiKey, `marketplace:${integrationId}:encryptedApiKey`) : undefined;
-        return new PrestashopAccountsAdapter().getTaxRuleGroups({ apiKey, baseUrl, externalAccountId, environment });
+        const { channel, baseUrl, environment } = integration;
+        switch (channel) {
+            case MarketplaceIntegrationChannel.ALLEGRO: {
+                const options = await AllegroAccessTokenProvider.withAccessToken(integrationId, AllegroAccountsApiClient.getPublicationOptions);
+                return { channel, options };
+            }
+            case MarketplaceIntegrationChannel.EMAG: {
+                const { encryptedPassword, externalUsername, market } = integration;
+                const password = encryptedPassword ? decryptSecret(encryptedPassword, `marketplace:${integrationId}:encryptedPassword`) : undefined;
+                const options = await new EmagAccountsAdapter().getVatRates({ baseUrl, username: externalUsername, password, environment, market });
+                return { channel, options };
+            }
+            case MarketplaceIntegrationChannel.PRESTASHOP: {
+                const { encryptedApiKey, externalAccountId } = integration;
+                const apiKey = encryptedApiKey ? decryptSecret(encryptedApiKey, `marketplace:${integrationId}:encryptedApiKey`) : undefined;
+                const options = await new PrestashopAccountsAdapter().getTaxRuleGroups({ apiKey, baseUrl, externalAccountId, environment });
+                return { channel, options };
+            }
+            case MarketplaceIntegrationChannel.ERLI:
+                return { channel, options: [] };
+        }
     }
 
     static async getPublicationDefaults(integrationId: string) {
@@ -46,27 +53,28 @@ export class MarketplaceAccountsService {
     }
 
     static async updatePublicationDefaults(integrationId: string, input: MarketplacePublicationDefaultsUpdate) {
-        if (input.channel === 'ALLEGRO') {
+        if (input.channel === MarketplaceIntegrationChannel.ALLEGRO) {
             const { returnPolicyId, impliedWarrantyId } = input.defaults;
             if (returnPolicyId != null || impliedWarrantyId != null) {
-                const { returnPolicies, impliedWarranties } = await this.getAllegroPublicationOptions(integrationId);
-                if ((returnPolicyId != null && !returnPolicies.some(({ id }) => id === returnPolicyId))
-                    || (impliedWarrantyId != null && !impliedWarranties.some(({ id }) => id === impliedWarrantyId))) {
+                const { channel, options } = await this.getPublicationOptions(integrationId, input.channel);
+                if (channel !== input.channel
+                    || (returnPolicyId != null && !options.returnPolicies.some(({ id }) => id === returnPolicyId))
+                    || (impliedWarrantyId != null && !options.impliedWarranties.some(({ id }) => id === impliedWarrantyId))) {
                     throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybrane ustawienia nie są dostępne na tym koncie Allegro. Odśwież listy i wybierz ponownie.');
                 }
             }
         }
-        if (input.channel === 'EMAG' && input.defaults.vatId != null) {
+        if (input.channel === MarketplaceIntegrationChannel.EMAG && input.defaults.vatId != null) {
             const { vatId } = input.defaults;
-            const rates = await this.getEmagVatRates(integrationId);
-            if (!rates.some(({ id }) => id === vatId)) {
+            const { channel, options } = await this.getPublicationOptions(integrationId, input.channel);
+            if (channel !== input.channel || !options.some(({ id }) => id === vatId)) {
                 throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybierz stawkę VAT dostępną na rynku tego konta eMAG.');
             }
         }
-        if (input.channel === 'PRESTASHOP' && input.defaults.taxRulesGroupId != null) {
+        if (input.channel === MarketplaceIntegrationChannel.PRESTASHOP && input.defaults.taxRulesGroupId != null) {
             const { taxRulesGroupId } = input.defaults;
-            const groups = await this.getPrestashopTaxRuleGroups(integrationId);
-            if (!groups.some(({ id }) => id === taxRulesGroupId)) {
+            const { channel, options } = await this.getPublicationOptions(integrationId, input.channel);
+            if (channel !== input.channel || !options.some(({ id }) => id === taxRulesGroupId)) {
                 throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybierz aktywną grupę reguł VAT dostępną w tym sklepie PrestaShop.');
             }
         }
@@ -96,10 +104,14 @@ export class MarketplaceAccountsService {
         return settings;
     }
 
-    private static parsePublicationDefaults(channel: MarketplaceIntegrationChannel, defaults: unknown) {
-        const parsed = channel === 'ERLI'
+    private static safeParsePublicationDefaults(channel: MarketplaceIntegrationChannel, defaults: unknown) {
+        return channel === MarketplaceIntegrationChannel.ERLI
             ? ErliStoredPublicationDefaultsSchema.safeParse(defaults ?? {})
             : MarketplacePublicationDefaultsSchema.safeParse({ channel, defaults: defaults ?? {} });
+    }
+
+    private static parsePublicationDefaults(channel: MarketplaceIntegrationChannel, defaults: unknown) {
+        const parsed = this.safeParsePublicationDefaults(channel, defaults);
         if (!parsed.success) {
             throw new AppError(ErrorNames.DATABASE_ERROR, 500, 'Zapisane ustawienia publikacji mają nieprawidłowy format.');
         }
@@ -162,19 +174,27 @@ export class MarketplaceAccountsService {
 
     static async getIntegrations() {
         const accounts = await MarketplaceAccountsRepository.findAll();
-        return accounts.map(({ publicationDefaults, ...account }) => {
-            if (account.channel === 'EMAG') {
-                const settings = EmagPublicationDefaultsSchema.safeParse(publicationDefaults ?? {});
-                return { ...account, publicationDefaultsConfigured: settings.success && settings.data.vatId != null };
-            }
-            if (account.channel === 'PRESTASHOP') {
-                const settings = PrestashopPublicationDefaultsSchema.safeParse(publicationDefaults ?? {});
-                return { ...account, publicationDefaultsConfigured: settings.success && settings.data.taxRulesGroupId != null };
-            }
-            if (account.channel !== 'ERLI') return { ...account, publicationDefaultsConfigured: null };
-            const settings = ErliStoredPublicationDefaultsSchema.safeParse(publicationDefaults ?? {});
-            return { ...account, publicationDefaultsConfigured: settings.success && settings.data.defaults.dispatchTime != null };
-        });
+        return accounts.map(({ publicationDefaults, ...account }) => ({
+            ...account,
+            publicationDefaultsConfigured: this.arePublicationDefaultsConfigured(account.channel, publicationDefaults),
+        }));
+    }
+
+    private static arePublicationDefaultsConfigured(channel: MarketplaceIntegrationChannel, defaults: unknown) {
+        if (channel === MarketplaceIntegrationChannel.ALLEGRO) return null;
+        const settings = this.safeParsePublicationDefaults(channel, defaults);
+        if (!settings.success) return false;
+
+        switch (settings.data.channel) {
+            case MarketplaceIntegrationChannel.EMAG:
+                return settings.data.defaults.vatId != null;
+            case MarketplaceIntegrationChannel.PRESTASHOP:
+                return settings.data.defaults.taxRulesGroupId != null;
+            case MarketplaceIntegrationChannel.ERLI:
+                return settings.data.defaults.dispatchTime != null;
+            case MarketplaceIntegrationChannel.ALLEGRO:
+                return null;
+        }
     }
 
     static async createIntegration(channel: MarketplaceIntegrationChannel, input: unknown) {

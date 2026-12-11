@@ -17,9 +17,7 @@ router.get(
 );
 router.get('/:id/publication-defaults', requireAuth, canReadIntegrations, MarketplaceAccountsController.getPublicationDefaults);
 router.patch('/:id/publication-defaults', requireAuth, canReadIntegrations, canUpdateIntegrations, MarketplaceAccountsController.updatePublicationDefaults);
-router.get('/:id/allegro/publication-options', requireAuth, canReadIntegrations, MarketplaceAccountsController.getAllegroPublicationOptions);
-router.get('/:id/emag/vat-rates', requireAuth, canReadIntegrations, MarketplaceAccountsController.getEmagVatRates);
-router.get('/:id/prestashop/tax-rule-groups', requireAuth, canReadIntegrations, MarketplaceAccountsController.getPrestashopTaxRuleGroups);
+router.get('/:id/publication-options', requireAuth, canReadIntegrations, MarketplaceAccountsController.getPublicationOptions);
 router.post(
     '/:channel',
     requireAuth,

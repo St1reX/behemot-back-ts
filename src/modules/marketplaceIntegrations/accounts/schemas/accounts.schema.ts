@@ -7,12 +7,12 @@ export const MarketplaceChannelParamsSchema = z.object({
 });
 
 const prestashopId = z.string().regex(/^[1-9]\d{0,15}$/, 'Podaj dodatni identyfikator PrestaShop.');
-export const EmagPublicationDefaultsSchema = z.object({
+const EmagPublicationDefaultsSchema = z.object({
     vatId: z.string().regex(/^\d{1,15}$/, 'Podaj numeryczny identyfikator stawki VAT eMAG.').nullish(),
     handlingTimeDays: z.number().int().min(0).max(255).nullish(),
 }).strict();
 
-export const PrestashopPublicationDefaultsSchema = z.object({
+const PrestashopPublicationDefaultsSchema = z.object({
     languageId: prestashopId.nullish(),
     categoryId: prestashopId.nullish(),
     taxRulesGroupId: prestashopId.nullish(),
@@ -27,16 +27,16 @@ export const ErliStoredPublicationDefaultsSchema = erliPublicationDefaults.exten
         const time = dispatchTime === undefined && dispatchTimeDays != null
             ? { period: dispatchTimeDays, unit: 'day' as const }
             : dispatchTime;
-        return { channel: 'ERLI' as const, defaults: time == null ? {} : { dispatchTime: time } };
+        return { channel: MarketplaceIntegrationChannel.ERLI, defaults: time == null ? {} : { dispatchTime: time } };
     });
 
 export const MarketplacePublicationDefaultsSchema = z.discriminatedUnion('channel', [
-    z.object({ channel: z.literal('ALLEGRO'), defaults: z.object({
+    z.object({ channel: z.literal(MarketplaceIntegrationChannel.ALLEGRO), defaults: z.object({
         shippingRateId: UuidSchema.nullish(),
         returnPolicyId: UuidSchema.nullish(),
         impliedWarrantyId: UuidSchema.nullish(),
     }).strict() }).strict(),
-    z.object({ channel: z.literal('EMAG'), defaults: EmagPublicationDefaultsSchema }).strict(),
-    z.object({ channel: z.literal('ERLI'), defaults: erliPublicationDefaults.strict() }).strict(),
-    z.object({ channel: z.literal('PRESTASHOP'), defaults: PrestashopPublicationDefaultsSchema }).strict(),
+    z.object({ channel: z.literal(MarketplaceIntegrationChannel.EMAG), defaults: EmagPublicationDefaultsSchema }).strict(),
+    z.object({ channel: z.literal(MarketplaceIntegrationChannel.ERLI), defaults: erliPublicationDefaults.strict() }).strict(),
+    z.object({ channel: z.literal(MarketplaceIntegrationChannel.PRESTASHOP), defaults: PrestashopPublicationDefaultsSchema }).strict(),
 ]);

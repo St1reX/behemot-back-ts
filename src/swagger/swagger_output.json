@@ -6524,7 +6524,7 @@
         }
       }
     },
-    "/marketplace-integrations/{id}/allegro/publication-options": {
+    "/marketplace-integrations/{id}/publication-options": {
       "get": {
         "tags": [
           "MarketplaceIntegrations"
@@ -6545,65 +6545,21 @@
             }
           }
         ],
-        "summary": "List Allegro options for publication defaults",
-        "description": "Requires INTEGRATION:READ and Allegro OAuth scope allegro:api:sale:settings:read. Lists the connected seller’s return policies and implied warranties.",
+        "summary": "List available options for publication defaults",
+        "description": "Requires INTEGRATION:READ. The account determines the channel. Allegro lists return policies and implied warranties (requires OAuth scope allegro:api:sale:settings:read). eMAG lists market VAT rates. PrestaShop lists active tax rule groups (requires Webservice GET access to tax_rule_groups). ERLI has no remote options.",
         "responses": {
           "200": {
-            "description": "Available return and complaint policies.",
+            "description": "Available options for the account.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "returnPolicies": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string",
-                            "format": "uuid"
-                          },
-                          "name": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "name"
-                        ]
-                      }
-                    },
-                    "impliedWarranties": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string",
-                            "format": "uuid"
-                          },
-                          "name": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "name"
-                        ]
-                      }
-                    }
-                  },
-                  "required": [
-                    "returnPolicies",
-                    "impliedWarranties"
-                  ]
+                  "$ref": "#/components/schemas/MarketplacePublicationOptions"
                 }
               }
             }
           },
           "400": {
-            "description": "Malformed JSON body.",
+            "description": "Unsupported integration environment.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6633,151 +6589,7 @@
             }
           },
           "404": {
-            "description": "Allegro integration or provider resource not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid integration identifier, connection or provider permissions.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Provider request failed or returned invalid data.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/marketplace-integrations/{id}/emag/vat-rates": {
-      "get": {
-        "tags": [
-          "MarketplaceIntegrations"
-        ],
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "summary": "List eMAG VAT rates",
-        "description": "Requires INTEGRATION:READ. Reads vat/read from the API configured for this eMAG market account.",
-        "responses": {
-          "200": {
-            "description": "VAT rates for the connected market.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string",
-                        "pattern": "^\\d{1,15}$"
-                      },
-                      "rate": {
-                        "type": "string",
-                        "description": "Fractional VAT rate, for example 0.20 for 20%."
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "rate"
-                    ]
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed JSON body.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "User not authenticated.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing INTEGRATION:READ.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "eMAG integration or provider resource not found.",
+            "description": "Integration or provider resource not found.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6838,149 +6650,6 @@
           },
           "504": {
             "description": "Provider request timed out.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/marketplace-integrations/{id}/prestashop/tax-rule-groups": {
-      "get": {
-        "tags": [
-          "MarketplaceIntegrations"
-        ],
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "summary": "List active PrestaShop tax rule groups",
-        "description": "Requires INTEGRATION:READ and PrestaShop Webservice GET access to tax_rule_groups.",
-        "responses": {
-          "200": {
-            "description": "Active tax rule groups for the connected shop.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string",
-                        "pattern": "^[1-9]\\d{0,15}$"
-                      },
-                      "name": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "name"
-                    ]
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed JSON body.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "User not authenticated.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing INTEGRATION:READ.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "PrestaShop integration or provider resource not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid integration identifier, connection or provider permissions.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Provider request failed or returned invalid data.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17529,6 +17198,161 @@
               "defaults"
             ],
             "additionalProperties": false
+          }
+        ]
+      },
+      "MarketplacePublicationOptions": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "ALLEGRO"
+                ]
+              },
+              "options": {
+                "type": "object",
+                "properties": {
+                  "returnPolicies": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    }
+                  },
+                  "impliedWarranties": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "returnPolicies",
+                  "impliedWarranties"
+                ]
+              }
+            },
+            "required": [
+              "channel",
+              "options"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "EMAG"
+                ]
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^\\d+$"
+                    },
+                    "rate": {
+                      "type": "string",
+                      "description": "Fractional VAT rate, for example 0.20 for 20%."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "rate"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "channel",
+              "options"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "PRESTASHOP"
+                ]
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[1-9]\\d{0,15}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "channel",
+              "options"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "ERLI"
+                ]
+              },
+              "options": {
+                "type": "array",
+                "items": {},
+                "maxItems": 0
+              }
+            },
+            "required": [
+              "channel",
+              "options"
+            ]
           }
         ]
       },
