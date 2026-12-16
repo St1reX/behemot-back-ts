@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { Worker } from 'bullmq';
 import { prisma } from './config/database';
 import { appWinston } from './config/logger/appWinston';
@@ -15,11 +16,12 @@ for (const { worker } of workerResources) {
     });
 
     worker.on('failed', (job, error) => {
-        appWinston.error(`Job ${job?.name} (${job?.id}) failed: ${error.message}`);
+        const jobLabel = job ? `Job ${job.name} (${job.id})` : 'Job';
+        appWinston.error(`[BullMQ ${worker.name}] ${jobLabel} failed: ${inspect(error)}`);
     });
 
     worker.on('error', (error) => {
-        appWinston.error(`Worker error: ${error.message}`);
+        appWinston.error(`[BullMQ ${worker.name}] Worker error: ${inspect(error)}`);
     });
 }
 

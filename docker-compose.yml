@@ -1,4 +1,4 @@
-name: api-services
+name: docker
 
 services:
     postgres:
