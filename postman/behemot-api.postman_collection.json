@@ -4266,7 +4266,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"name\": \"Main warehouse\",\n    \"postalCode\": \"00-001\",\n    \"city\": \"Warsaw\",\n    \"street\": \"Main Street\",\n    \"buildingNumber\": \"1\"\n}",
+                            "raw": "{\n    \"name\": \"Main warehouse\"\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -4325,7 +4325,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"name\": \"Main warehouse\",\n    \"postalCode\": \"00-001\",\n    \"city\": \"Warsaw\",\n    \"street\": \"Main Street\",\n    \"buildingNumber\": \"1\"\n}",
+                            "raw": "{\n    \"name\": \"Main warehouse\"\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"

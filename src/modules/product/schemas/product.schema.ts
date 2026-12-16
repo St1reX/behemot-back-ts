@@ -58,7 +58,7 @@ export const PreviewProductListingSchema = CreateProductSchema.pick({
     oem: true,
 }).extend({
     customName: z.string().trim().min(1).max(255),
-    ean: z.string().trim().min(1),
+    ean: z.string().trim().min(1).nullable().default(null),
     height: dimensionSchema,
     quantity: z.number().int().nonnegative().max(2147483647),
     carModelId: UuidSchema,

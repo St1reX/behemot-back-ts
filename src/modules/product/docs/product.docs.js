@@ -108,7 +108,7 @@ docs.paths['/product/{id}'].patch = {
 };
 
 const previewFields = [
-  'customName', 'sku', 'ean', 'oem', 'price', 'side', 'weight', 'length', 'width',
+  'customName', 'sku', 'oem', 'price', 'side', 'weight', 'length', 'width',
   'height', 'warehouseLocation', 'departmentId', 'producerId', 'listingTemplateId',
 ];
 docs.schemas.ProductListingPreviewInput = object({
@@ -117,6 +117,7 @@ docs.schemas.ProductListingPreviewInput = object({
   carModelId: uuid,
   carGenerationId: { ...uuid, nullable: true },
 });
+docs.schemas.ProductListingPreviewInput.properties.ean = { ...body.properties.ean, default: null };
 docs.paths['/product/preview'] = {
   post: {
     tags: ['Products'],

@@ -21539,268 +21539,43 @@
       "Warehouse": {
         "type": "object",
         "properties": {
-          "type": {
+          "id": {
             "type": "string",
-            "example": "object"
+            "format": "uuid"
           },
-          "properties": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "format": {
-                    "type": "string",
-                    "example": "uuid"
-                  }
-                }
-              },
-              "name": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "minLength": {
-                    "type": "number",
-                    "example": 1
-                  },
-                  "maxLength": {
-                    "type": "number",
-                    "example": 100
-                  }
-                }
-              },
-              "postalCode": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "minLength": {
-                    "type": "number",
-                    "example": 1
-                  },
-                  "maxLength": {
-                    "type": "number",
-                    "example": 20
-                  }
-                }
-              },
-              "city": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "minLength": {
-                    "type": "number",
-                    "example": 1
-                  },
-                  "maxLength": {
-                    "type": "number",
-                    "example": 100
-                  }
-                }
-              },
-              "street": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "minLength": {
-                    "type": "number",
-                    "example": 1
-                  },
-                  "maxLength": {
-                    "type": "number",
-                    "example": 100
-                  }
-                }
-              },
-              "buildingNumber": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "minLength": {
-                    "type": "number",
-                    "example": 1
-                  },
-                  "maxLength": {
-                    "type": "number",
-                    "example": 20
-                  }
-                }
-              },
-              "createdAt": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "format": {
-                    "type": "string",
-                    "example": "date-time"
-                  }
-                }
-              },
-              "updatedAt": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "format": {
-                    "type": "string",
-                    "example": "date-time"
-                  }
-                }
-              }
-            }
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
           },
-          "required": {
-            "type": "array",
-            "example": [
-              "id",
-              "name",
-              "postalCode",
-              "city",
-              "street",
-              "buildingNumber",
-              "createdAt",
-              "updatedAt"
-            ],
-            "items": {
-              "type": "string"
-            }
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "updatedAt"
+        ]
       },
       "WarehouseInput": {
         "type": "object",
         "properties": {
-          "type": {
+          "name": {
             "type": "string",
-            "example": "object"
-          },
-          "properties": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "minLength": {
-                    "type": "number",
-                    "example": 1
-                  },
-                  "maxLength": {
-                    "type": "number",
-                    "example": 100
-                  }
-                }
-              },
-              "postalCode": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "minLength": {
-                    "type": "number",
-                    "example": 1
-                  },
-                  "maxLength": {
-                    "type": "number",
-                    "example": 20
-                  }
-                }
-              },
-              "city": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "minLength": {
-                    "type": "number",
-                    "example": 1
-                  },
-                  "maxLength": {
-                    "type": "number",
-                    "example": 100
-                  }
-                }
-              },
-              "street": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "minLength": {
-                    "type": "number",
-                    "example": 1
-                  },
-                  "maxLength": {
-                    "type": "number",
-                    "example": 100
-                  }
-                }
-              },
-              "buildingNumber": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "minLength": {
-                    "type": "number",
-                    "example": 1
-                  },
-                  "maxLength": {
-                    "type": "number",
-                    "example": 20
-                  }
-                }
-              }
-            }
-          },
-          "required": {
-            "type": "array",
-            "example": [
-              "name",
-              "postalCode",
-              "city",
-              "street",
-              "buildingNumber"
-            ],
-            "items": {
-              "type": "string"
-            }
+            "minLength": 1,
+            "maxLength": 100
           }
-        }
+        },
+        "required": [
+          "name"
+        ]
       },
       "MarketplaceListingPublication": {
         "type": "object",
@@ -22843,11 +22618,6 @@
             "minLength": 1,
             "nullable": false
           },
-          "ean": {
-            "type": "string",
-            "minLength": 1,
-            "nullable": false
-          },
           "oem": {
             "type": "array",
             "items": {
@@ -22938,12 +22708,17 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "ean": {
+            "type": "string",
+            "minLength": 1,
+            "nullable": true,
+            "default": null
           }
         },
         "required": [
           "customName",
           "sku",
-          "ean",
           "oem",
           "price",
           "side",

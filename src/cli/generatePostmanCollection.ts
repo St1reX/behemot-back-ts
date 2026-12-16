@@ -99,10 +99,6 @@ const requestBodies: Record<string, ModuleRequestBodies> = {
     warehouse: {
         default: {
             name: 'Main warehouse',
-            postalCode: '00-001',
-            city: 'Warsaw',
-            street: 'Main Street',
-            buildingNumber: '1',
         },
     },
     contractor: {

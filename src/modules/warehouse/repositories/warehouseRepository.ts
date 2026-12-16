@@ -4,10 +4,6 @@ import { CreateWarehouseDTO, UpdateWarehouseDTO } from '../schemas/warehouse.sch
 const warehouseSelect = {
     id: true,
     name: true,
-    postalCode: true,
-    city: true,
-    street: true,
-    buildingNumber: true,
     createdAt: true,
     updatedAt: true,
 };
