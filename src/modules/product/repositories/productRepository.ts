@@ -2,7 +2,7 @@ import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { validateProductFitments } from '../../productFitment/validateProductFitments';
 import { prisma } from '../../../config/database';
-import { CreateProductDTO, UpdateProductDTO } from '../schemas/product.schema';
+import { CreateProductDTO, UpdateProductDetailsDTO, UpdateProductDTO } from '../schemas/product.schema';
 
 const productSelect = {
     id: true,
@@ -158,10 +158,13 @@ export class ProductRepository {
         });
     }
 
-    static update(productId: string, productData: UpdateProductDTO) {
+    static update(
+        productId: string,
+        data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
+        productFitments?: UpdateProductDTO['productFitments'],
+    ) {
         return prisma.$transaction(async (tx) => {
             await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${productId} FOR UPDATE`;
-            const { productFitments, ...data } = productData;
             if (productFitments !== undefined) {
                 const fitments = await validateProductFitments(tx, productFitments);
                 const existing = await tx.productFitment.findMany({ where: { productId, deletedAt: null }, select: { id: true } });
@@ -222,10 +225,10 @@ export class ProductRepository {
         });
     }
 
-    static findActiveWarehouse(productData: CreateProductDTO | UpdateProductDTO) {
+    static findActiveWarehouse(warehouseId: string) {
         return prisma.warehouse.findFirst({
             where: {
-                id: productData.warehouseId,
+                id: warehouseId,
                 deletedAt: null,
             },
             select: {
@@ -234,14 +237,14 @@ export class ProductRepository {
         });
     }
 
-    static findActiveListingTemplate(productData: CreateProductDTO | UpdateProductDTO) {
+    static findActiveListingTemplate(listingTemplateId: string, departmentId: string | null) {
         return prisma.productListingTemplate.findFirst({
             where: {
-                id: productData.listingTemplateId,
+                id: listingTemplateId,
                 deletedAt: null,
                 OR: [
                     { departmentId: null },
-                    { departmentId: productData.departmentId, department: { deletedAt: null } },
+                    { departmentId, department: { deletedAt: null } },
                 ],
             },
             select: {
@@ -250,10 +253,10 @@ export class ProductRepository {
         });
     }
 
-    static findActiveDepartment(productData: CreateProductDTO | UpdateProductDTO) {
+    static findActiveDepartment(departmentId: string) {
         return prisma.department.findFirst({
             where: {
-                id: productData.departmentId,
+                id: departmentId,
                 deletedAt: null,
             },
             select: {
@@ -262,10 +265,10 @@ export class ProductRepository {
         });
     }
 
-    static findActiveProducer(productData: CreateProductDTO | UpdateProductDTO) {
+    static findActiveProducer(producerId: string) {
         return prisma.producer.findFirst({
             where: {
-                id: productData.producerId,
+                id: producerId,
                 deletedAt: null,
             },
             select: {

@@ -3,6 +3,7 @@ import { ProductService } from './product.service';
 import {
     CreateProductRequestSchema,
     ProductIdSchema,
+    UpdateProductDetailsSchema,
     UpdateProductRequestSchema,
 } from './schemas/product.schema';
 import { DeleteProductResponse, ProductResponse } from './types/product.types';
@@ -63,6 +64,17 @@ export class ProductController {
             await cleanupFailedImageUpload(uploadedFiles);
             next(error);
             return;
+        }
+    }
+
+    static async updateProductDetails(req: Request, res: Response<ProductResponse>, next: NextFunction) {
+        try {
+            const { id: productId } = ProductIdSchema.parse(req.params);
+            const validatedData = UpdateProductDetailsSchema.parse(req.body);
+            const result = await ProductService.updateProductDetails(productId, validatedData);
+            res.status(200).json(result);
+        } catch (error) {
+            next(error);
         }
     }
 

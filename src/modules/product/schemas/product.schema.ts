@@ -68,6 +68,26 @@ export const CreateProductRequestSchema = z.preprocess((body, context) => {
 
 export const UpdateProductRequestSchema = CreateProductRequestSchema;
 
+export const UpdateProductDetailsSchema = CreateProductSchema.pick({
+    customName: true,
+    internalNote: true,
+    ean: true,
+    oem: true,
+}).extend({
+    price: decimalSchema.nullable(),
+    side: z.nativeEnum(ProductSide).nullable(),
+    weight: weightSchema.nullable(),
+    length: dimensionSchema.nullable(),
+    width: dimensionSchema.nullable(),
+    height: dimensionSchema.nullable(),
+    warehouseLocation: CreateProductSchema.shape.warehouseLocation.nullable(),
+    warehouseId: UuidSchema.nullable(),
+    departmentId: UuidSchema.nullable(),
+    producerId: UuidSchema.nullable(),
+}).partial().refine((data) => Object.keys(data).length > 0, 'Podaj co najmniej jedno pole do zmiany.');
+
+export type UpdateProductDetailsDTO = z.infer<typeof UpdateProductDetailsSchema>;
+
 // Internal import contract; it is deliberately not exposed by product routes.
 export const ImportProductSchema = CreateProductSchema.omit({ isManagedByBehemot: true }).extend({
     price: decimalSchema.nullable().default(null),

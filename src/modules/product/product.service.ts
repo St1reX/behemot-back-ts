@@ -6,7 +6,7 @@ import { ACTIONS } from '../../shared/constants/actions';
 import { ENTITIES } from '../../shared/constants/entities';
 import { mapProductResponse } from './mappers/productMapper';
 import { ProductRepository } from './repositories/productRepository';
-import { CreateProductDTO, UpdateProductDTO } from './schemas/product.schema';
+import { CreateProductDTO, UpdateProductDetailsDTO, UpdateProductDTO } from './schemas/product.schema';
 import { DeleteProductResponse, ProductResponse } from './types/product.types';
 import { storeProductImages } from './uploads/product.upload';
 
@@ -62,16 +62,34 @@ export class ProductService {
         await this.ensureProductDataIsAvailable(productData, productId);
 
         const uploaded = await storeProductImages(files, productData.sku);
-        const updatedProduct = await ProductRepository.update(productId, {
-            ...productData,
+        const { productFitments, ...data } = productData;
+        return this.saveProductUpdate(existingProduct, {
+            ...data,
             imagesUrls: [...productData.imagesUrls, ...uploaded.imagesUrls],
             descriptionImagesUrls: [...productData.descriptionImagesUrls, ...uploaded.descriptionImagesUrls],
+        }, productFitments);
+    }
+
+    static async updateProductDetails(productId: string, productData: UpdateProductDetailsDTO): Promise<ProductResponse> {
+        const existingProduct = await this.getProduct(productId);
+        await this.ensureProductRelationsExist({
+            ...productData,
+            listingTemplateId: productData.departmentId === undefined ? undefined : existingProduct.listingTemplate?.id,
         });
+        return this.saveProductUpdate(existingProduct, productData);
+    }
+
+    private static async saveProductUpdate(
+        existingProduct: ProductResponse,
+        data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
+        productFitments?: UpdateProductDTO['productFitments'],
+    ): Promise<ProductResponse> {
+        const updatedProduct = await ProductRepository.update(existingProduct.id, data, productFitments);
         const updatedProductResponse = mapProductResponse(updatedProduct);
 
         await createAuditLog({
             entityName: ENTITIES.PRODUCT,
-            entityId: productId,
+            entityId: existingProduct.id,
             action: ACTIONS.UPDATE,
             operationStatus: OperationStatus.SUCCESS,
             dataBefore: existingProduct,
@@ -118,24 +136,25 @@ export class ProductService {
     }
 
     private static async ensureProductRelationsExist(
-        productData: CreateProductDTO | UpdateProductDTO,
+        { warehouseId, listingTemplateId, departmentId, producerId }:
+            Pick<UpdateProductDetailsDTO, 'warehouseId' | 'departmentId' | 'producerId'> & { listingTemplateId?: string },
     ) {
         const [warehouse, listingTemplate, department, producer] = await Promise.all([
-            ProductRepository.findActiveWarehouse(productData),
-            ProductRepository.findActiveListingTemplate(productData),
-            ProductRepository.findActiveDepartment(productData),
-            ProductRepository.findActiveProducer(productData),
+            warehouseId && ProductRepository.findActiveWarehouse(warehouseId),
+            listingTemplateId && ProductRepository.findActiveListingTemplate(listingTemplateId, departmentId ?? null),
+            departmentId && ProductRepository.findActiveDepartment(departmentId),
+            producerId && ProductRepository.findActiveProducer(producerId),
         ]);
 
-        if (!warehouse) {
+        if (warehouseId && !warehouse) {
             throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono magazynu.');
         }
 
-        if (!department) {
+        if (departmentId && !department) {
             throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono działu.');
         }
 
-        if (!listingTemplate) {
+        if (listingTemplateId && !listingTemplate) {
             throw new AppError(
                 ErrorNames.RESOURCE_NOT_FOUND,
                 404,
@@ -143,7 +162,7 @@ export class ProductService {
             );
         }
 
-        if (!producer) {
+        if (producerId && !producer) {
             throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono producenta.');
         }
     }

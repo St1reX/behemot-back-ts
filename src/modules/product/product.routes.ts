@@ -29,6 +29,11 @@ router.put(
     productUpload,
     ProductController.updateProduct,
 );
+router.patch(
+    '/:id',
+    requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.UPDATE}`),
+    ProductController.updateProductDetails,
+);
 router.delete(
     '/:id',
     requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.DELETE}`),

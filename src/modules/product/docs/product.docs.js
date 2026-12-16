@@ -1,4 +1,7 @@
-const { createCrudDocs, object, text, uuid, namedRelation, departmentRelation, carModelRelation, carGenerationRelation } = require('../../../swagger/docs/crudDocs');
+const {
+  createCrudDocs, object, text, uuid, namedRelation, departmentRelation, carModelRelation, carGenerationRelation,
+  errors, idParameter, json, ref, response,
+} = require('../../../swagger/docs/crudDocs');
 
 const decimal = { type: 'number', minimum: 0, maximum: 9999.99, multipleOf: 0.01 };
 const dimension = { ...decimal, exclusiveMinimum: true };
@@ -82,4 +85,26 @@ const multipart = {
 };
 docs.paths['/product'].post.requestBody.content['multipart/form-data'] = multipart;
 docs.paths['/product/{id}'].put.requestBody.content['multipart/form-data'] = multipart;
+const detailsFields = [
+  'customName', 'ean', 'oem', 'price', 'side', 'weight', 'length', 'width', 'height',
+  'warehouseLocation', 'warehouseId', 'departmentId', 'producerId', 'internalNote',
+];
+docs.schemas.ProductDetailsUpdate = {
+  type: 'object',
+  minProperties: 1,
+  additionalProperties: false,
+  properties: Object.fromEntries(detailsFields.map((field) => [
+    field, { ...body.properties[field], ...(field === 'oem' ? {} : { nullable: true }) },
+  ])),
+};
+docs.paths['/product/{id}'].patch = {
+  tags: ['Products'],
+  security: [{ cookieAuth: [] }],
+  summary: 'Update catalogue details (PRODUCT:UPDATE)',
+  description: 'Saves only supplied catalogue fields, including for incomplete imported products. Omitted values are kept. Saving does not update marketplace offers.',
+  parameters: [idParameter()],
+  requestBody: { required: true, content: json(ref('ProductDetailsUpdate')) },
+  responses: { ...errors, 200: response('Product updated.', ref('Product')) },
+};
+
 module.exports = docs;
