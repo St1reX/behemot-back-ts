@@ -14888,6 +14888,25 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "includeOptional",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            },
+            "description": "For eMAG, include optional parameter definitions and their first page of values."
+          },
+          {
+            "name": "parameterIds",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "For eMAG, comma-separated IDs whose dictionaries should be fetched."
           }
         ],
         "responses": {
@@ -15190,12 +15209,12 @@
             "schema": {
               "type": "boolean"
             },
-            "description": "Restart loading a catalogue after an error."
+            "description": "Refresh the category catalogue by synchronizing the integration."
           }
         ],
         "responses": {
           "200": {
-            "description": "Matching categories and indexing status.",
+            "description": "Matching categories from the synchronized catalogue.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15205,7 +15224,7 @@
               "application/x-ndjson": {
                 "schema": {
                   "type": "string",
-                  "description": "With Accept: application/x-ndjson, each result set is sent as category events followed by a snapshot event carrying indexing and error. The stream ends after a snapshot with indexing=false. Heartbeat events can appear between results."
+                  "description": "With Accept: application/x-ndjson, category events are followed by a final snapshot event carrying indexing and error."
                 }
               }
             }
@@ -18334,6 +18353,30 @@
                   "unmatched",
                   "conflict"
                 ]
+              },
+              "categories": {
+                "type": "object",
+                "required": [
+                  "processed",
+                  "pages"
+                ],
+                "properties": {
+                  "processed": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "pages": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "remainingBranches": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "reused": {
+                    "type": "boolean"
+                  }
+                }
               }
             }
           },
@@ -18410,6 +18453,30 @@
                   "unmatched",
                   "conflict"
                 ]
+              },
+              "categories": {
+                "type": "object",
+                "required": [
+                  "processed",
+                  "pages"
+                ],
+                "properties": {
+                  "processed": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "pages": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "remainingBranches": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "reused": {
+                    "type": "boolean"
+                  }
+                }
               },
               "issues": {
                 "type": "array",
@@ -23602,7 +23669,7 @@
           },
           "indexing": {
             "type": "boolean",
-            "description": "True while the account catalogue is being loaded. Results can be partial."
+            "description": "Always false. Search reads the last completed category catalogue."
           },
           "error": {
             "type": "string",

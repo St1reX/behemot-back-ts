@@ -1,125 +1,82 @@
-import { AppError } from '../../../errors/errorHandler';
-import type { MarketplaceListingCategorySearchQuery } from './schemas/offers.schema';
+import { AppError, ErrorNames } from '../../../errors/errorHandler';
+import type { IntegrationEnvironment, MarketplaceIntegrationChannel } from '@prisma/client';
+import type { MarketplaceCategorySyncProgress } from '../offerSync/types/offerSync.response.types';
 import type { MarketplaceListingCategoriesQuery } from './types/offers.types';
-import type {
-    MarketplaceListingCategoriesPage, MarketplaceListingCategory, MarketplaceListingCategorySearch,
-} from './types/offers.response.types';
+import type { MarketplaceListingCategoriesPage, MarketplaceListingCategory } from './types/offers.response.types';
 
-type CategoryCatalogue = {
-    categories: Map<string, MarketplaceListingCategory>;
-    indexing: boolean;
-    error: string | null;
-    expiresAt: number;
-    revision: number;
-};
+export function getListingCategoryCatalogueScope(integration: {
+    id: string;
+    channel: MarketplaceIntegrationChannel;
+    environment: IntegrationEnvironment;
+    baseUrl: string | null;
+}) {
+    return integration.channel === 'EMAG' ? integration.id : `${integration.environment}:${integration.baseUrl ?? ''}`;
+}
 
-const catalogues = new Map<string, CategoryCatalogue>();
-
-async function loadCategoryCatalogue(
-    catalogue: CategoryCatalogue,
+export async function loadListingCategoryCatalogue(
     loadPage: (query: MarketplaceListingCategoriesQuery) => Promise<MarketplaceListingCategoriesPage>,
-    loadBranches?: (parentIds: (string | undefined)[]) => Promise<MarketplaceListingCategoriesPage[]>,
+    loadBranches: ((parentIds: (string | undefined)[]) => Promise<MarketplaceListingCategoriesPage[]>) | undefined,
+    onProgress: (progress: MarketplaceCategorySyncProgress) => void,
 ) {
-    try {
-        if (loadBranches) {
-            const pending: (string | undefined)[] = [undefined];
-            while (pending.length) {
-                const batch = pending.splice(0, 6);
-                const pages = await loadBranches(batch);
-                for (const [index, page] of pages.entries()) {
-                    const parentId = batch[index];
-                    const parentPath = parentId ? catalogue.categories.get(parentId)?.path : undefined;
-                    for (const category of page.categories) {
-                        if (catalogue.categories.has(category.id)) continue;
-                        const path = parentPath ? `${parentPath} › ${category.name}` : category.name;
-                        catalogue.categories.set(category.id, { ...category, parentId: parentId ?? null, path });
-                        if (!category.leaf) pending.push(category.id);
-                    }
+    const categories = new Map<string, MarketplaceListingCategory>();
+    let pagesFetched = 0;
+    if (loadBranches) {
+        const pending: (string | undefined)[] = [undefined];
+        while (pending.length) {
+            const batch = pending.splice(0, 6);
+            const pages = await loadBranches(batch);
+            pagesFetched += pages.length;
+            for (const [index, page] of pages.entries()) {
+                const parentId = batch[index];
+                for (const category of page.categories) {
+                    if (categories.has(category.id)) continue;
+                    categories.set(category.id, { ...category, parentId: parentId ?? null });
+                    if (!category.leaf) pending.push(category.id);
                 }
-                catalogue.revision++;
             }
-        } else {
-            let cursor: number | undefined;
-            do {
-                const page = await loadPage({ cursor, includeBranches: true });
-                const previousSize = catalogue.categories.size;
-                for (const category of page.categories) catalogue.categories.set(category.id, category);
-                catalogue.revision++;
-                if (page.nextCursor !== null && (page.nextCursor <= (cursor ?? 0) || previousSize === catalogue.categories.size)) {
-                    throw new Error('Dostawca zwrócił nieprawidłową kolejną stronę katalogu.');
-                }
-                cursor = page.nextCursor ?? undefined;
-            } while (cursor !== undefined);
+            onProgress({ processed: categories.size, pages: pagesFetched, remainingBranches: pending.length });
         }
-    } catch (error) {
-        catalogue.error = error instanceof AppError ? error.message : 'Nie udało się pobrać pełnego katalogu kategorii.';
-    } finally {
-        catalogue.indexing = false;
-        catalogue.expiresAt = Date.now() + (catalogue.error ? 30 : 120) * 60_000;
-        catalogue.revision++;
+    } else {
+        let cursor: number | undefined;
+        do {
+            const page = await loadPage({ cursor, includeBranches: true });
+            pagesFetched++;
+            const previousSize = categories.size;
+            for (const category of page.categories) categories.set(category.id, category);
+            if (page.nextCursor !== null && ((cursor !== undefined && page.nextCursor <= cursor) || previousSize === categories.size)) {
+                throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Integracja zwróciła nieprawidłową paginację kategorii.');
+            }
+            cursor = page.nextCursor ?? undefined;
+            onProgress({ processed: categories.size, pages: pagesFetched });
+        } while (cursor !== undefined);
     }
+
+    return [...categories.values()].map((category) => {
+        let path = category.path;
+        if (!path) {
+            const names = [category.name];
+            const visited = new Set([category.id]);
+            let parentId = category.parentId;
+            while (parentId && !visited.has(parentId)) {
+                const parent = categories.get(parentId);
+                if (!parent) break;
+                names.unshift(parent.name);
+                visited.add(parentId);
+                parentId = parent.parentId;
+            }
+            path = names.join(' › ');
+        }
+        return {
+            externalId: category.id,
+            name: category.name,
+            parentId: category.parentId && categories.has(category.parentId) ? category.parentId : null,
+            path,
+            leaf: category.leaf,
+            searchPath: normalizeCategoryName(path),
+        };
+    });
 }
 
-function normalizeCategoryName(value: string) {
+export function normalizeCategoryName(value: string) {
     return value.toLocaleLowerCase('pl-PL').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ł', 'l');
-}
-
-export function openListingCategorySearch(
-    integrationId: string,
-    { search, parentId, root, retry }: MarketplaceListingCategorySearchQuery,
-    loadPage: (query: MarketplaceListingCategoriesQuery) => Promise<MarketplaceListingCategoriesPage>,
-    loadBranches?: (parentIds: (string | undefined)[]) => Promise<MarketplaceListingCategoriesPage[]>,
-) {
-    const now = Date.now();
-    for (const [id, catalogue] of catalogues) {
-        if (!catalogue.indexing && catalogue.expiresAt <= now) catalogues.delete(id);
-    }
-    const existing = catalogues.get(integrationId);
-    const catalogue = existing && !(retry && existing.error)
-        ? existing
-        : { categories: new Map<string, MarketplaceListingCategory>(), indexing: true, error: null, expiresAt: Infinity, revision: 0 };
-    if (catalogue !== existing) {
-        catalogues.set(integrationId, catalogue);
-        void loadCategoryCatalogue(catalogue, loadPage, loadBranches);
-    }
-
-    const phrase = normalizeCategoryName(search ?? '');
-    let revision = -1;
-    let snapshot: MarketplaceListingCategorySearch | undefined;
-    return () => {
-        if (!snapshot || revision !== catalogue.revision) {
-            snapshot = readCategorySearch(catalogue, phrase, parentId, root);
-            revision = catalogue.revision;
-        }
-        return snapshot;
-    };
-}
-
-function readCategorySearch(catalogue: CategoryCatalogue, phrase: string, parentId?: string, root?: boolean): MarketplaceListingCategorySearch {
-    const rows = catalogue.categories;
-    const candidates = phrase || parentId || root ? [...rows.values()].filter((row) => {
-        if (phrase) return true;
-        if (parentId) return row.parentId === parentId;
-        return !row.parentId || (!catalogue.indexing && !rows.has(row.parentId));
-    }) : [];
-    const categories = candidates.map((row) => {
-        if (row.path) return row;
-        const path = [row.name];
-        const visited = new Set([row.id]);
-        let parentId = row.parentId;
-        while (parentId && !visited.has(parentId)) {
-            const parent = rows.get(parentId);
-            if (!parent) break;
-            visited.add(parent.id);
-            path.unshift(parent.name);
-            parentId = parent.parentId;
-        }
-        return { ...row, path: path.join(' › ') };
-    }).filter((row) => !phrase || normalizeCategoryName(row.path ?? row.name).includes(phrase))
-        .map((row) => ({ row, nameMatches: Number(normalizeCategoryName(row.name).includes(phrase)) }))
-        .sort((a, b) => b.nameMatches - a.nameMatches || a.row.name.localeCompare(b.row.name, 'pl')
-            || (a.row.path ?? '').localeCompare(b.row.path ?? '', 'pl'))
-        .map(({ row }) => row);
-
-    return { categories, indexing: catalogue.indexing, error: catalogue.error };
 }

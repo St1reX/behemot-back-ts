@@ -36,7 +36,8 @@ export class EmagOffersApiClient {
 
     static getCategory(baseUrl: string, username: string, password: string, categoryId: string, valuesCurrentPage = 1, valuesPerPage = 1, signal?: AbortSignal) {
         return requestEmag(baseUrl, username, password, 'category/read?language=PL',
-            { id: Number(categoryId), currentPage: 1, itemsPerPage: 1, valuesCurrentPage, valuesPerPage }, EmagOfferCategorySchema, { retryRead: true, signal });
+            { id: Number(categoryId), currentPage: 1, itemsPerPage: 1, valuesCurrentPage, valuesPerPage }, EmagOfferCategorySchema,
+            { retryRead: true, retryRateLimit: true, signal });
     }
 
     static listCategories(baseUrl: string, username: string, password: string, page: number, pageSize: number) {
@@ -46,16 +47,21 @@ export class EmagOffersApiClient {
             });
     }
 
-    static async getCategoryForEditing(baseUrl: string, username: string, password: string, categoryId: string, signal: AbortSignal) {
+    static async getCategoryForEditing(
+        baseUrl: string, username: string, password: string, categoryId: string,
+        { parameterIds, includeOptional }: { parameterIds?: ReadonlySet<string>; includeOptional?: boolean } = {},
+    ) {
+        const signal = AbortSignal.timeout(90_000);
         const valuesPerPage = 100;
         const firstPage = await this.getCategory(baseUrl, username, password, categoryId, 1, valuesPerPage, signal);
         const category = firstPage.results.find(({ id }) => id === categoryId);
         if (!category?.characteristics) return { category: category ?? null, incomplete: false };
 
-        const dictionaries = new Map(category.characteristics
-            .filter(({ allow_new_value }) => allow_new_value !== true)
-            .map(({ id, values }) => [id, new Set(values ?? [])]));
-        let nextPageNeeded = [...dictionaries.values()].some((values) => values.size >= valuesPerPage);
+        const selectedFields = category.characteristics.filter(({ id, is_mandatory }) =>
+            parameterIds ? parameterIds.has(id) : is_mandatory === true);
+        const dictionaryFields = selectedFields.filter(({ allow_new_value }) => allow_new_value !== true);
+        const dictionaries = new Map(dictionaryFields.map(({ id, values }) => [id, new Set(values ?? [])]));
+        let nextPageNeeded = dictionaryFields.some(({ values }) => (values?.length ?? 0) >= valuesPerPage);
         for (let page = 2; nextPageNeeded && !signal.aborted; page++) {
             const response = await this.getCategory(baseUrl, username, password, categoryId, page, valuesPerPage, signal)
                 .catch((error: unknown) => {
@@ -65,18 +71,23 @@ export class EmagOffersApiClient {
             if (!response) break;
             const characteristics = response.results.find(({ id }) => id === categoryId)?.characteristics ?? [];
             nextPageNeeded = false;
+            let addedValuesOnFullPage = false;
             for (const { id, values } of characteristics) {
                 const dictionary = dictionaries.get(id);
                 if (!dictionary || !values?.length) continue;
                 const previousSize = dictionary.size;
                 values.forEach((value) => dictionary.add(value));
-                if (values.length >= valuesPerPage && dictionary.size > previousSize) nextPageNeeded = true;
+                if (values.length >= valuesPerPage) {
+                    nextPageNeeded = true;
+                    if (dictionary.size > previousSize) addedValuesOnFullPage = true;
+                }
             }
+            if (nextPageNeeded && !addedValuesOnFullPage) break;
         }
         return {
             category: {
                 ...category,
-                characteristics: category.characteristics.map((field) => {
+                characteristics: (includeOptional ? category.characteristics : selectedFields).map((field) => {
                     const dictionary = dictionaries.get(field.id);
                     return dictionary ? { ...field, values: [...dictionary] } : field;
                 }),

@@ -9,12 +9,11 @@ export class ErliOffersApiClient {
         return requestErli(baseUrl, token, `products/${encodeURIComponent(externalId)}`, null, {
             method: 'PATCH',
             body,
-            debugCategoryParameters: 'externalAttributes' in body && body.externalAttributes !== undefined,
         });
     }
 
-    static async getCategoryAttributes(baseUrl: string, token: string, categoryId: number, debugCategoryParameters = true) {
-        const options = { method: 'POST' as const, body: { categoryId }, debugCategoryParameters };
+    static async getCategoryAttributes(baseUrl: string, token: string, categoryId: number) {
+        const options = { method: 'POST' as const, body: { categoryId } };
         const [attributes, dictionaries] = await Promise.all([
             requestErli(baseUrl, token, 'dictionaries/attributes/_search', ErliCategoryAttributesSchema, options),
             requestErli(baseUrl, token, 'dictionaries/attributeValues/_search', ErliAttributeDictionariesSchema, options),
@@ -23,7 +22,7 @@ export class ErliOffersApiClient {
     }
 
     static listCategories(baseUrl: string, token: string, limit: number, cursor?: number) {
-        return requestErli(baseUrl, token, 'dictionaries/categories/_search', ErliListingCategoriesSchema, {
+        return requestErli(baseUrl, token, 'dictionaries/category/_search', ErliListingCategoriesSchema, {
             method: 'POST', body: { limit, ...(cursor !== undefined && { after: cursor }) },
         });
     }
@@ -32,7 +31,7 @@ export class ErliOffersApiClient {
         return requestErli(baseUrl, token, 'delivery/priceLists', ErliListingShippingRatesSchema);
     }
 
-    static async getOffer(baseUrl: string, token: string, externalId: string, options?: { debugCategoryParameters?: boolean; timeoutMs?: number }) {
+    static async getOffer(baseUrl: string, token: string, externalId: string, options?: { timeoutMs?: number }) {
         const offer = await requestErli(baseUrl, token, `products/${encodeURIComponent(externalId)}`, ErliOfferDetailsSchema, options);
         if (offer.externalId !== externalId) {
             throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'ERLI zwróciło inną ofertę niż żądana.');

@@ -5,10 +5,45 @@ import { ACTIONS } from '../../../../shared/constants/actions';
 import { ENTITIES } from '../../../../shared/constants/entities';
 import { prisma } from '../../../../config/database';
 import { AppError, ErrorNames } from '../../../../errors/errorHandler';
+import { MarketplaceAccountsRepository } from '../../accounts/repositories/accounts.repository';
 import type { MarketplaceListingsPage } from '../../offers/types/offers.types';
 import type { MarketplaceListingsSyncCounts, MarketplaceListingsSyncIssue } from '../types/offerSync.response.types';
 
 export class MarketplaceOfferSyncRepository {
+    static replaceListingCategories(
+        integrationId: string,
+        channel: MarketplaceIntegrationChannel,
+        scope: string,
+        categories: Omit<Prisma.MarketplaceListingCategoryCreateManyInput, 'scope' | 'channel'>[],
+        fetchedAt: Date,
+    ) {
+        return MarketplaceAccountsRepository.withIntegrationLock(integrationId, async (tx) => {
+            const integration = await tx.marketplaceIntegration.findUnique({
+                where: { id: integrationId, channel, isEnabled: true },
+                select: { id: true },
+            });
+            if (!integration) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Integracja została wyłączona. Przerwano synchronizację kategorii.');
+            }
+            await tx.$executeRaw`
+                INSERT INTO "MarketplaceListingCategoryCatalogue" ("channel", "scope")
+                VALUES (${channel}::"MarketplaceIntegrationChannel", ${scope})
+                ON CONFLICT ("channel", "scope") DO NOTHING`;
+            const updated = await tx.marketplaceListingCategoryCatalogue.updateMany({
+                where: { channel, scope, OR: [{ syncedAt: null }, { syncedAt: { lt: fetchedAt } }] },
+                data: { syncedAt: fetchedAt },
+            });
+            if (!updated.count) return;
+
+            await tx.marketplaceListingCategory.deleteMany({ where: { channel, scope } });
+            for (let offset = 0; offset < categories.length; offset += 1000) {
+                await tx.marketplaceListingCategory.createMany({
+                    data: categories.slice(offset, offset + 1000).map((category) => ({ ...category, channel, scope })),
+                });
+            }
+        });
+    }
+
     static linkListings(integrationId: string, channel: MarketplaceIntegrationChannel, listings: MarketplaceListingsPage['listings'], userId: string, importedAt: Date) {
         return prisma.$transaction(async (tx) => {
             // Serialize writes with account deletion and reconnection, without holding a transaction during API calls.

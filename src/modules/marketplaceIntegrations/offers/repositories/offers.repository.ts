@@ -1,7 +1,28 @@
-import type { ListingPublicationStatus } from '@prisma/client';
+import type { ListingPublicationStatus, MarketplaceIntegrationChannel } from '@prisma/client';
 import { prisma } from '../../../../config/database';
 
 export class MarketplaceOffersRepository {
+    static findCategoryCatalogue(channel: MarketplaceIntegrationChannel, scope: string) {
+        return prisma.marketplaceListingCategoryCatalogue.findUnique({
+            where: { channel_scope: { channel, scope } },
+            select: { syncedAt: true },
+        });
+    }
+
+    static countListingCategories(channel: MarketplaceIntegrationChannel, scope: string) {
+        return prisma.marketplaceListingCategory.count({ where: { channel, scope } });
+    }
+
+    static findListingCategories(channel: MarketplaceIntegrationChannel, scope: string, phrase: string, parentId: string | null) {
+        return prisma.marketplaceListingCategory.findMany({
+            where: {
+                channel, scope,
+                ...(phrase ? { searchPath: { contains: phrase.replace(/[\\%_]/g, '\\$&') } } : { parentId }),
+            },
+            select: { externalId: true, name: true, parentId: true, path: true, leaf: true },
+        });
+    }
+
     static findMergeListings(integrationId: string, productId: string, listingIds: string[]) {
         return prisma.productExternalListing.findMany({
             where: {

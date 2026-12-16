@@ -109,6 +109,32 @@ model MarketplaceIntegration {
   @@index([isEnabled, status])
 }
 
+model MarketplaceListingCategoryCatalogue {
+  channel  MarketplaceIntegrationChannel
+  scope    String
+  syncedAt DateTime?
+
+  categories MarketplaceListingCategory[]
+
+  @@id([channel, scope])
+}
+
+model MarketplaceListingCategory {
+  scope         String
+  channel       MarketplaceIntegrationChannel
+  externalId    String
+  name          String
+  parentId      String?
+  path          String
+  leaf          Boolean
+  searchPath    String
+
+  catalogue MarketplaceListingCategoryCatalogue @relation(fields: [channel, scope], references: [channel, scope], onDelete: Cascade)
+
+  @@id([channel, scope, externalId])
+  @@index([channel, scope, parentId])
+}
+
 model Role {
   id   String @id @default(uuid())
   name String

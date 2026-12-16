@@ -7,6 +7,7 @@ import { withEmagReadRetry } from './emag.retry';
 
 type RequestOptions = {
     retryRead?: boolean;
+    retryRateLimit?: boolean;
     throttle?: boolean;
     includeErrorMessages?: boolean;
     signal?: AbortSignal;
@@ -36,7 +37,7 @@ export async function requestEmag<T extends { isError: boolean }>(
     };
 
     try {
-        return options.retryRead ? await withEmagReadRetry(send, options.signal) : await send();
+        return options.retryRead ? await withEmagReadRetry(send, options.signal, options.retryRateLimit) : await send();
     } catch (error) {
         if (options.signal?.aborted) {
             throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 504, 'eMAG nie odpowiedział w wyznaczonym czasie.');

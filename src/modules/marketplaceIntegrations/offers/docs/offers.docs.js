@@ -85,7 +85,7 @@ module.exports = {
         }),
         MarketplaceListingCategorySearch: object({
             categories: { type: 'array', items: listingCategory },
-            indexing: { type: 'boolean', description: 'True while the account catalogue is being loaded. Results can be partial.' },
+            indexing: { type: 'boolean', description: 'Always false. Search reads the last completed category catalogue.' },
             error: nullableText,
         }),
         MarketplaceListingSetupParameters: object({
@@ -233,16 +233,16 @@ module.exports = {
                     { name: 'search', in: 'query', schema: { ...text, minLength: 2, maxLength: 120 }, description: 'Case- and diacritic-insensitive substring of the category name or path.' },
                     { name: 'parentId', in: 'query', schema: text, description: 'List the indexed children of this category when there is no search phrase.' },
                     { name: 'root', in: 'query', schema: { type: 'boolean' }, description: 'List root categories when there is no search phrase or parent.' },
-                    { name: 'retry', in: 'query', schema: { type: 'boolean' }, description: 'Restart loading a catalogue after an error.' },
+                    { name: 'retry', in: 'query', schema: { type: 'boolean' }, description: 'Refresh the category catalogue by synchronizing the integration.' },
                 ],
                 responses: {
                     ...errors,
                     200: {
-                        description: 'Matching categories and indexing status.',
+                        description: 'Matching categories from the synchronized catalogue.',
                         content: {
                             'application/json': { schema: ref('MarketplaceListingCategorySearch') },
                             'application/x-ndjson': {
-                                schema: { type: 'string', description: 'With Accept: application/x-ndjson, each result set is sent as category events followed by a snapshot event carrying indexing and error. The stream ends after a snapshot with indexing=false. Heartbeat events can appear between results.' },
+                                schema: { type: 'string', description: 'With Accept: application/x-ndjson, category events are followed by a final snapshot event carrying indexing and error.' },
                             },
                         },
                     },
@@ -252,7 +252,11 @@ module.exports = {
         '/marketplace-integrations/{id}/listing-options/categories/{categoryId}/parameters': {
             get: {
                 ...listingSetupAccess, summary: 'List parameters for a category of a new marketplace offer',
-                parameters: [idParameter(), { name: 'categoryId', in: 'path', required: true, schema: text }],
+                parameters: [
+                    idParameter(), { name: 'categoryId', in: 'path', required: true, schema: text },
+                    { name: 'includeOptional', in: 'query', schema: { type: 'boolean', enum: [true] }, description: 'For eMAG, include optional parameter definitions and their first page of values.' },
+                    { name: 'parameterIds', in: 'query', schema: text, description: 'For eMAG, comma-separated IDs whose dictionaries should be fetched.' },
+                ],
                 responses: { ...errors, 200: response('Category parameter definitions.', ref('MarketplaceListingSetupParameters')) },
             },
         },

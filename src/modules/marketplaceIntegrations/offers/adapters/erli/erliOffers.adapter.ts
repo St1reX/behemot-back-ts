@@ -19,17 +19,20 @@ const confirmationIntervalMs = 3_000;
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async getListingCreationCategories(context: MarketplaceConnectionContext, { cursor, includeBranches }: MarketplaceListingCategoriesQuery) {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
-        const limit = 100;
+        const limit = 50;
         const page = await ErliOffersApiClient.listCategories(baseUrl, apiKey, limit, cursor);
-        const lastId = Math.max(cursor ?? 0, ...page.map(({ id }) => id));
+        const lastId = page.at(-1)?.id;
+        if (lastId !== undefined && cursor !== undefined && lastId <= cursor) {
+            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'ERLI nie przesunęło kursora kategorii.');
+        }
         return {
-            categories: page.filter(({ leaf }) => includeBranches || leaf).map(({ id, name, breadcrumb, leaf }) => {
-                const parents = (breadcrumb ?? []).filter((entry) => entry.id !== id);
+            categories: page.filter(({ id, leaf }) => id !== 0 && (includeBranches || leaf)).map(({ id, name, breadcrumb, leaf }) => {
+                const parents = breadcrumb.filter((entry) => entry.id !== 0 && entry.id !== id);
                 const path = [...parents.map((entry) => entry.name), name].join(' › ');
                 const parentId = parents.at(-1)?.id;
-                return { id: String(id), name: includeBranches ? name : path, leaf, path, parentId: parentId ? String(parentId) : null };
+                return { id: String(id), name: includeBranches ? name : path, leaf, path, parentId: parentId === undefined ? null : String(parentId) };
             }),
-            nextCursor: page.length >= limit && lastId > (cursor ?? 0) ? lastId : null,
+            nextCursor: page.length >= limit ? lastId ?? null : null,
         };
     }
 
@@ -39,7 +42,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowa kategoria ERLI.');
         }
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
-        const { attributes, dictionaries } = await ErliOffersApiClient.getCategoryAttributes(baseUrl, apiKey, id, false);
+        const { attributes, dictionaries } = await ErliOffersApiClient.getCategoryAttributes(baseUrl, apiKey, id);
         const dictionaryById = new Map(dictionaries.map((item) => [item.id, item]));
         return {
             parameters: attributes.map((definition) => {
@@ -93,7 +96,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
 
     async getListingEditOptions(context: MarketplaceConnectionContext, externalId: string) {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
-        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId, { debugCategoryParameters: true });
+        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
         if (offer.archived || offer.frozen?.externalAttributes) {
             return mapErliListingEditOptions(offer, null, null);
         }
@@ -109,8 +112,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate) {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
         const parameters = input.erli?.parameters;
-        const debugCategoryParameters = Boolean(parameters);
-        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId, { debugCategoryParameters });
+        const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
         const offerPatch = buildErliOfferPatch(offer, input);
         if (!parameters && Object.keys(offerPatch).length === 0) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazane wartości są już zapisane w ofercie ERLI.');
@@ -124,7 +126,6 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         while (remainingMs > 0) {
             try {
                 const current = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId, {
-                    debugCategoryParameters,
                     timeoutMs: Math.min(10_000, remainingMs),
                 });
                 if (confirmsErliOfferPatch(current, patch, parameters)) return mapErliOfferDetails(current);

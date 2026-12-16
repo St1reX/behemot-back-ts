@@ -1,7 +1,8 @@
 import type { z } from 'zod';
 import type { AllegroListingChangesSchema, AllegroParameterValueSchema, MarketplaceListingUpdateSchema } from '../schemas/offersUpdate.schema';
-import type { MarketplaceListingsMergeSchema } from '../schemas/offers.schema';
+import type { MarketplaceListingCreationParametersQuerySchema, MarketplaceListingsMergeSchema } from '../schemas/offers.schema';
 
+export type MarketplaceListingCreationParametersQuery = z.infer<typeof MarketplaceListingCreationParametersQuerySchema>;
 export type MarketplaceListingsMerge = z.infer<typeof MarketplaceListingsMergeSchema>;
 export type MarketplaceListingUpdate = z.infer<typeof MarketplaceListingUpdateSchema>;
 export type ErliParameterUpdate = NonNullable<NonNullable<MarketplaceListingUpdate['erli']>['parameters']>;

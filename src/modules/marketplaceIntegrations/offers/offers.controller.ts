@@ -1,5 +1,4 @@
 import type { NextFunction, Request, Response } from 'express';
-import { setTimeout as delay } from 'node:timers/promises';
 import { createNdjsonStream } from '../../../shared/utils/ndjsonStream';
 import { MarketplaceOffersService } from './offers.service';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
@@ -8,11 +7,11 @@ import { deleteUploadedFiles, toUploadedFile } from '../../../config/multer';
 import { IdParamsSchema } from '../../../shared/schema/commonSchema';
 import {
     MarketplaceListingCategoriesQuerySchema, MarketplaceListingCategorySearchQuerySchema, MarketplaceListingCreationCategoriesQuerySchema, MarketplaceListingCreationCategoryParamsSchema,
-    MarketplaceListingImageParamsSchema, MarketplaceListingParamsSchema, MarketplaceListingPublicationSchema,
+    MarketplaceListingCreationParametersQuerySchema, MarketplaceListingImageParamsSchema, MarketplaceListingParamsSchema, MarketplaceListingPublicationSchema,
     MarketplaceListingsMergeParamsSchema, MarketplaceListingsMergeSchema, MarketplacePublicationQuerySchema,
 } from './schemas/offers.schema';
 import { MarketplaceListingUpdateSchema } from './schemas/offersUpdate.schema';
-import type { MarketplaceListingCategorySearch, MarketplaceListingCategorySearchEvent } from './types/offers.response.types';
+import type { MarketplaceListingCategorySearchEvent } from './types/offers.response.types';
 
 export class MarketplaceOffersController {
     static async getListingCreationCategories(req: Request, res: Response, next: NextFunction) {
@@ -31,40 +30,19 @@ export class MarketplaceOffersController {
         try {
             const { id } = IdParamsSchema.parse(req.params);
             const query = MarketplaceListingCategorySearchQuerySchema.parse(req.query);
-            const readSearch = await MarketplaceOffersService.openListingCreationCategorySearch(id, query);
+            const result = await MarketplaceOffersService.searchListingCreationCategories(id, query);
             if (res.destroyed) return;
             res.vary('Accept');
             if (req.accepts(['json', 'application/x-ndjson']) !== 'application/x-ndjson') {
-                res.status(200).json(readSearch());
+                res.status(200).json(result);
                 return;
             }
 
             stream = createNdjsonStream<MarketplaceListingCategorySearchEvent>(res, { type: 'heartbeat' });
-            let previous: MarketplaceListingCategorySearch | undefined;
-            while (!stream.isDisconnected()) {
-                if (!res.writableNeedDrain) {
-                    const snapshot = readSearch();
-                    if (snapshot !== previous) {
-                        const { categories, indexing, error } = snapshot;
-                        const before = previous;
-                        const unchanged = before?.indexing === indexing && before.error === error
-                            && before.categories.length === categories.length && categories.every((row, index) => {
-                                const old = before.categories[index];
-                                return row.id === old.id && row.path === old.path && row.name === old.name && row.leaf === old.leaf;
-                            });
-                        previous = snapshot;
-                        if (!unchanged) {
-                            for (const category of categories) stream.send({ type: 'category', category });
-                            stream.send({ type: 'snapshot', indexing, error });
-                        }
-                        if (!indexing) {
-                            stream.end();
-                            return;
-                        }
-                    }
-                }
-                await delay(400, undefined, { ref: false });
-            }
+            const { categories, indexing, error } = result;
+            for (const category of categories) stream.send({ type: 'category', category });
+            stream.send({ type: 'snapshot', indexing, error });
+            stream.end();
         } catch (error) {
             if (!res.headersSent) next(error);
             else if (!stream?.isDisconnected()) res.destroy();
@@ -76,7 +54,8 @@ export class MarketplaceOffersController {
     static async getListingCreationParameters(req: Request, res: Response, next: NextFunction) {
         try {
             const { id, categoryId } = MarketplaceListingCreationCategoryParamsSchema.parse(req.params);
-            const result = await MarketplaceOffersService.getListingCreationParameters(id, categoryId);
+            const query = MarketplaceListingCreationParametersQuerySchema.parse(req.query);
+            const result = await MarketplaceOffersService.getListingCreationParameters(id, categoryId, query);
             res.status(200).json(result);
         } catch (error) {
             next(error);

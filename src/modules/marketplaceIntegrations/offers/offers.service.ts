@@ -5,10 +5,10 @@ import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import type { UploadedFile } from '../../../types/upload.types';
 import { MarketplaceOffersRepository } from './repositories/offers.repository';
-import type { MarketplaceListingsMerge, MarketplaceListingUpdate } from './types/offers.request.types';
-import type { MarketplaceListingMergeOutcome, MarketplaceListingPublication } from './types/offers.response.types';
+import type { MarketplaceListingCreationParametersQuery, MarketplaceListingsMerge, MarketplaceListingUpdate } from './types/offers.request.types';
+import type { MarketplaceListingCategorySearch, MarketplaceListingMergeOutcome, MarketplaceListingPublication } from './types/offers.response.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../providers/marketplaceConnection';
-import { openListingCategorySearch } from './offers.categoryCatalogue';
+import { getListingCategoryCatalogueScope, normalizeCategoryName } from './offers.categoryCatalogue';
 import type { MarketplaceListingCategorySearchQuery } from './schemas/offers.schema';
 
 export class MarketplaceOffersService {
@@ -22,27 +22,39 @@ export class MarketplaceOffersService {
         return adapter.getListingCreationCategories(buildMarketplaceConnectionContext(integration), query);
     }
 
-    static async openListingCreationCategorySearch(integrationId: string, query: MarketplaceListingCategorySearchQuery) {
+    static async searchListingCreationCategories(
+        integrationId: string,
+        { search, parentId, root }: MarketplaceListingCategorySearchQuery,
+    ): Promise<MarketplaceListingCategorySearch> {
         const { integration, adapter } = await loadOffersIntegration(integrationId);
-        const { getListingCreationCategories, getListingCreationCategoryBranches } = adapter;
-        if (!getListingCreationCategories) {
+        if (integration.channel === 'PRESTASHOP' || !adapter.getListingCreationCategories) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Wyszukiwanie kategorii tego kanału nie jest dostępne.');
         }
-        const context = buildMarketplaceConnectionContext(integration);
-        return openListingCategorySearch(
-            integrationId,
-            query,
-            (page) => getListingCreationCategories.call(adapter, context, page),
-            getListingCreationCategoryBranches && ((parentIds) => getListingCreationCategoryBranches.call(adapter, context, parentIds)),
-        );
+        const scope = getListingCategoryCatalogueScope(integration);
+        const catalogue = await MarketplaceOffersRepository.findCategoryCatalogue(integration.channel, scope);
+        if (!catalogue?.syncedAt) {
+            return { categories: [], indexing: false, error: 'Zsynchronizuj oferty tej integracji, aby pobrać katalog kategorii.' };
+        }
+        if (!search && !parentId && !root) return { categories: [], indexing: false, error: null };
+
+        const phrase = normalizeCategoryName(search ?? '');
+        if (search && !phrase) return { categories: [], indexing: false, error: null };
+        const rows = await MarketplaceOffersRepository.findListingCategories(integration.channel, scope, phrase, parentId ?? null);
+        const categories = rows.map(({ externalId, ...row }) => ({
+            category: { id: externalId, ...row },
+            nameMatches: Number(normalizeCategoryName(row.name).includes(phrase)),
+        })).sort((a, b) => b.nameMatches - a.nameMatches || a.category.name.localeCompare(b.category.name, 'pl')
+            || a.category.path.localeCompare(b.category.path, 'pl')).map(({ category }) => category);
+
+        return { categories, indexing: false, error: null };
     }
 
-    static async getListingCreationParameters(integrationId: string, categoryId: string) {
+    static async getListingCreationParameters(integrationId: string, categoryId: string, query: MarketplaceListingCreationParametersQuery) {
         const { integration, adapter } = await loadOffersIntegration(integrationId);
         if (!adapter.getListingCreationParameters) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Parametry kategorii dla nowych ofert tego kanału nie są dostępne.');
         }
-        return adapter.getListingCreationParameters(buildMarketplaceConnectionContext(integration), categoryId);
+        return adapter.getListingCreationParameters(buildMarketplaceConnectionContext(integration), categoryId, query);
     }
 
     static async getListingShippingRates(integrationId: string) {

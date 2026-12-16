@@ -21,10 +21,10 @@ const attributeId = z.number().int().positive().safe();
 const attributeValues = z.array(z.string());
 
 export const ErliListingCategoriesSchema = z.array(z.object({
-    id: attributeId,
+    id: z.number().int().safe(),
     name: z.string(),
     leaf: z.boolean(),
-    breadcrumb: z.array(z.object({ id: z.number().int().nonnegative().safe(), name: z.string() })).optional(),
+    breadcrumb: z.array(z.object({ id: z.number().int().safe(), name: z.string() })),
 }));
 
 export const ErliListingShippingRatesSchema = z.array(z.object({ id: identifier, name: z.string() }));

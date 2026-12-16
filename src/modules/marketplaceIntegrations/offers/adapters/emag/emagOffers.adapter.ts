@@ -5,7 +5,7 @@ import type { MarketplaceConnectionContext } from '../../../providers/types/mark
 import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
 import type { MarketplaceListingCategoriesQuery, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
-import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
+import type { MarketplaceListingCreationParametersQuery, MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { EmagOffersApiClient } from './emagOffers.apiClient';
 import { EmagOffersQuerySchema, type EmagOfferCategory, type EmagOfferDetails } from './emagOffers.schema';
 import { mapEmagOfferDetails, mapEmagOfferPreview, mapEmagPublicationStatus } from './emagOffers.mapper';
@@ -37,18 +37,20 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         };
     }
 
-    async getListingCreationParameters(context: MarketplaceConnectionContext, categoryId: string): Promise<MarketplaceListingSetupParameters> {
+    async getListingCreationParameters(
+        context: MarketplaceConnectionContext, categoryId: string, { includeOptional, parameterIds }: MarketplaceListingCreationParametersQuery,
+    ): Promise<MarketplaceListingSetupParameters> {
         if (!/^[1-9]\d{0,9}$/.test(categoryId) || Number(categoryId) > 4_294_967_295) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowa kategoria eMAG.');
         }
         const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
-        const { category, incomplete } = await EmagOffersApiClient.getCategoryForEditing(
-            baseUrl, username, password, categoryId, AbortSignal.timeout(12_000),
-        );
+        const { category, incomplete } = await EmagOffersApiClient.getCategoryForEditing(baseUrl, username, password, categoryId, {
+            parameterIds: parameterIds ? new Set(parameterIds) : undefined, includeOptional,
+        });
         if (!category) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono kategorii w eMAG.');
         const fields = getEmagCategoryParameters({ characteristics: [], family: null }, category);
         const warnings: string[] = [];
-        if (incomplete) warnings.push('eMAG udostępnił tylko część wartości parametrów w wyznaczonym czasie.');
+        if (incomplete) warnings.push('Nie udało się pobrać wszystkich wartości parametrów z eMAG.');
         if (fields.some(({ required, editable }) => required && !editable)) {
             warnings.push('Część wymaganych parametrów tej kategorii wymaga dodatkowego wyboru lub słownika z eMAG.');
         }
@@ -110,13 +112,13 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         const access = getEmagDocumentationOfferData(offer, market);
         if (!access.data) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, access.error);
         const { category, incomplete } = offer.category_id && offer.characteristics != null
-            ? await EmagOffersApiClient.getCategoryForEditing(baseUrl, username, password, offer.category_id, AbortSignal.timeout(12_000))
+            ? await EmagOffersApiClient.getCategoryForEditing(baseUrl, username, password, offer.category_id)
             : { category: null, incomplete: false };
         return {
             version: getEmagDocumentationVersion(offer),
             categoryName: category?.name ?? null,
             parameters: getEmagCategoryParameters(offer, category),
-            warnings: incomplete ? ['eMAG udostępnił tylko część wartości parametrów w wyznaczonym czasie.'] : [],
+            warnings: incomplete ? ['Nie udało się pobrać wszystkich wartości parametrów z eMAG.'] : [],
         };
     }
 
@@ -129,7 +131,8 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         if (input.emag?.parameters && offer.category_id) {
             const access = getEmagDocumentationOfferData(offer, market);
             if (!access.data) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, access.error);
-            const result = await EmagOffersApiClient.getCategoryForEditing(baseUrl, username, password, offer.category_id, AbortSignal.timeout(20_000));
+            const parameterIds = new Set(input.emag.parameters.map(({ id }) => id));
+            const result = await EmagOffersApiClient.getCategoryForEditing(baseUrl, username, password, offer.category_id, { parameterIds });
             category = result.category;
             incompleteDictionary = result.incomplete;
             offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);

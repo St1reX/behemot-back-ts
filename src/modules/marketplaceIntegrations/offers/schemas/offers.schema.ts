@@ -36,6 +36,10 @@ export const MarketplaceListingCreationCategoriesQuerySchema = z.object({
     cursor: z.string().regex(/^[1-9]\d{0,14}$/).transform(Number).optional(),
 }).strict();
 export const MarketplaceListingCreationCategoryParamsSchema = z.object({ id: UuidSchema, categoryId: categoryIdentifier });
+export const MarketplaceListingCreationParametersQuerySchema = z.object({
+    includeOptional: z.literal('true').transform(() => true).optional(),
+    parameterIds: z.string().regex(/^[1-9]\d*(,[1-9]\d*)*$/).transform((value) => value.split(',')).optional(),
+});
 export const MarketplaceListingCategorySearchQuerySchema = z.object({
     search: z.string().trim().min(2).max(120).optional(),
     parentId: categoryIdentifier.optional(),

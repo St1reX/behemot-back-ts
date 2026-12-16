@@ -1,7 +1,7 @@
 import type { ListingPublicationStatus } from '@prisma/client';
 import type { UploadedFile } from '../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../providers/types/marketplaceConnection.types';
-import type { MarketplaceListingUpdate } from './offers.request.types';
+import type { MarketplaceListingCreationParametersQuery, MarketplaceListingUpdate } from './offers.request.types';
 import type {
     AllegroListingEditOptions, EmagListingEditFeatures, EmagListingEditOptions, ErliListingEditOptions, MarketplaceListingDetails, MarketplaceListingImages, MarketplaceListingOption,
     MarketplaceListingPreview, MarketplaceListingPublication, PrestashopListingEditFeatures, PrestashopListingEditOptions,
@@ -18,7 +18,8 @@ export interface MarketplaceOffersAdapter {
     getListingEditFeatures?(context: MarketplaceConnectionContext, externalId: string): Promise<PrestashopListingEditFeatures | EmagListingEditFeatures>;
     getListingCreationCategories?(context: MarketplaceConnectionContext, query: MarketplaceListingCategoriesQuery): Promise<MarketplaceListingCategoriesPage>;
     getListingCreationCategoryBranches?(context: MarketplaceConnectionContext, parentIds: (string | undefined)[]): Promise<MarketplaceListingCategoriesPage[]>;
-    getListingCreationParameters?(context: MarketplaceConnectionContext, categoryId: string): Promise<MarketplaceListingSetupParameters>;
+    getListingCreationParameters?(context: MarketplaceConnectionContext, categoryId: string, query: MarketplaceListingCreationParametersQuery):
+        Promise<MarketplaceListingSetupParameters>;
     getListingShippingRates?(context: MarketplaceConnectionContext): Promise<{ id: string; name: string }[]>;
     updateListing?(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate):
         Promise<void | MarketplaceListingDetails>;

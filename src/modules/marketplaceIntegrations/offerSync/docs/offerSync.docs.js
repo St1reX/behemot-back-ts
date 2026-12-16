@@ -5,6 +5,16 @@ const syncCounters = object(Object.fromEntries(['created', 'existing', 'missingS
     .map((key) => [key, { type: 'integer', minimum: 0 }])));
 const syncProgress = {
     processed: { type: 'integer', minimum: 0 }, total: { type: 'integer', minimum: 0, nullable: true }, counts: syncCounters,
+    categories: {
+        type: 'object',
+        required: ['processed', 'pages'],
+        properties: {
+            processed: { type: 'integer', minimum: 0 },
+            pages: { type: 'integer', minimum: 0 },
+            remainingBranches: { type: 'integer', minimum: 0 },
+            reused: { type: 'boolean' },
+        },
+    },
 };
 
 module.exports = {
