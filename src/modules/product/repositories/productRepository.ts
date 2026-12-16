@@ -238,11 +238,11 @@ export class ProductRepository {
         return prisma.productListingTemplate.findFirst({
             where: {
                 id: productData.listingTemplateId,
-                departmentId: productData.departmentId,
                 deletedAt: null,
-                department: {
-                    deletedAt: null,
-                },
+                OR: [
+                    { departmentId: null },
+                    { departmentId: productData.departmentId, department: { deletedAt: null } },
+                ],
             },
             select: {
                 id: true,

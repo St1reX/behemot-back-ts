@@ -35,7 +35,7 @@ export const CreateProductListingTemplateSchema = z.object({
     titleTemplate: titleTemplateSchema.refine((value) => value.length > 0, 'Podaj tytuł.'),
     summaryTemplate: richTemplateSchema.refine(hasListingText, 'Podaj skrót opisu.'),
     descriptionTemplate: richTemplateSchema.refine(hasListingText, 'Podaj opis.'),
-    departmentId: UuidSchema,
+    departmentId: UuidSchema.nullable().optional(),
 });
 
 export type CreateProductListingTemplateDTO = z.infer<

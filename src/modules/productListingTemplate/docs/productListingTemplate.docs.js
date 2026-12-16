@@ -5,13 +5,22 @@ const templateFields = {
   summaryTemplate: { ...text, description: 'Sanitized HTML or plain text, with known {{name}} placeholders.' },
   descriptionTemplate: { ...text, description: 'Sanitized HTML or plain text, with known {{name}} placeholders.' },
 };
+const requiredInputFields = { name: { ...text, minLength: 1, maxLength: 100 }, ...templateFields };
+const description = 'Name is trimmed and must be available among non-deleted templates. All template fields must contain text. Unknown or malformed placeholders are rejected. Rich text is sanitized before saving.';
 const docs = createCrudDocs({
   path: '/product-listing-template', name: 'ProductListingTemplate', tag: 'Product listing templates', entity: 'PRODUCT_LISTING_TEMPLATE',
-  body: object({ name: { ...text, minLength: 1, maxLength: 100 }, ...templateFields, departmentId: uuid }),
-  properties: { name: text, ...templateFields, department: departmentRelation },
-  description: 'Name is trimmed and must be available among non-deleted templates. All template fields must contain text. Unknown or malformed placeholders are rejected. Rich text is sanitized before saving.',
+  body: {
+    ...object(requiredInputFields),
+    properties: {
+      ...requiredInputFields,
+      departmentId: { ...uuid, nullable: true, description: 'Set to null for a global template. On update, omission keeps the current department.' },
+    },
+  },
+  properties: { name: text, ...templateFields, department: { ...departmentRelation, nullable: true } },
+  description,
   deleteDescription: 'A template assigned to a non-deleted product cannot be deleted.',
 });
+docs.paths['/product-listing-template/{id}'].put.description = description;
 const access = {
   tags: ['Product listing templates'], security: [{ cookieAuth: [] }],
   description: 'Requires any one of PRODUCT_LISTING_TEMPLATE:READ, PRODUCT_LISTING_TEMPLATE:CREATE or PRODUCT_LISTING_TEMPLATE:UPDATE.',

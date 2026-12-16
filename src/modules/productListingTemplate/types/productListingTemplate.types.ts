@@ -8,7 +8,7 @@ export interface ProductListingTemplateResponse {
         id: string;
         name: string;
         shortcut: string;
-    };
+    } | null;
     createdAt: Date;
     updatedAt: Date;
 }

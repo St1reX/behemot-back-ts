@@ -26,9 +26,7 @@ export class ProductListingTemplateRepository {
         return prisma.productListingTemplate.findMany({
             where: {
                 deletedAt: null,
-                department: {
-                    deletedAt: null,
-                },
+                OR: [{ departmentId: null }, { department: { deletedAt: null } }],
             },
             select: productListingTemplateSelect,
             orderBy: [
@@ -49,9 +47,7 @@ export class ProductListingTemplateRepository {
             where: {
                 id: productListingTemplateId,
                 deletedAt: null,
-                department: {
-                    deletedAt: null,
-                },
+                OR: [{ departmentId: null }, { department: { deletedAt: null } }],
             },
             select: productListingTemplateSelect,
         });
@@ -78,11 +74,14 @@ export class ProductListingTemplateRepository {
         });
     }
 
-    static countAssignedProducts(productListingTemplateId: string) {
+    static countAssignedProducts(productListingTemplateId: string, excludedDepartmentId?: string) {
         return prisma.product.count({
             where: {
                 listingTemplateId: productListingTemplateId,
                 deletedAt: null,
+                ...(excludedDepartmentId && {
+                    OR: [{ departmentId: null }, { departmentId: { not: excludedDepartmentId } }],
+                }),
             },
         });
     }

@@ -56,7 +56,9 @@ export class ProductListingTemplateService {
     static async createProductListingTemplate(
         productListingTemplateData: CreateProductListingTemplateDTO,
     ): Promise<ProductListingTemplateResponse> {
-        await this.ensureDepartmentExists(productListingTemplateData.departmentId);
+        if (productListingTemplateData.departmentId) {
+            await this.ensureDepartmentExists(productListingTemplateData.departmentId);
+        }
         await this.ensureProductListingTemplateNameIsAvailable(productListingTemplateData.name);
 
         const createdProductListingTemplate = await ProductListingTemplateRepository.create(
@@ -83,7 +85,22 @@ export class ProductListingTemplateService {
             productListingTemplateId,
         );
 
-        await this.ensureDepartmentExists(productListingTemplateData.departmentId);
+        if (productListingTemplateData.departmentId) {
+            await this.ensureDepartmentExists(productListingTemplateData.departmentId);
+            if (productListingTemplateData.departmentId !== existingProductListingTemplate.department?.id) {
+                const productsInOtherDepartments = await ProductListingTemplateRepository.countAssignedProducts(
+                    productListingTemplateId,
+                    productListingTemplateData.departmentId,
+                );
+                if (productsInOtherDepartments > 0) {
+                    throw new AppError(
+                        ErrorNames.CONFLICT,
+                        409,
+                        'Nie można ograniczyć szablonu do wybranego działu, ponieważ korzystają z niego produkty spoza tego działu.',
+                    );
+                }
+            }
+        }
         await this.ensureProductListingTemplateNameIsAvailable(
             productListingTemplateData.name,
             productListingTemplateId,

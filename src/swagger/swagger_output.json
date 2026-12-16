@@ -10075,7 +10075,7 @@
             }
           }
         ],
-        "description": "All input fields are required, including nullable fields. Name is trimmed and must be available among non-deleted templates. All template fields must contain text. Unknown or malformed placeholders are rejected. Rich text is sanitized before saving.",
+        "description": "Name is trimmed and must be available among non-deleted templates. All template fields must contain text. Unknown or malformed placeholders are rejected. Rich text is sanitized before saving.",
         "requestBody": {
           "required": true,
           "content": {
@@ -20748,271 +20748,99 @@
       "ProductListingTemplate": {
         "type": "object",
         "properties": {
-          "type": {
+          "id": {
             "type": "string",
-            "example": "object"
+            "format": "uuid"
           },
-          "properties": {
+          "name": {
+            "type": "string"
+          },
+          "titleTemplate": {
+            "type": "string",
+            "description": "Single-line plain text. Supports known {{name}} placeholders; HTML is rejected."
+          },
+          "summaryTemplate": {
+            "type": "string",
+            "description": "Sanitized HTML or plain text, with known {{name}} placeholders."
+          },
+          "descriptionTemplate": {
+            "type": "string",
+            "description": "Sanitized HTML or plain text, with known {{name}} placeholders."
+          },
+          "department": {
             "type": "object",
             "properties": {
               "id": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "format": {
-                    "type": "string",
-                    "example": "uuid"
-                  }
-                }
+                "type": "string",
+                "format": "uuid"
               },
               "name": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  }
-                }
+                "type": "string"
               },
-              "titleTemplate": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "description": {
-                    "type": "string",
-                    "example": "Single-line plain text. Supports known {{name}} placeholders; HTML is rejected."
-                  }
-                }
-              },
-              "summaryTemplate": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "description": {
-                    "type": "string",
-                    "example": "Sanitized HTML or plain text, with known {{name}} placeholders."
-                  }
-                }
-              },
-              "descriptionTemplate": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "description": {
-                    "type": "string",
-                    "example": "Sanitized HTML or plain text, with known {{name}} placeholders."
-                  }
-                }
-              },
-              "department": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "object"
-                  },
-                  "properties": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "object",
-                        "properties": {
-                          "type": {
-                            "type": "string",
-                            "example": "string"
-                          },
-                          "format": {
-                            "type": "string",
-                            "example": "uuid"
-                          }
-                        }
-                      },
-                      "name": {
-                        "type": "object",
-                        "properties": {
-                          "type": {
-                            "type": "string",
-                            "example": "string"
-                          }
-                        }
-                      },
-                      "shortcut": {
-                        "type": "object",
-                        "properties": {
-                          "type": {
-                            "type": "string",
-                            "example": "string"
-                          }
-                        }
-                      }
-                    }
-                  },
-                  "required": {
-                    "type": "array",
-                    "example": [
-                      "id",
-                      "name",
-                      "shortcut"
-                    ],
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                }
-              },
-              "createdAt": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "format": {
-                    "type": "string",
-                    "example": "date-time"
-                  }
-                }
-              },
-              "updatedAt": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "format": {
-                    "type": "string",
-                    "example": "date-time"
-                  }
-                }
+              "shortcut": {
+                "type": "string"
               }
-            }
-          },
-          "required": {
-            "type": "array",
-            "example": [
+            },
+            "required": [
               "id",
               "name",
-              "titleTemplate",
-              "summaryTemplate",
-              "descriptionTemplate",
-              "department",
-              "createdAt",
-              "updatedAt"
+              "shortcut"
             ],
-            "items": {
-              "type": "string"
-            }
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "id",
+          "name",
+          "titleTemplate",
+          "summaryTemplate",
+          "descriptionTemplate",
+          "department",
+          "createdAt",
+          "updatedAt"
+        ]
       },
       "ProductListingTemplateInput": {
         "type": "object",
         "properties": {
-          "type": {
+          "name": {
             "type": "string",
-            "example": "object"
+            "minLength": 1,
+            "maxLength": 100
           },
-          "properties": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "minLength": {
-                    "type": "number",
-                    "example": 1
-                  },
-                  "maxLength": {
-                    "type": "number",
-                    "example": 100
-                  }
-                }
-              },
-              "titleTemplate": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "description": {
-                    "type": "string",
-                    "example": "Single-line plain text. Supports known {{name}} placeholders; HTML is rejected."
-                  }
-                }
-              },
-              "summaryTemplate": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "description": {
-                    "type": "string",
-                    "example": "Sanitized HTML or plain text, with known {{name}} placeholders."
-                  }
-                }
-              },
-              "descriptionTemplate": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "description": {
-                    "type": "string",
-                    "example": "Sanitized HTML or plain text, with known {{name}} placeholders."
-                  }
-                }
-              },
-              "departmentId": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "example": "string"
-                  },
-                  "format": {
-                    "type": "string",
-                    "example": "uuid"
-                  }
-                }
-              }
-            }
+          "titleTemplate": {
+            "type": "string",
+            "description": "Single-line plain text. Supports known {{name}} placeholders; HTML is rejected."
           },
-          "required": {
-            "type": "array",
-            "example": [
-              "name",
-              "titleTemplate",
-              "summaryTemplate",
-              "descriptionTemplate",
-              "departmentId"
-            ],
-            "items": {
-              "type": "string"
-            }
+          "summaryTemplate": {
+            "type": "string",
+            "description": "Sanitized HTML or plain text, with known {{name}} placeholders."
+          },
+          "descriptionTemplate": {
+            "type": "string",
+            "description": "Sanitized HTML or plain text, with known {{name}} placeholders."
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Set to null for a global template. On update, omission keeps the current department."
           }
-        }
+        },
+        "required": [
+          "name",
+          "titleTemplate",
+          "summaryTemplate",
+          "descriptionTemplate"
+        ]
       },
       "Role": {
         "type": "object",
