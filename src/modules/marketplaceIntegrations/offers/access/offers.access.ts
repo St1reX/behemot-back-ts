@@ -14,4 +14,8 @@ export const marketplaceOffersAccess = {
         requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.READ}`),
         requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.READ}`),
     ],
+    prepareListing: [
+        requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.READ}`),
+        requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`),
+    ],
 };

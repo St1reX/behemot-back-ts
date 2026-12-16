@@ -29,3 +29,17 @@ export const MarketplaceListingImageIdSchema = z.string().regex(/^(?:[1-9]\d{0,1
 
 export const MarketplaceListingCategoriesQuerySchema = z.object({ languageId: PrestashopListingIdSchema.optional() }).strict();
 export const MarketplaceListingImageParamsSchema = MarketplaceListingParamsSchema.extend({ imageId: MarketplaceListingImageIdSchema });
+
+const categoryIdentifier = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
+export const MarketplaceListingCreationCategoriesQuerySchema = z.object({
+    parentId: categoryIdentifier.optional(),
+    cursor: z.string().regex(/^[1-9]\d{0,14}$/).transform(Number).optional(),
+}).strict();
+export const MarketplaceListingCreationCategoryParamsSchema = z.object({ id: UuidSchema, categoryId: categoryIdentifier });
+export const MarketplaceListingCategorySearchQuerySchema = z.object({
+    search: z.string().trim().min(2).max(120).optional(),
+    parentId: categoryIdentifier.optional(),
+    root: z.literal('true').transform(() => true).optional(),
+    retry: z.literal('true').transform(() => true).optional(),
+}).strict();
+export type MarketplaceListingCategorySearchQuery = z.infer<typeof MarketplaceListingCategorySearchQuerySchema>;

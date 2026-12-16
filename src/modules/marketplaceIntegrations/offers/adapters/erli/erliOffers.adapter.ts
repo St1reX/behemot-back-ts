@@ -3,20 +3,58 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.schema';
-import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
-import type { MarketplaceListingPublication } from '../../types/offers.response.types';
+import type { MarketplaceListingCategoriesQuery, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { ErliOffersApiClient } from './erliOffers.apiClient';
 import { ErliOffersQuerySchema } from './erliOffers.schema';
 import { mapErliListingEditOptions, mapErliOfferDetails, mapErliOfferPreview, mapErliPublicationStatus } from './erliOffers.mapper';
 import { buildErliOfferPatch } from './editing/erliOfferUpdate';
-import { buildErliParameterPatch, loadErliCategoryParameters } from './editing/erliOfferParameters';
+import { buildErliParameterPatch, loadErliCategoryParameters, mapErliCategoryAttributeDefinition } from './editing/erliOfferParameters';
 import { confirmsErliOfferPatch } from './editing/erliOfferConfirmation';
 
 const confirmationTimeoutMs = 40_000;
 const confirmationIntervalMs = 3_000;
 
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
+    async getListingCreationCategories(context: MarketplaceConnectionContext, { cursor, includeBranches }: MarketplaceListingCategoriesQuery) {
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const limit = 100;
+        const page = await ErliOffersApiClient.listCategories(baseUrl, apiKey, limit, cursor);
+        const lastId = Math.max(cursor ?? 0, ...page.map(({ id }) => id));
+        return {
+            categories: page.filter(({ leaf }) => includeBranches || leaf).map(({ id, name, breadcrumb, leaf }) => {
+                const parents = (breadcrumb ?? []).filter((entry) => entry.id !== id);
+                const path = [...parents.map((entry) => entry.name), name].join(' › ');
+                const parentId = parents.at(-1)?.id;
+                return { id: String(id), name: includeBranches ? name : path, leaf, path, parentId: parentId ? String(parentId) : null };
+            }),
+            nextCursor: page.length >= limit && lastId > (cursor ?? 0) ? lastId : null,
+        };
+    }
+
+    async getListingCreationParameters(context: MarketplaceConnectionContext, categoryId: string): Promise<MarketplaceListingSetupParameters> {
+        const id = Number(categoryId);
+        if (!/^[1-9]\d*$/.test(categoryId) || !Number.isSafeInteger(id)) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowa kategoria ERLI.');
+        }
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { attributes, dictionaries } = await ErliOffersApiClient.getCategoryAttributes(baseUrl, apiKey, id, false);
+        const dictionaryById = new Map(dictionaries.map((item) => [item.id, item]));
+        return {
+            parameters: attributes.map((definition) => {
+                const field = mapErliCategoryAttributeDefinition(definition, dictionaryById.get(definition.id));
+                return { ...field, editable: field.type !== 'dictionary' || field.dictionary.length > 0 };
+            }),
+            warnings: [],
+        };
+    }
+
+    getListingShippingRates(context: MarketplaceConnectionContext) {
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        return ErliOffersApiClient.listShippingRates(baseUrl, apiKey);
+    }
+
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
         const targetStatus = status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE';

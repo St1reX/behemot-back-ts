@@ -20,6 +20,15 @@ const attributeType = z.enum(['number', 'range', 'dictionary', 'string']);
 const attributeId = z.number().int().positive().safe();
 const attributeValues = z.array(z.string());
 
+export const ErliListingCategoriesSchema = z.array(z.object({
+    id: attributeId,
+    name: z.string(),
+    leaf: z.boolean(),
+    breadcrumb: z.array(z.object({ id: z.number().int().nonnegative().safe(), name: z.string() })).optional(),
+}));
+
+export const ErliListingShippingRatesSchema = z.array(z.object({ id: identifier, name: z.string() }));
+
 const categoryAttribute = z.object({
     id: attributeId,
     name: z.string(),

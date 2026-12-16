@@ -1,4 +1,4 @@
-const { object, text, uuid } = require('../../../../swagger/docs/crudDocs');
+const { errors, idParameter, object, ref, response, text, uuid } = require('../../../../swagger/docs/crudDocs');
 const nullableText = { ...text, nullable: true };
 const numericId = { ...text, pattern: '^[1-9]\\d{0,15}$' };
 const imageId = { ...text, pattern: '^(?:[1-9]\\d{0,15}|[a-f0-9]{64})$' };
@@ -56,9 +56,50 @@ const allegroParameterCondition = {
         parametersWithoutValue: { type: 'array', items: object({ id: text }) },
     },
 };
+const listingSetupAccess = {
+    tags: ['MarketplaceIntegrations'], security: [{ cookieAuth: [] }],
+    description: 'Requires INTEGRATION:READ and PRODUCT:CREATE. Reads the options for an enabled integration account.',
+};
+const listingCategory = {
+    ...object({ id: text, name: text, leaf: { type: 'boolean' } }),
+    properties: { id: text, name: text, leaf: { type: 'boolean' }, parentId: nullableText, path: text },
+};
+const listingSetupParameterFields = {
+    id: text, name: text, type: text, unit: nullableText,
+    required: { type: 'boolean' }, editable: { type: 'boolean' },
+    dictionary: { type: 'array', items: { type: 'object', properties: {
+        id: text, value: text, dependsOnValueIds: { ...textArray, nullable: true },
+    }, required: ['id', 'value'] } },
+    restrictions: { type: 'object', properties: {
+        multipleChoices: { type: 'boolean' }, range: { type: 'boolean' },
+        allowedNumberOfValues: { type: 'integer' }, minLength: { type: 'integer' }, maxLength: { type: 'integer' },
+        min: { type: 'number' }, max: { type: 'number' }, precision: { type: 'integer' },
+    } },
+};
 
 module.exports = {
     schemas: {
+        MarketplaceListingCategoriesPage: object({
+            categories: { type: 'array', items: listingCategory },
+            nextCursor: { type: 'integer', nullable: true },
+        }),
+        MarketplaceListingCategorySearch: object({
+            categories: { type: 'array', items: listingCategory },
+            indexing: { type: 'boolean', description: 'True while the account catalogue is being loaded. Results can be partial.' },
+            error: nullableText,
+        }),
+        MarketplaceListingSetupParameters: object({
+            parameters: { type: 'array', items: {
+                ...object(listingSetupParameterFields),
+                properties: {
+                    ...listingSetupParameterFields,
+                    requiredIf: allegroParameterCondition, displayedIf: allegroParameterCondition,
+                    dependsOnParameterId: nullableText, customValueId: nullableText,
+                    scope: { ...text, enum: ['offer', 'product'] },
+                },
+            } },
+            warnings: textArray,
+        }),
         MarketplaceListingPublication: object({
             publicationStatus: { ...nullableText, enum: ['UNKNOWN', 'INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED', null] },
             operationId: { ...nullableText, minLength: 1, maxLength: 255, description: 'Opaque operation identifier returned by the integration adapter.' },
@@ -173,6 +214,56 @@ module.exports = {
         MarketplaceListingImages: object(listingImages),
     },
     paths: {
+        '/marketplace-integrations/{id}/listing-options/categories': {
+            get: {
+                ...listingSetupAccess, summary: 'List categories for new marketplace offers',
+                parameters: [
+                    idParameter(),
+                    { name: 'parentId', in: 'query', schema: text, description: 'Allegro parent category ID.' },
+                    { name: 'cursor', in: 'query', schema: { type: 'integer', minimum: 1 }, description: 'ERLI or eMAG cursor returned by the previous page.' },
+                ],
+                responses: { ...errors, 200: response('Categories for Allegro, ERLI or eMAG.', ref('MarketplaceListingCategoriesPage')) },
+            },
+        },
+        '/marketplace-integrations/{id}/listing-options/categories/search': {
+            get: {
+                ...listingSetupAccess, summary: 'Search all levels of the marketplace category catalogue',
+                parameters: [
+                    idParameter(),
+                    { name: 'search', in: 'query', schema: { ...text, minLength: 2, maxLength: 120 }, description: 'Case- and diacritic-insensitive substring of the category name or path.' },
+                    { name: 'parentId', in: 'query', schema: text, description: 'List the indexed children of this category when there is no search phrase.' },
+                    { name: 'root', in: 'query', schema: { type: 'boolean' }, description: 'List root categories when there is no search phrase or parent.' },
+                    { name: 'retry', in: 'query', schema: { type: 'boolean' }, description: 'Restart loading a catalogue after an error.' },
+                ],
+                responses: {
+                    ...errors,
+                    200: {
+                        description: 'Matching categories and indexing status.',
+                        content: {
+                            'application/json': { schema: ref('MarketplaceListingCategorySearch') },
+                            'application/x-ndjson': {
+                                schema: { type: 'string', description: 'With Accept: application/x-ndjson, each result set is sent as category events followed by a snapshot event carrying indexing and error. The stream ends after a snapshot with indexing=false. Heartbeat events can appear between results.' },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+        '/marketplace-integrations/{id}/listing-options/categories/{categoryId}/parameters': {
+            get: {
+                ...listingSetupAccess, summary: 'List parameters for a category of a new marketplace offer',
+                parameters: [idParameter(), { name: 'categoryId', in: 'path', required: true, schema: text }],
+                responses: { ...errors, 200: response('Category parameter definitions.', ref('MarketplaceListingSetupParameters')) },
+            },
+        },
+        '/marketplace-integrations/{id}/listing-options/shipping-rates': {
+            get: {
+                ...listingSetupAccess, summary: 'List shipping rates for new Allegro and ERLI offers',
+                description: listingSetupAccess.description + ' For Allegro, only seller-managed custom rates outside One Fulfillment are returned.',
+                parameters: [idParameter()],
+                responses: { ...errors, 200: response('Shipping rates from the account.', { type: 'array', items: object({ id: text, name: text }) }) },
+            },
+        },
         '/marketplace-integrations/{id}/products/{productId}/listings/merge': {
             post: {
                 tags: ['MarketplaceIntegrations'], summary: 'Keep one offer active and deactivate the selected offers',

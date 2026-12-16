@@ -1,4 +1,5 @@
 import { openAsBlob } from 'node:fs';
+import { z } from 'zod';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { UploadedFile } from '../../../../../types/upload.types';
@@ -71,6 +72,24 @@ export class AllegroOffersApiClient {
     static getCategoryParameters(baseUrl: string, accessToken: string, categoryId: string) {
         return requestAllegro(baseUrl, accessToken, `sale/categories/${encodeURIComponent(categoryId)}/parameters`,
             AllegroCategoryParametersSchema, { acceptLanguage: 'pl-PL' });
+    }
+
+    static listCategories(baseUrl: string, accessToken: string, parentId?: string) {
+        return requestAllegro(baseUrl, accessToken, 'sale/categories', z.object({
+            categories: z.array(z.object({ id: z.string(), name: z.string(), leaf: z.boolean() })),
+        }), { query: parentId ? { 'parent.id': parentId } : undefined, acceptLanguage: 'pl-PL' });
+    }
+
+    static async listShippingRates(baseUrl: string, accessToken: string) {
+        const { shippingRates } = await requestAllegro(baseUrl, accessToken, 'sale/shipping-rates', z.object({
+            shippingRates: z.array(z.object({
+                id: z.string(),
+                name: z.string(),
+                features: z.object({ managedByAllegro: z.boolean().optional(), isFulfillment: z.boolean().optional() }).nullish(),
+            })),
+        }), { acceptLanguage: 'pl-PL' });
+        return shippingRates.filter(({ features }) => features?.managedByAllegro === false && features.isFulfillment !== true)
+            .map(({ id, name }) => ({ id, name }));
     }
 
     static getCatalogProduct(baseUrl: string, accessToken: string, productId: string) {

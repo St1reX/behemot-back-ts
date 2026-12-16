@@ -6,6 +6,11 @@ import { marketplaceOfferImageUpload } from '../offers/uploads/offers.upload';
 
 const router = Router();
 
+router.get('/:id/listing-options/categories', requireAuth, ...marketplaceOffersAccess.prepareListing, MarketplaceOffersController.getListingCreationCategories);
+router.get('/:id/listing-options/categories/search', requireAuth, ...marketplaceOffersAccess.prepareListing, MarketplaceOffersController.searchListingCreationCategories);
+router.get('/:id/listing-options/categories/:categoryId/parameters', requireAuth, ...marketplaceOffersAccess.prepareListing, MarketplaceOffersController.getListingCreationParameters);
+router.get('/:id/listing-options/shipping-rates', requireAuth, ...marketplaceOffersAccess.prepareListing, MarketplaceOffersController.getListingShippingRates);
+
 router.post(
     '/:id/products/:productId/listings/merge',
     requireAuth,

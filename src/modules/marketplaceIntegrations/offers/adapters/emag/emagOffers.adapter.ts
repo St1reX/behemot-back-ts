@@ -3,8 +3,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
-import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
-import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceListingPublication } from '../../types/offers.response.types';
+import type { MarketplaceListingCategoriesQuery, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { EmagOffersApiClient } from './emagOffers.apiClient';
 import { EmagOffersQuerySchema, type EmagOfferCategory, type EmagOfferDetails } from './emagOffers.schema';
@@ -25,6 +25,44 @@ const publicBaseUrls = {
 type EmagConnection = ReturnType<typeof EmagConnectionSchema.parse>;
 
 export class EmagOffersAdapter implements MarketplaceOffersAdapter {
+    async getListingCreationCategories(context: MarketplaceConnectionContext, { cursor = 1, includeBranches }: MarketplaceListingCategoriesQuery) {
+        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const pageSize = 100;
+        const { results } = await EmagOffersApiClient.listCategories(baseUrl, username, password, cursor, pageSize);
+        return {
+            categories: results.filter(({ is_allowed }) => includeBranches || is_allowed).map(({ id, name, is_allowed, parent_id }) => ({
+                id, name, leaf: is_allowed, parentId: Number(parent_id) ? String(parent_id) : null,
+            })),
+            nextCursor: results.length === pageSize ? cursor + 1 : null,
+        };
+    }
+
+    async getListingCreationParameters(context: MarketplaceConnectionContext, categoryId: string): Promise<MarketplaceListingSetupParameters> {
+        if (!/^[1-9]\d{0,9}$/.test(categoryId) || Number(categoryId) > 4_294_967_295) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowa kategoria eMAG.');
+        }
+        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const { category, incomplete } = await EmagOffersApiClient.getCategoryForEditing(
+            baseUrl, username, password, categoryId, AbortSignal.timeout(12_000),
+        );
+        if (!category) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono kategorii w eMAG.');
+        const fields = getEmagCategoryParameters({ characteristics: [], family: null }, category);
+        const warnings: string[] = [];
+        if (incomplete) warnings.push('eMAG udostępnił tylko część wartości parametrów w wyznaczonym czasie.');
+        if (fields.some(({ required, editable }) => required && !editable)) {
+            warnings.push('Część wymaganych parametrów tej kategorii wymaga dodatkowego wyboru lub słownika z eMAG.');
+        }
+        return {
+            parameters: fields.map((field) => ({
+                id: field.id, name: field.name, unit: null, required: field.required, editable: field.editable,
+                type: field.allowCustomValues ? field.numeric ? 'float' : 'string' : 'dictionary',
+                dictionary: field.dictionary.map((value) => ({ id: value, value })),
+                restrictions: { multipleChoices: field.multiple, allowedNumberOfValues: field.multiple ? 100 : 1, maxLength: 255 },
+            })),
+            warnings,
+        };
+    }
+
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
         const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
         const offerStatus = status === 'ACTIVE' ? 1 : 0;

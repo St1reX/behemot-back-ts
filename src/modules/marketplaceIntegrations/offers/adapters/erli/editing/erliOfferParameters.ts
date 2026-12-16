@@ -5,6 +5,24 @@ import type { ErliListingEditOptions, ErliListingParameter } from '../../../type
 import { ErliOffersApiClient } from '../erliOffers.apiClient';
 import { ErliExternalAttributesSchema, type ErliExternalAttribute, type ErliOfferDetails } from '../erliOffers.schema';
 
+type ErliCategoryData = Awaited<ReturnType<typeof ErliOffersApiClient.getCategoryAttributes>>;
+
+export function mapErliCategoryAttributeDefinition(
+    definition: ErliCategoryData['attributes'][number],
+    dictionary?: ErliCategoryData['dictionaries'][number],
+) {
+    const limit = Math.max(1, Math.min(200, definition.maxValues ?? 1));
+    return {
+        id: String(definition.id), name: definition.name, type: definition.type, unit: definition.unit ?? null,
+        required: definition.required === true,
+        dictionary: dictionary?.valueIds?.map((id, index) => ({ id, value: dictionary.values?.[index] ?? id })) ?? [],
+        restrictions: {
+            multipleChoices: limit > 1, allowedNumberOfValues: limit, maxLength: 2000, range: definition.type === 'range',
+            min: definition.min, max: definition.max, precision: definition.precision,
+        },
+    };
+}
+
 function invalid(message: string): never {
     throw new AppError(ErrorNames.VALIDATION_ERROR, 422, message);
 }
@@ -45,8 +63,7 @@ export async function loadErliCategoryParameters(baseUrl: string, apiKey: string
             ? variant.attributes.includes(definition.id)
             : explicit ? variant.attributes.includes(explicit.index) : definition.variantable);
         const values = current?.values;
-        const dictionary = dictionaryById.get(definition.id);
-        const choices = dictionary?.valueIds?.map((valueId, index) => ({ id: valueId, value: dictionary.values?.[index] ?? valueId })) ?? [];
+        const field = mapErliCategoryAttributeDefinition(definition, dictionaryById.get(definition.id));
         let value: ErliListingParameter['value'] = null;
         if (definition.type === 'dictionary') {
             const ids = explicit?.type === 'dictionary' ? explicit.values.map((entry) => entry.id) : current?.valueIds;
@@ -59,20 +76,13 @@ export async function loadErliCategoryParameters(baseUrl: string, apiKey: string
             if (Array.isArray(entries) && entries.length) value = { values: entries.map(String) };
         }
 
-        const limit = Math.max(1, Math.min(200, definition.maxValues ?? 1));
         return {
-            id, name: definition.name, type: definition.type, unit: definition.unit ?? null,
-            required: definition.required === true, value,
+            ...field, value,
             editable: !offer.frozen?.externalAttributes && marketplaceAttributes.length <= 1
                 && !variantAttribute && !(variant && definition.sameValueForcedOnVariants)
-                && (definition.type !== 'dictionary' || choices.length > 0),
+                && (definition.type !== 'dictionary' || field.dictionary.length > 0),
             clearable: !definition.required && Boolean(explicit) && !sharedIndex,
             displayValue: Array.isArray(values) ? values.join(', ') : values ? `${values.from} – ${values.to}` : '',
-            dictionary: choices,
-            restrictions: {
-                multipleChoices: limit > 1, allowedNumberOfValues: limit, maxLength: 2000, range: definition.type === 'range',
-                min: definition.min, max: definition.max, precision: definition.precision,
-            },
         };
     });
     const options: NonNullable<ErliListingEditOptions['categoryParameters']> = { category, version, fields };

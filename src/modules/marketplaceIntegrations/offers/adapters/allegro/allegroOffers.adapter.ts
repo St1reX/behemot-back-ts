@@ -9,10 +9,40 @@ import { mapAllegroListingImages, mapAllegroOfferDetails, mapAllegroOfferPreview
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { loadAllegroEditorOptions } from './editing/allegroOfferEditOptions';
 import { buildAllegroOfferPatch } from './editing/allegroOfferUpdate';
+import { mapAllegroEditorParameters } from './editing/allegroOfferParameters';
 
 export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     private static readonly editingOffers = new Set<string>();
 
+    getListingCreationCategories(context: MarketplaceConnectionContext, { parentId }: { parentId?: string }) {
+        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), async (baseUrl, token) => {
+            const { categories } = await AllegroOffersApiClient.listCategories(baseUrl, token, parentId);
+            return { categories, nextCursor: null };
+        });
+    }
+
+    getListingCreationCategoryBranches(context: MarketplaceConnectionContext, parentIds: (string | undefined)[]) {
+        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), (baseUrl, token) =>
+            Promise.all(parentIds.map(async (parentId) => {
+                const { categories } = await AllegroOffersApiClient.listCategories(baseUrl, token, parentId);
+                return { categories, nextCursor: null };
+            })));
+    }
+
+    getListingCreationParameters(context: MarketplaceConnectionContext, categoryId: string) {
+        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), async (baseUrl, token) => {
+            const { parameters: definitions } = await AllegroOffersApiClient.getCategoryParameters(baseUrl, token, categoryId);
+            const productIds = new Set(definitions.filter(({ options }) => options.describesProduct).map(({ id }) => id));
+            const parameters = mapAllegroEditorParameters(definitions, []).map(({ value: _value, displayValue: _displayValue, ...field }) => ({
+                ...field, scope: productIds.has(field.id) ? 'product' as const : 'offer' as const,
+            }));
+            return { parameters, warnings: [] };
+        });
+    }
+
+    getListingShippingRates(context: MarketplaceConnectionContext) {
+        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), AllegroOffersApiClient.listShippingRates);
+    }
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED') {
         return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), (baseUrl, accessToken) =>
             AllegroOffersApiClient.setOfferPublication(baseUrl, accessToken, externalId, status),

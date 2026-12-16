@@ -4,7 +4,7 @@ import { EmagResponseSchema } from '../../../providers/emag/emag.response';
 import { getEmagVatRates } from '../../../providers/emag/emag.vat';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
 import {
-    EmagOfferCategorySchema, EmagOfferDetailsSchema, EmagOfferIdSchema,
+    EmagListingCategoriesSchema, EmagOfferCategorySchema, EmagOfferDetailsSchema, EmagOfferIdSchema,
     EmagOffersSchema, type EmagOfferPatch, type EmagProductSave,
 } from './emagOffers.schema';
 
@@ -37,6 +37,13 @@ export class EmagOffersApiClient {
     static getCategory(baseUrl: string, username: string, password: string, categoryId: string, valuesCurrentPage = 1, valuesPerPage = 1, signal?: AbortSignal) {
         return requestEmag(baseUrl, username, password, 'category/read?language=PL',
             { id: Number(categoryId), currentPage: 1, itemsPerPage: 1, valuesCurrentPage, valuesPerPage }, EmagOfferCategorySchema, { retryRead: true, signal });
+    }
+
+    static listCategories(baseUrl: string, username: string, password: string, page: number, pageSize: number) {
+        return requestEmag(baseUrl, username, password, 'category/read?language=PL',
+            { currentPage: page, itemsPerPage: pageSize }, EmagListingCategoriesSchema, {
+                retryRead: true, signal: AbortSignal.timeout(12_000),
+            });
     }
 
     static async getCategoryForEditing(baseUrl: string, username: string, password: string, categoryId: string, signal: AbortSignal) {

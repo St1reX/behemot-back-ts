@@ -185,3 +185,41 @@ export interface AllegroListingEditOptions extends MarketplaceListingImages {
         parameters: AllegroListingParameter[];
     }[];
 }
+
+export interface MarketplaceListingCategory {
+    id: string;
+    name: string;
+    leaf: boolean;
+    parentId?: string | null;
+    path?: string;
+}
+
+export interface MarketplaceListingCategorySearch {
+    categories: MarketplaceListingCategory[];
+    indexing: boolean;
+    error: string | null;
+}
+
+export type MarketplaceListingCategorySearchEvent =
+    | { type: 'category'; category: MarketplaceListingCategory }
+    | { type: 'snapshot'; indexing: boolean; error: string | null }
+    | { type: 'heartbeat' };
+
+export interface MarketplaceListingCategoriesPage {
+    categories: MarketplaceListingCategory[];
+    nextCursor: number | null;
+}
+
+export interface MarketplaceListingSetupParameter extends Pick<AllegroListingParameter,
+    'id' | 'name' | 'type' | 'unit' | 'required' | 'dictionary' | 'restrictions' | 'editable'> {
+    requiredIf?: AllegroListingParameter['requiredIf'];
+    displayedIf?: AllegroListingParameter['displayedIf'];
+    dependsOnParameterId?: string | null;
+    customValueId?: string | null;
+    scope?: 'product' | 'offer';
+}
+
+export interface MarketplaceListingSetupParameters {
+    parameters: MarketplaceListingSetupParameter[];
+    warnings: string[];
+}

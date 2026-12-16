@@ -8,9 +8,50 @@ import { MarketplaceOffersRepository } from './repositories/offers.repository';
 import type { MarketplaceListingsMerge, MarketplaceListingUpdate } from './types/offers.request.types';
 import type { MarketplaceListingMergeOutcome, MarketplaceListingPublication } from './types/offers.response.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../providers/marketplaceConnection';
+import { openListingCategorySearch } from './offers.categoryCatalogue';
+import type { MarketplaceListingCategorySearchQuery } from './schemas/offers.schema';
 
 export class MarketplaceOffersService {
     private static readonly mergingListings = new Set<string>();
+
+    static async getListingCreationCategories(integrationId: string, query: { parentId?: string; cursor?: number }) {
+        const { integration, adapter } = await loadOffersIntegration(integrationId);
+        if (!adapter.getListingCreationCategories) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Wybór kategorii dla nowych ofert tego kanału nie jest dostępny.');
+        }
+        return adapter.getListingCreationCategories(buildMarketplaceConnectionContext(integration), query);
+    }
+
+    static async openListingCreationCategorySearch(integrationId: string, query: MarketplaceListingCategorySearchQuery) {
+        const { integration, adapter } = await loadOffersIntegration(integrationId);
+        const { getListingCreationCategories, getListingCreationCategoryBranches } = adapter;
+        if (!getListingCreationCategories) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Wyszukiwanie kategorii tego kanału nie jest dostępne.');
+        }
+        const context = buildMarketplaceConnectionContext(integration);
+        return openListingCategorySearch(
+            integrationId,
+            query,
+            (page) => getListingCreationCategories.call(adapter, context, page),
+            getListingCreationCategoryBranches && ((parentIds) => getListingCreationCategoryBranches.call(adapter, context, parentIds)),
+        );
+    }
+
+    static async getListingCreationParameters(integrationId: string, categoryId: string) {
+        const { integration, adapter } = await loadOffersIntegration(integrationId);
+        if (!adapter.getListingCreationParameters) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Parametry kategorii dla nowych ofert tego kanału nie są dostępne.');
+        }
+        return adapter.getListingCreationParameters(buildMarketplaceConnectionContext(integration), categoryId);
+    }
+
+    static async getListingShippingRates(integrationId: string) {
+        const { integration, adapter } = await loadOffersIntegration(integrationId);
+        if (!adapter.getListingShippingRates) {
+            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Cenniki dostaw tego kanału nie są dostępne w kreatorze.');
+        }
+        return adapter.getListingShippingRates(buildMarketplaceConnectionContext(integration));
+    }
 
     static async mergeListings(integrationId: string, productId: string, userId: string, input: MarketplaceListingsMerge) {
         const { keepListingId, deactivateListingIds } = input;

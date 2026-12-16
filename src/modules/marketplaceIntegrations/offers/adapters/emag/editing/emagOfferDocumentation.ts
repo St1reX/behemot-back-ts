@@ -37,7 +37,7 @@ export function getEmagDocumentationVersion(offer: EmagOfferDetails) {
     ])).digest('hex');
 }
 
-export function getEmagCategoryParameters(offer: EmagOfferDetails, category: EmagOfferCategory | null): EmagListingParameter[] {
+export function getEmagCategoryParameters(offer: Pick<EmagOfferDetails, 'characteristics' | 'family'>, category: EmagOfferCategory | null): EmagListingParameter[] {
     const currentValues = new Map<string, NonNullable<EmagOfferDetails['characteristics']>>();
     for (const entry of offer.characteristics ?? []) {
         const values = currentValues.get(entry.id) ?? [];

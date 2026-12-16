@@ -93,6 +93,15 @@ export const EmagOfferDetailsSchema = EmagResponseSchema.extend({
     })).max(2),
 });
 
+export const EmagListingCategoriesSchema = EmagResponseSchema.extend({
+    results: z.array(z.object({
+        id: identifier,
+        name: z.string(),
+        is_allowed: characteristicFlag,
+        parent_id: z.union([z.number().int().nonnegative().safe(), z.string().regex(/^\d+$/)]).nullish(),
+    })),
+});
+
 export const EmagOfferCategorySchema = EmagResponseSchema.extend({
     results: z.array(z.object({
         id: identifier,
