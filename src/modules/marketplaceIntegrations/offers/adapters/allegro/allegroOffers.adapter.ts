@@ -2,7 +2,7 @@ import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import sanitizeHtml from 'sanitize-html';
 import type { UploadedFile } from '../../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
-import type { MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { AllegroOffersApiClient } from './allegroOffers.apiClient';
 import { AllegroOffersQuerySchema, AllegroPublicationOperationIdSchema } from './allegroOffers.schema';
 import { AllegroAccessTokenProvider } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
@@ -15,9 +15,36 @@ import { mapAllegroEditorParameters } from './editing/allegroOfferParameters';
 export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     private static readonly editingOffers = new Set<string>();
 
+    async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget) {
+        const integrationId = this.ensureIntegrationId(context.integrationId);
+        const externalId = await AllegroAccessTokenProvider.withAccessToken(integrationId, async (baseUrl, token) => {
+            let id = listing.externalId;
+            if (!id) {
+                const reference = `BHM-${listing.id}`;
+                const result = await AllegroOffersApiClient.getOffersByReference(baseUrl, token, reference);
+                const matches = result.offers.filter(({ external }) => external?.id === reference);
+                if (matches.length > 1) throw new AppError(ErrorNames.CONFLICT, 409, 'Allegro zwróciło kilka ofert z sygnaturą tego szkicu.');
+                id = matches[0]?.id ?? null;
+            }
+            if (!id) return null;
+
+            const current = await AllegroOffersApiClient.getOfferPublication(baseUrl, token, id).catch((error: unknown) => {
+                if (error instanceof AppError && error.statusCode === 404 && listing.publicationStatus === 'INACTIVE') return null;
+                throw error;
+            });
+            if (!current) return null;
+            if (current.operationId || current.publicationStatus !== 'INACTIVE') {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Allegro pozwala trwale usunąć tylko szkice ofert w stanie INACTIVE.');
+            }
+            return id;
+        });
+        return externalId === null ? null : () => AllegroAccessTokenProvider.withAccessToken(integrationId,
+            (baseUrl, token) => AllegroOffersApiClient.deleteDraft(baseUrl, token, externalId));
+    }
+
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
         if (draft.defaults.channel !== 'ALLEGRO') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia Allegro.');
-        const { shippingRateId, returnPolicyId, impliedWarrantyId } = draft.defaults.defaults;
+        const { shippingRateId, returnPolicyId, impliedWarrantyId, safetyInformation } = draft.defaults.defaults;
         const reference = `BHM-${draft.id}`;
         return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), async (baseUrl, token) => {
             const result = await AllegroOffersApiClient.getOffersByReference(baseUrl, token, reference);
@@ -63,7 +90,10 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
             await draft.setSubmissionStarted(true);
             const offer = await AllegroOffersApiClient.createDraft(baseUrl, token, {
                 name: draft.title, category, images, description: { sections },
-                productSet: [{ product: { name: draft.title, category, images, parameters: fields.filter(({ id }) => productParameterIds.has(id)) } }],
+                productSet: [{
+                    product: { name: draft.title, category, images, parameters: fields.filter(({ id }) => productParameterIds.has(id)) },
+                    ...(safetyInformation ? { safetyInformation: { type: 'TEXT', description: safetyInformation } } : {}),
+                }],
                 parameters: fields.filter(({ id }) => !productParameterIds.has(id)),
                 stock: { available: draft.quantity, unit: 'UNIT' },
                 sellingMode: { format: 'BUY_NOW', price: { amount: draft.grossPrice, currency: 'PLN' } },

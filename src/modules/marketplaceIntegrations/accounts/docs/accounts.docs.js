@@ -7,7 +7,10 @@ const nullableUuid = { ...uuid, nullable: true };
 const prestashopId = { ...nullableText, pattern: '^[1-9]\\d{0,15}$' };
 const days = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, nullable: true };
 const publicationDefaultFields = {
-    ALLEGRO: { shippingRateId: nullableUuid, returnPolicyId: nullableUuid, impliedWarrantyId: nullableUuid },
+    ALLEGRO: {
+        shippingRateId: nullableUuid, returnPolicyId: nullableUuid, impliedWarrantyId: nullableUuid,
+        safetyInformation: { ...nullableText, minLength: 1, maxLength: 5000 },
+    },
     EMAG: { vatId: { ...nullableText, pattern: '^\\d{1,15}$' }, handlingTimeDays: { ...days, maximum: 255 } },
     ERLI: { dispatchTime: { ...object({
         period: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },

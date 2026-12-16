@@ -8106,7 +8106,7 @@
             }
           }
         },
-        "description": "Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Saves the local product and queues one inactive listing draft per integration and fitment. Read the product to follow the status of each draft."
+        "description": "Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Each Allegro and ERLI listing requires a shippingRateId. Saves the local product and queues one inactive listing draft per integration and fitment. Read the product to follow the status of each draft."
       }
     },
     "/product/{id}": {
@@ -8420,7 +8420,7 @@
             }
           }
         ],
-        "description": "Soft deletes the product together with its non-deleted fitments and cross-references.",
+        "description": "Permanently deletes linked marketplace offers before soft-deleting the product and its local relations. Returns a conflict if an offer cannot be removed or is still syncing. Deleting linked offers also requires the integration update privilege.",
         "responses": {
           "200": {
             "description": "Record deleted.",
@@ -17958,6 +17958,12 @@
                     "type": "string",
                     "format": "uuid",
                     "nullable": true
+                  },
+                  "safetyInformation": {
+                    "type": "string",
+                    "nullable": true,
+                    "minLength": 1,
+                    "maxLength": 5000
                   }
                 }
               }

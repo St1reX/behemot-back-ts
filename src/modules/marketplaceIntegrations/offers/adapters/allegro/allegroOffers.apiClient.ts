@@ -23,6 +23,13 @@ function offerOperationPath(externalId: string, operationId: string) {
 }
 
 export class AllegroOffersApiClient {
+    static deleteDraft(baseUrl: string, accessToken: string, externalId: string) {
+        return requestAllegro(baseUrl, accessToken, `sale/offers/${encodeURIComponent(externalId)}`, async (response) => {
+            if (response.status === 204 || response.status === 404) return;
+            throw await readAllegroResponseError(response);
+        }, { method: 'DELETE', acceptLanguage: 'pl-PL' });
+    }
+
     static createDraft(baseUrl: string, accessToken: string, body: object) {
         return requestAllegro(baseUrl, accessToken, 'sale/product-offers', async (response) => {
             if (response.status === 202) {

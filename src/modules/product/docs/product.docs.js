@@ -70,7 +70,7 @@ const docs = createCrudDocs({
     }) },
   },
   description: 'The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Editing a product does not enqueue marketplace updates. A product and its fitments may have multiple external listings on the same integration account and channel. Each external offer identity is unique within its integration account.',
-  deleteDescription: 'Soft deletes the product together with its non-deleted fitments and cross-references.',
+  deleteDescription: 'Permanently deletes linked marketplace offers before soft-deleting the product and its local relations. Returns a conflict if an offer cannot be removed or is still syncing. Deleting linked offers also requires the integration update privilege.',
 });
 
 const multipart = {
@@ -106,7 +106,7 @@ docs.schemas.ProductCreateInput = {
     }),
   },
 };
-docs.paths['/product'].post.description = 'Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Saves the local product and queues one inactive listing draft per integration and fitment. Read the product to follow the status of each draft.';
+docs.paths['/product'].post.description = 'Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Each Allegro and ERLI listing requires a shippingRateId. Saves the local product and queues one inactive listing draft per integration and fitment. Read the product to follow the status of each draft.';
 docs.paths['/product'].post.requestBody = { required: true, content: {
   ...json(ref('ProductCreateInput')),
   'multipart/form-data': { schema: { ...multipart.schema, properties: {

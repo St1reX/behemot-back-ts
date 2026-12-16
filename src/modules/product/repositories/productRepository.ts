@@ -240,8 +240,29 @@ export class ProductRepository {
         });
     }
 
-    static softDeleteWithRelations(productId: string, deletedAt: Date) {
+    static softDeleteWithRelations(productId: string, deletedAt: Date, confirmedListings: { id: string; externalId: string | null }[]) {
         return prisma.$transaction(async (tx) => {
+            const products = await tx.$queryRaw<{ id: string }[]>`
+                SELECT id FROM "Product" WHERE id = ${productId} AND "deletedAt" IS NULL FOR UPDATE`;
+            if (!products.length) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono produktu.');
+
+            const listings = await tx.productExternalListing.findMany({
+                where: { productId, deletedAt: null },
+                select: { id: true, externalId: true, syncStatus: true },
+            });
+            const expected = new Map(confirmedListings.map(({ id, externalId }) => [id, externalId]));
+            if (listings.some(({ id, externalId, syncStatus }) => expected.get(id) !== externalId || syncStatus === 'PENDING')) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Powiązane oferty zmieniły się podczas usuwania. Ponów operację.');
+            }
+            const listingIds = listings.map(({ id }) => id);
+            if (listingIds.length) {
+                await tx.productExternalListingFitment.updateMany({
+                    where: { externalListingId: { in: listingIds }, deletedAt: null }, data: { deletedAt },
+                });
+                await tx.productExternalListing.updateMany({
+                    where: { id: { in: listingIds }, deletedAt: null }, data: { deletedAt },
+                });
+            }
             const fitments = await tx.productFitment.findMany({ where: { productId, deletedAt: null } });
             const crossReferences = await tx.productCrossReference.findMany({ where: { productId, deletedAt: null } });
             await tx.productFitment.updateMany({

@@ -12,6 +12,7 @@ import type {
 export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
     createListingDraft?(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult>;
+    prepareListingDeletion?(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<(() => Promise<void>) | null>;
     getListingDetails?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails>;
     getListingPreview?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPreview>;
     getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string):
@@ -28,6 +29,12 @@ export interface MarketplaceOffersAdapter {
     updateListingImage?(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages>;
     setListingPublication?(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication>;
     getListingPublication?(context: MarketplaceConnectionContext, externalId: string, operationId?: string): Promise<MarketplaceListingPublication>;
+}
+
+export interface MarketplaceListingDeletionTarget {
+    id: string;
+    externalId: string | null;
+    publicationStatus: ListingPublicationStatus;
 }
 
 export interface MarketplaceListingDraft {

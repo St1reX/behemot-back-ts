@@ -4,7 +4,7 @@ import type { MarketplaceConnectionContext } from '../../../providers/types/mark
 import { PrestashopConnectionSchema } from '../../../providers/prestashop/prestashopConnection.schema';
 import { PrestashopListingIdSchema } from '../../schemas/offers.schema';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
-import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingDeletionTarget, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { MarketplaceListingDetails, PrestashopListingEditOptions, MarketplaceListingImages, MarketplaceListingPublication } from '../../types/offers.response.types';
 import { PrestashopOffersApiClient, type PrestashopOfferConnection } from './prestashopOffers.apiClient';
 import { PrestashopOffersQuerySchema } from './prestashopOffers.schema';
@@ -16,6 +16,30 @@ import { updatePrestashopListing, updatePrestashopListingImage } from './editing
 import { getListingLanguage, getPrestashopBaseStockId, getPrestashopTranslation } from './prestashopOffers.utils';
 
 export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
+    async prepareListingDeletion(context: MarketplaceConnectionContext, { externalId }: MarketplaceListingDeletionTarget) {
+        if (!externalId) return null;
+        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const exists = async () => {
+            try {
+                await PrestashopOffersApiClient.getOfferPublication(baseUrl, apiKey, shopId, externalId);
+                return true;
+            } catch (error) {
+                if (error instanceof AppError && error.statusCode === 404) return false;
+                throw error;
+            }
+        };
+        if (!await exists()) return null;
+
+        return async () => {
+            try {
+                await PrestashopOffersApiClient.deleteProduct(baseUrl, apiKey, shopId, externalId);
+            } catch (error) {
+                if (!(error instanceof AppError && error.statusCode === 404)) throw error;
+            }
+            if (await exists()) throw new AppError(ErrorNames.CONFLICT, 409, 'PrestaShop nadal zwraca produkt dla tego sklepu.');
+        };
+    }
+
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
         const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
         const active = status === 'ACTIVE';

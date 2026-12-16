@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.schema';
-import type { MarketplaceListingCategoriesQuery, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { ErliOffersApiClient } from './erliOffers.apiClient';
@@ -17,6 +17,18 @@ const confirmationTimeoutMs = 40_000;
 const confirmationIntervalMs = 3_000;
 
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
+    async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget) {
+        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const externalId = listing.externalId ?? `behemot-${listing.id}`;
+        try {
+            await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
+        } catch (error) {
+            if (error instanceof AppError && error.statusCode === 404) return null;
+            throw error;
+        }
+        throw new AppError(ErrorNames.CONFLICT, 409, 'API ERLI nie udostępnia trwałego usunięcia tej oferty.');
+    }
+
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
         if (draft.defaults.channel !== 'ERLI') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia ERLI.');
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
@@ -35,30 +47,38 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         const dispatchTime = draft.defaults.defaults.dispatchTime;
         if (!dispatchTime) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Ustaw domyślny czas wysyłki dla konta ERLI.');
         const { categoryId, shippingRateId, parameters } = draft.settings;
+        const shippingRates = shippingRateId ? await ErliOffersApiClient.listShippingRates(baseUrl, apiKey) : [];
+        const shippingRate = shippingRates.find(({ id }) => id === shippingRateId);
+        if (shippingRateId && !shippingRate) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybrany cennik dostawy jest już niedostępny na tym koncie ERLI.');
+        }
         const { attributes } = parameters.length
             ? await ErliOffersApiClient.getCategoryAttributes(baseUrl, apiKey, Number(categoryId))
             : { attributes: [] };
         const definitions = new Map(attributes.map((field) => [String(field.id), field]));
-        const attributesResult = ErliExternalAttributesSchema.safeParse(parameters.map(({ id, value }, index) => {
+        const draftAttributes = parameters.map(({ id, value }, index) => {
             const field = definitions.get(id);
-            const base = { source: 'marketplace', id, index, unit: field?.unit ?? undefined };
+            const base = { source: 'marketplace', id, index };
             const type = field?.type;
             switch (type) {
                 case 'dictionary': return { ...base, type, values: value.valuesIds?.map((choice) => ({ id: choice })) };
-                case 'number': return { ...base, type, values: value.values?.map(Number) };
-                case 'range': return { ...base, type, values: value.rangeValue && { from: Number(value.rangeValue.from), to: Number(value.rangeValue.to) } };
+                case 'number': return { ...base, type, unit: field?.unit ?? undefined, values: value.values?.map(Number) };
+                case 'range': return { ...base, type, unit: field?.unit ?? undefined, values: value.rangeValue && { from: Number(value.rangeValue.from), to: Number(value.rangeValue.to) } };
                 case 'string': return { ...base, type, values: value.values };
                 default: return { ...base, type };
             }
-        }));
-        if (!attributesResult.success) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nieprawidłowe wartości parametrów ERLI.');
+        });
+        const attributesResult = ErliExternalAttributesSchema.safeParse(draftAttributes);
+        if (!attributesResult.success) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nieprawidłowe wartości parametrów ERLI.');
+        }
 
         await draft.setSubmissionStarted(true);
         await ErliOffersApiClient.createDraft(baseUrl, apiKey, externalId, {
             name: draft.title, sku: draft.sku, ean: draft.ean ?? undefined,
             price: Math.round(Number(draft.grossPrice) * 100), stock: draft.quantity, status: 'inactive', dispatchTime,
             weight: draft.weight === null ? undefined : Math.round(Number(draft.weight) * 1000),
-            deliveryPriceList: shippingRateId,
+            deliveryPriceList: shippingRate?.name,
             images: [...new Set([...draft.images, ...draft.descriptionImages])].map((url) => ({ url })),
             description: { sections: [
                 { items: [{ type: 'TEXT', content: prepareErliDescriptionText(draft.description) }] },

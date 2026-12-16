@@ -170,7 +170,7 @@ export class MarketplaceAccountsService {
 
         switch (settings.data.channel) {
             case MarketplaceIntegrationChannel.EMAG:
-                return settings.data.defaults.vatId != null;
+                return settings.data.defaults.vatId != null && settings.data.defaults.handlingTimeDays != null;
             case MarketplaceIntegrationChannel.PRESTASHOP:
                 return settings.data.defaults.taxRulesGroupId != null;
             case MarketplaceIntegrationChannel.ERLI:

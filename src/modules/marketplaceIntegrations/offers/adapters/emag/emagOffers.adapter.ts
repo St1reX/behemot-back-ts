@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
-import type { MarketplaceListingCategoriesQuery, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { EmagOffersApiClient } from './emagOffers.apiClient';
@@ -26,7 +26,23 @@ const publicBaseUrls = {
 
 type EmagConnection = ReturnType<typeof EmagConnectionSchema.parse>;
 
+function getEmagDraftId(listingId: string) {
+    return createHash('sha256').update(listingId).digest().readUIntBE(0, 3) % 16_777_215 + 1;
+}
+
 export class EmagOffersAdapter implements MarketplaceOffersAdapter {
+    async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget) {
+        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const externalId = listing.externalId ?? String(getEmagDraftId(listing.id));
+        try {
+            await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
+        } catch (error) {
+            if (error instanceof AppError && error.statusCode === 404) return null;
+            throw error;
+        }
+        throw new AppError(ErrorNames.CONFLICT, 409, 'Publiczne API eMAG nie udostępnia trwałego usunięcia tej oferty.');
+    }
+
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
         if (draft.defaults.channel !== 'EMAG') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia eMAG.');
         const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
@@ -39,7 +55,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         if (!partNumber || partNumber.length > 25 || !Number.isInteger(categoryId) || categoryId < 1 || categoryId > 65_535 || draft.quantity > emagMaxStock) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Sprawdź kategorię, długość SKU i stan magazynowy dla eMAG.');
         }
-        const id = createHash('sha256').update(draft.id).digest().readUIntBE(0, 3) % 16_777_215 + 1;
+        const id = getEmagDraftId(draft.id);
         const externalId = String(id);
         const read = () => EmagOffersApiClient.getOffer(baseUrl, username, password, externalId).catch((error: unknown) => {
             if (error instanceof AppError && error.statusCode === 404) return null;

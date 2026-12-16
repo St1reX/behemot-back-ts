@@ -7,6 +7,7 @@ type RequestOptions = {
     post?: object;
     patch?: object;
     upload?: Blob;
+    method?: 'DELETE';
     redirect?: 'manual';
     acceptLanguage?: string;
 };
@@ -22,7 +23,7 @@ export async function requestAllegro<T>(
         const mediaType = 'application/vnd.allegro.public.v1+json';
         const json = options.post ?? options.patch;
         const response = await fetch(url, {
-            method: options.upload || options.post ? 'POST' : options.patch ? 'PATCH' : 'GET',
+            method: options.method ?? (options.upload || options.post ? 'POST' : options.patch ? 'PATCH' : 'GET'),
             headers: {
                 Authorization: `Bearer ${accessToken}`,
                 Accept: mediaType,

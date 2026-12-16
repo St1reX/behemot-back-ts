@@ -11,7 +11,7 @@ export const AllegroParameterValueSchema = z.object({
 export const MarketplaceListingDraftSettingsSchema = z.object({
     integrationId: UuidSchema,
     categoryId: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/),
-    shippingRateId: z.string().min(1).max(100).optional(),
+    shippingRateId: z.string().trim().min(1).max(100).optional(),
     parameters: z.array(z.object({
         id: z.string().regex(/^[1-9]\d{0,15}$/),
         value: AllegroParameterValueSchema,

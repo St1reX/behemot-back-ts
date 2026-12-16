@@ -25,6 +25,10 @@ export interface PrestashopOfferChanges {
 }
 
 export class PrestashopOffersApiClient {
+    static deleteProduct(baseUrl: string, apiKey: string, shopId: string, externalId: string) {
+        return requestPrestashop(baseUrl, apiKey, this.productResource(externalId), null, { shopId, method: 'DELETE' });
+    }
+
     static updateOfferActive(baseUrl: string, apiKey: string, shopId: string, externalId: string, active: boolean) {
         const path = this.productResource(externalId);
         return requestPrestashop(baseUrl, apiKey, path, null, {

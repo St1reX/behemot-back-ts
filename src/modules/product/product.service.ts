@@ -7,6 +7,7 @@ import { ACTIONS } from '../../shared/constants/actions';
 import { ENTITIES } from '../../shared/constants/entities';
 import { CarGenerationRepository } from '../carGeneration/repositories/carGenerationRepository';
 import { CarModelRepository } from '../carModel/repositories/carModelRepository';
+import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../marketplaceIntegrations/providers/marketplaceConnection';
 import { productListingPlaceholders } from '../productListingTemplate/constants/productListingPlaceholders';
 import { mapProductListingContent } from '../productListingTemplate/mappers/productListingContentMapper';
 import type { ProductListingTemplatePreviewResponse } from '../productListingTemplate/types/productListingTemplate.types';
@@ -18,6 +19,7 @@ import { DeleteProductResponse, ProductResponse } from './types/product.types';
 import { storeProductImages } from './uploads/product.upload';
 
 export class ProductService {
+    private static readonly deletingProducts = new Set<string>();
     static async getProducts(): Promise<ProductResponse[]> {
         const products = await ProductRepository.findAll();
 
@@ -80,6 +82,11 @@ export class ProductService {
         const integrations = settings.size ? await ProductRepository.findDraftIntegrations([...settings.keys()]) : [];
         if (integrations.length !== settings.size) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Co najmniej jedna wybrana integracja została wyłączona lub nie obsługuje tworzenia ofert.');
+        }
+        if (integrations.some(({ id, channel }) =>
+            (channel === 'ALLEGRO' || channel === 'ERLI') && !settings.get(id)?.shippingRateId,
+        )) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybierz cennik dostawy dla każdego konta Allegro i ERLI.');
         }
         await this.ensureProductRelationsExist(productData);
         await this.ensureProductDataIsAvailable(productData);
@@ -172,11 +179,61 @@ export class ProductService {
         return updatedProductResponse;
     }
 
-    static async deleteProduct(productId: string): Promise<DeleteProductResponse> {
-        const existingProduct = await this.getProduct(productId);
-        const deletedAt = new Date();
+    static async deleteProduct(productId: string, canDeleteExternalListings: boolean): Promise<DeleteProductResponse> {
+        if (this.deletingProducts.has(productId)) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Usuwanie tego produktu już trwa.');
+        }
+        this.deletingProducts.add(productId);
+        try {
+            return await this.deleteProductWithListings(productId, canDeleteExternalListings);
+        } finally {
+            this.deletingProducts.delete(productId);
+        }
+    }
 
-        const { fitments, crossReferences } = await ProductRepository.softDeleteWithRelations(productId, deletedAt);
+    private static async deleteProductWithListings(productId: string, canDeleteExternalListings: boolean): Promise<DeleteProductResponse> {
+        const existingProduct = await this.getProduct(productId);
+        const listings = existingProduct.externalListings;
+        if (listings.length && !canDeleteExternalListings) {
+            throw new AppError(ErrorNames.FORBIDDEN, 403, 'Usunięcie powiązanych ofert wymaga uprawnień do edycji integracji.');
+        }
+        if (listings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Tworzenie szkiców nadal trwa. Spróbuj usunąć produkt po zakończeniu zadań.');
+        }
+
+        const deletions: { listing: (typeof listings)[number]; remove: () => Promise<void> }[] = [];
+        for (const listing of listings) {
+            try {
+                const { integration, adapter } = await loadOffersIntegration(listing.integrationId, listing.channel);
+                if (!adapter.prepareListingDeletion) {
+                    throw new AppError(ErrorNames.CONFLICT, 409, 'Trwałe usuwanie ofert tej integracji jest niedostępne.');
+                }
+                const remove = await adapter.prepareListingDeletion(buildMarketplaceConnectionContext(integration), listing);
+                if (remove) deletions.push({ listing, remove });
+            } catch (error) {
+                if (!(error instanceof AppError)) throw error;
+                throw new AppError(ErrorNames.CONFLICT, 409, `Konto „${listing.integration.name}”. ${error.message}`);
+            }
+        }
+
+        let removed = 0;
+        for (const { listing, remove } of deletions) {
+            try {
+                await remove();
+                removed++;
+                await createAuditLog({
+                    entityName: ENTITIES.PRODUCT, entityId: productId, action: ACTIONS.UPDATE, operationStatus: 'SUCCESS',
+                    comment: `Usunięto ofertę na koncie ${listing.integration.name}.`,
+                    dataBefore: { listingId: listing.id, externalId: listing.externalId }, dataAfter: null,
+                });
+            } catch (error) {
+                if (!(error instanceof AppError)) throw error;
+                throw new AppError(ErrorNames.CONFLICT, 409,
+                    `Konto „${listing.integration.name}”. ${error.message}${removed ? ` Oferty usunięte przed błędem: ${removed}.` : ''}`);
+            }
+        }
+
+        const { fitments, crossReferences } = await ProductRepository.softDeleteWithRelations(productId, new Date(), listings);
 
         const relatedRecords = [
             [ENTITIES.PRODUCT_FITMENT, fitments],
@@ -204,7 +261,7 @@ export class ProductService {
         ]);
 
         return {
-            message: 'Product has been deleted successfully',
+            message: 'Usunięto produkt.',
         };
     }
 

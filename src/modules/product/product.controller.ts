@@ -102,7 +102,8 @@ export class ProductController {
         try {
             const { id: productId } = ProductIdSchema.parse(req.params);
 
-            const result = await ProductService.deleteProduct(productId);
+            const canDeleteExternalListings = req.user?.role.privileges.some(({ name }) => name === `${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`) ?? false;
+            const result = await ProductService.deleteProduct(productId, canDeleteExternalListings);
 
             res.status(200).json(result);
         } catch (error) {
