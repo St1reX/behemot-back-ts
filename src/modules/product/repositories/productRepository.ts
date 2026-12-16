@@ -249,6 +249,9 @@ export class ProductRepository {
             },
             select: {
                 id: true,
+                titleTemplate: true,
+                summaryTemplate: true,
+                descriptionTemplate: true,
             },
         });
     }
@@ -261,6 +264,8 @@ export class ProductRepository {
             },
             select: {
                 id: true,
+                name: true,
+                shortcut: true,
             },
         });
     }
@@ -273,6 +278,7 @@ export class ProductRepository {
             },
             select: {
                 id: true,
+                name: true,
             },
         });
     }

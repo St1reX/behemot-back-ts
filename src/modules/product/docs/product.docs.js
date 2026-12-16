@@ -107,4 +107,25 @@ docs.paths['/product/{id}'].patch = {
   responses: { ...errors, 200: response('Product updated.', ref('Product')) },
 };
 
+const previewFields = [
+  'customName', 'sku', 'ean', 'oem', 'price', 'side', 'weight', 'length', 'width',
+  'height', 'warehouseLocation', 'departmentId', 'producerId', 'listingTemplateId',
+];
+docs.schemas.ProductListingPreviewInput = object({
+  ...Object.fromEntries(previewFields.map((field) => [field, { ...body.properties[field], nullable: false }])),
+  quantity: { type: 'integer', minimum: 0, maximum: 2147483647 },
+  carModelId: uuid,
+  carGenerationId: { ...uuid, nullable: true },
+});
+docs.paths['/product/preview'] = {
+  post: {
+    tags: ['Products'],
+    security: [{ cookieAuth: [] }],
+    summary: 'Preview an offer for a new product',
+    description: 'Requires PRODUCT:CREATE and PRODUCT_LISTING_TEMPLATE:READ. Renders a saved template with draft catalogue data and one vehicle fitment. No product or offer is created.',
+    requestBody: { required: true, content: json(ref('ProductListingPreviewInput')) },
+    responses: { ...errors, 200: response('Rendered listing content.', object({ title: text, summary: text, description: text })) },
+  },
+};
+
 module.exports = docs;

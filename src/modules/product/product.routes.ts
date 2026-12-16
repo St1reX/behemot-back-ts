@@ -18,6 +18,12 @@ router.get(
     ProductController.getProduct,
 );
 router.post(
+    '/preview',
+    requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`),
+    requirePrivilege(`${ENTITIES.PRODUCT_LISTING_TEMPLATE}:${ACTIONS.READ}`),
+    ProductController.previewProductListing,
+);
+router.post(
     '/',
     requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`),
     productUpload,

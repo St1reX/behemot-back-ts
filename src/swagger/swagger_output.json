@@ -14572,6 +14572,148 @@
           }
         }
       }
+    },
+    "/product/preview": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "Preview an offer for a new product",
+        "description": "Requires PRODUCT:CREATE and PRODUCT_LISTING_TEMPLATE:READ. Renders a saved template with draft catalogue data and one vehicle fitment. No product or offer is created.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductListingPreviewInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rendered listing content.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "summary",
+                    "description"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource or related record not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate data or a relationship prevents this operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request data.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -22686,6 +22828,137 @@
             "nullable": true
           }
         }
+      },
+      "ProductListingPreviewInput": {
+        "type": "object",
+        "properties": {
+          "customName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "nullable": false
+          },
+          "sku": {
+            "type": "string",
+            "minLength": 1,
+            "nullable": false
+          },
+          "ean": {
+            "type": "string",
+            "minLength": 1,
+            "nullable": false
+          },
+          "oem": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "nullable": false
+          },
+          "price": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999.99,
+            "multipleOf": 0.01,
+            "nullable": false
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "LEFT",
+              "RIGHT",
+              "BOTH",
+              "NONE"
+            ],
+            "nullable": false
+          },
+          "weight": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 9999.999,
+            "multipleOf": 0.001,
+            "nullable": false
+          },
+          "length": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999.99,
+            "multipleOf": 0.01,
+            "exclusiveMinimum": true,
+            "nullable": false
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999.99,
+            "multipleOf": 0.01,
+            "exclusiveMinimum": true,
+            "nullable": false
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999.99,
+            "multipleOf": 0.01,
+            "exclusiveMinimum": true,
+            "nullable": false
+          },
+          "warehouseLocation": {
+            "type": "string",
+            "minLength": 1,
+            "nullable": false
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": false
+          },
+          "producerId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": false
+          },
+          "listingTemplateId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": false
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "carModelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "carGenerationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "customName",
+          "sku",
+          "ean",
+          "oem",
+          "price",
+          "side",
+          "weight",
+          "length",
+          "width",
+          "height",
+          "warehouseLocation",
+          "departmentId",
+          "producerId",
+          "listingTemplateId",
+          "quantity",
+          "carModelId",
+          "carGenerationId"
+        ]
       }
     }
   }

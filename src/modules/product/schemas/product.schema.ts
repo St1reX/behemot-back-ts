@@ -44,6 +44,29 @@ export const CreateProductSchema = z.object({
 
 export type CreateProductDTO = z.infer<typeof CreateProductSchema>;
 
+export const PreviewProductListingSchema = CreateProductSchema.pick({
+    sku: true,
+    price: true,
+    side: true,
+    weight: true,
+    length: true,
+    width: true,
+    warehouseLocation: true,
+    listingTemplateId: true,
+    departmentId: true,
+    producerId: true,
+    oem: true,
+}).extend({
+    customName: z.string().trim().min(1).max(255),
+    ean: z.string().trim().min(1),
+    height: dimensionSchema,
+    quantity: z.number().int().nonnegative().max(2147483647),
+    carModelId: UuidSchema,
+    carGenerationId: UuidSchema.nullable(),
+});
+
+export type PreviewProductListingDTO = z.infer<typeof PreviewProductListingSchema>;
+
 export const UpdateProductSchema = CreateProductSchema;
 
 export type UpdateProductDTO = z.infer<typeof UpdateProductSchema>;

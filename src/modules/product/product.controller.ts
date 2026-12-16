@@ -2,11 +2,13 @@ import { NextFunction, Request, Response } from 'express';
 import { ProductService } from './product.service';
 import {
     CreateProductRequestSchema,
+    PreviewProductListingSchema,
     ProductIdSchema,
     UpdateProductDetailsSchema,
     UpdateProductRequestSchema,
 } from './schemas/product.schema';
 import { DeleteProductResponse, ProductResponse } from './types/product.types';
+import type { ProductListingTemplatePreviewResponse } from '../productListingTemplate/types/productListingTemplate.types';
 import { cleanupFailedImageUpload, parseProductUploads } from './uploads/product.upload';
 
 export class ProductController {
@@ -31,6 +33,16 @@ export class ProductController {
         } catch (error) {
             next(error);
             return;
+        }
+    }
+
+    static async previewProductListing(req: Request, res: Response<ProductListingTemplatePreviewResponse>, next: NextFunction) {
+        try {
+            const data = PreviewProductListingSchema.parse(req.body);
+            const result = await ProductService.previewProductListing(data);
+            res.status(200).json(result);
+        } catch (error) {
+            next(error);
         }
     }
 
