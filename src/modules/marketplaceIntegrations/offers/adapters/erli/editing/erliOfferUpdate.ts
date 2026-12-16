@@ -24,7 +24,7 @@ const descriptionChildren: Record<string, string[]> = {
     li: ['p', 'b', 'br'],
 };
 
-function prepareErliDescriptionText(html: string) {
+export function prepareErliDescriptionText(html: string) {
     const sanitized = sanitizeHtml(html, {
         allowedTags: ['h1', 'h2', 'h3', 'p', 'b', 'br', 'ol', 'ul', 'li'],
         allowedAttributes: {},

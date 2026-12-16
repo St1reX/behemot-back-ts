@@ -1,8 +1,8 @@
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import type { IntegrationEnvironment, MarketplaceIntegrationChannel } from '@prisma/client';
 import type { MarketplaceCategorySyncProgress } from '../offerSync/types/offerSync.response.types';
-import type { MarketplaceListingCategoriesQuery } from './types/offers.types';
-import type { MarketplaceListingCategoriesPage, MarketplaceListingCategory } from './types/offers.response.types';
+import type { MarketplaceListingCategoriesQuery } from '../offers/types/offers.types';
+import type { MarketplaceListingCategoriesPage, MarketplaceListingCategory } from '../offers/types/offers.response.types';
 
 export function getListingCategoryCatalogueScope(integration: {
     id: string;

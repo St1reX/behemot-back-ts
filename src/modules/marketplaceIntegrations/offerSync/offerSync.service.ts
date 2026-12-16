@@ -5,7 +5,7 @@ import { createAuditLog } from '../../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import { MarketplaceOfferSyncRepository } from './repositories/offerSync.repository';
-import { getListingCategoryCatalogueScope, loadListingCategoryCatalogue } from '../offers/offers.categoryCatalogue';
+import { getListingCategoryCatalogueScope, loadListingCategoryCatalogue } from '../providers/listingCategoryCatalogue';
 import { MarketplaceOffersRepository } from '../offers/repositories/offers.repository';
 import type { MarketplaceCategorySyncProgress, MarketplaceListingsSyncCompletion, MarketplaceListingsSyncProgress } from './types/offerSync.response.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../providers/marketplaceConnection';

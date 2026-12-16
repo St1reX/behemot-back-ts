@@ -1,16 +1,18 @@
-import { IntegrationEnvironment } from '@prisma/client';
+import { IntegrationEnvironment, Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
-import type { MarketplaceListingCategoriesQuery, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingCategoriesQuery, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { EmagOffersApiClient } from './emagOffers.apiClient';
-import { EmagOffersQuerySchema, type EmagOfferCategory, type EmagOfferDetails } from './emagOffers.schema';
+import { emagMaxStock, emagWarehouseId, EmagOffersQuerySchema, type EmagOfferCategory, type EmagOfferDetails } from './emagOffers.schema';
 import { mapEmagOfferDetails, mapEmagOfferPreview, mapEmagPublicationStatus } from './emagOffers.mapper';
 import { buildEmagOfferPatch, confirmsEmagOfferPatch } from './editing/emagOfferUpdate';
 import { loadEmagEditorOptions } from './editing/emagOfferEditOptions';
+import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
 import {
     buildEmagProductSave, confirmsEmagDocumentation, getEmagCategoryParameters, getEmagDocumentationOfferData,
     getEmagDocumentationVersion,
@@ -25,6 +27,63 @@ const publicBaseUrls = {
 type EmagConnection = ReturnType<typeof EmagConnectionSchema.parse>;
 
 export class EmagOffersAdapter implements MarketplaceOffersAdapter {
+    async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
+        if (draft.defaults.channel !== 'EMAG') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia eMAG.');
+        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const { vatId, handlingTimeDays } = draft.defaults.defaults;
+        if (vatId == null || handlingTimeDays == null) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Ustaw stawkę VAT i czas wysyłki dla konta eMAG.');
+        }
+        const partNumber = draft.sku.replace(/[\s,;]/g, '');
+        const categoryId = Number(draft.settings.categoryId);
+        if (!partNumber || partNumber.length > 25 || !Number.isInteger(categoryId) || categoryId < 1 || categoryId > 65_535 || draft.quantity > emagMaxStock) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Sprawdź kategorię, długość SKU i stan magazynowy dla eMAG.');
+        }
+        const id = createHash('sha256').update(draft.id).digest().readUIntBE(0, 3) % 16_777_215 + 1;
+        const externalId = String(id);
+        const read = () => EmagOffersApiClient.getOffer(baseUrl, username, password, externalId).catch((error: unknown) => {
+            if (error instanceof AppError && error.statusCode === 404) return null;
+            throw error;
+        });
+        const existing = await read();
+        if (existing) {
+            if (!draft.submissionStarted || existing.part_number !== partNumber) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Identyfikator szkicu jest już zajęty przez inny produkt eMAG.');
+            }
+            return { externalId, externalUrl: null, publicationStatus: mapEmagPublicationStatus(existing.status),
+                ...(existing.status !== 0 ? { error: 'Oferta eMAG ma inny stan niż szkic.' } : {}) };
+        }
+
+        const vatRate = await EmagOffersApiClient.getVatRate(baseUrl, username, password, vatId);
+        if (vatRate === null) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'eMAG nie udostępnia wybranej stawki VAT.');
+        const price = new Prisma.Decimal(draft.grossPrice).div(new Prisma.Decimal(vatRate).plus(1)).toDecimalPlaces(4);
+        const characteristics = draft.settings.parameters.flatMap(({ id, value }) =>
+            (value.values ?? value.valuesIds ?? []).map((entry) => ({ id: Number(id), value: entry })));
+        await draft.setSubmissionStarted(true);
+        try {
+            await EmagOffersApiClient.createDraft(baseUrl, username, password, {
+                id, category_id: categoryId, part_number: partNumber, brand: draft.producer,
+                source_language: 'pl_PL', status: 0, name: draft.title,
+                description: sanitizeListingHtml(draft.description, false, ['h1']),
+                ean: draft.ean ? [draft.ean] : undefined, characteristics,
+                images: draft.images.map((url, index) => ({ url, display_type: index === 0 ? 1 : 2 })),
+                sale_price: price.toNumber(), min_sale_price: price.toNumber(), max_sale_price: price.plus(0.01).toNumber(),
+                currency_type: 'PLN', vat_id: Number(vatId),
+                stock: [{ warehouse_id: emagWarehouseId, value: draft.quantity }],
+                handling_time: [{ warehouse_id: emagWarehouseId, value: handlingTimeDays }],
+            });
+        } catch (error) {
+            if (error instanceof AppError && error.statusCode !== 429) {
+                const saved = await read().catch(() => null);
+                if (saved?.part_number === partNumber) {
+                    return { externalId, externalUrl: null, publicationStatus: mapEmagPublicationStatus(saved.status), error: error.message };
+                }
+            }
+            throw error;
+        }
+        return { externalId, externalUrl: null, publicationStatus: 'INACTIVE' };
+    }
+
     async getListingCreationCategories(context: MarketplaceConnectionContext, { cursor = 1, includeBranches }: MarketplaceListingCategoriesQuery) {
         const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
         const pageSize = 100;

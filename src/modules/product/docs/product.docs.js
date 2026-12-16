@@ -20,7 +20,7 @@ const fitmentInput = object({
 });
 fitmentInput.required = ['isPrimary'];
 const body = object({
-  isManagedByBehemot: { type: 'boolean', description: 'Management mode, independent of imported origin. Defaults to true on creation through the product API. Omission on update preserves the current value. Does not trigger marketplace synchronization yet.' },
+  isManagedByBehemot: { type: 'boolean', description: 'Management mode, independent of imported origin. Defaults to true on creation through the product API. Omission on update preserves the current value.' },
   imagesUrls: { type: 'array', items: { ...text, format: 'uri' } },
   descriptionImagesUrls: { type: 'array', items: { ...text, format: 'uri' } },
   price: decimal,
@@ -48,7 +48,7 @@ const docs = createCrudDocs({
     ...fields,
     isLegacy: { type: 'boolean', readOnly: true, description: 'Imported product origin. Retained after panel edits.' },
     contentVersion: { type: 'integer', minimum: 0, readOnly: true },
-    quantity: { type: 'integer', minimum: 0, nullable: true, readOnly: true },
+    quantity: { type: 'integer', minimum: 0, nullable: true },
     side: { ...fields.side, nullable: true },
     warehouseLocation: { ...text, nullable: true },
     price: { ...decimalResponse, nullable: true }, weight: { ...decimalResponse, example: '2.265', description: 'Weight in kg, up to three decimal places.', nullable: true }, length: { ...decimalResponse, nullable: true },
@@ -60,6 +60,7 @@ const docs = createCrudDocs({
     primaryFitment: { ...fitment, nullable: true }, productFitments: { type: 'array', items: fitment },
     externalListings: { type: 'array', items: object({
       id: uuid, integrationId: uuid, integration: object({ id: uuid, name: text, isEnabled: { type: 'boolean' } }),
+      fitmentIds: { type: 'array', items: uuid },
       lastSyncedContentVersion: { type: 'integer', minimum: 1, nullable: true }, channel: { ...text, enum: ['ALLEGRO', 'EMAG', 'ERLI', 'PRESTASHOP'] },
       externalId: { ...text, nullable: true }, syncStatus: { ...text, enum: ['PENDING', 'SYNCED', 'FAILED'], description: 'Explicit operation status. A successful offer import is SYNCED with lastSyncedContentVersion left null; PENDING is reserved for an explicitly queued operation.' },
       externalUrl: { ...text, format: 'uri', nullable: true, description: 'Public offer URL supplied by the marketplace adapter. Null if unavailable.' },
@@ -68,7 +69,7 @@ const docs = createCrudDocs({
       lastSyncedAt: { ...text, format: 'date-time', nullable: true }, lastError: { ...text, nullable: true },
     }) },
   },
-  description: 'The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Saving a product does not take ownership of external offers or enqueue synchronization. Quantity is read-only. A product and its fitments may have multiple active listings on the same integration account and channel. Each external offer identity is unique within its integration account; distinct offer IDs remain separate listings. Synchronization is disabled until real updates are implemented.',
+  description: 'The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Editing a product does not enqueue marketplace updates. A product and its fitments may have multiple external listings on the same integration account and channel. Each external offer identity is unique within its integration account.',
   deleteDescription: 'Soft deletes the product together with its non-deleted fitments and cross-references.',
 });
 
@@ -83,7 +84,36 @@ const multipart = {
     },
   },
 };
-docs.paths['/product'].post.requestBody.content['multipart/form-data'] = multipart;
+const draftSettings = object({
+  integrationId: uuid, categoryId: text, shippingRateId: text,
+  parameters: { type: 'array', maxItems: 500, items: object({
+    id: text,
+    value: { type: 'object', properties: {
+      values: { type: 'array', items: text }, valuesIds: { type: 'array', items: text },
+      rangeValue: object({ from: text, to: text }),
+    } },
+  }) },
+});
+draftSettings.required = ['integrationId', 'categoryId', 'parameters'];
+docs.schemas.ProductCreateInput = {
+  ...body,
+  properties: {
+    ...body.properties,
+    quantity: { type: 'integer', minimum: 0, maximum: 2147483647 },
+    listingCreation: object({
+      includePhotosInDescription: { type: 'boolean' },
+      integrations: { type: 'array', minItems: 1, items: draftSettings },
+    }),
+  },
+};
+docs.paths['/product'].post.description = 'Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Saves the local product and queues one inactive listing draft per integration and fitment. Read the product to follow the status of each draft.';
+docs.paths['/product'].post.requestBody = { required: true, content: {
+  ...json(ref('ProductCreateInput')),
+  'multipart/form-data': { schema: { ...multipart.schema, properties: {
+    ...multipart.schema.properties,
+    data: { ...multipart.schema.properties.data, description: 'JSON-encoded ProductCreateInput. Existing image URLs are retained; uploaded files are appended.' },
+  } } },
+} };
 docs.paths['/product/{id}'].put.requestBody.content['multipart/form-data'] = multipart;
 const detailsFields = [
   'customName', 'ean', 'oem', 'price', 'side', 'weight', 'length', 'width', 'height',

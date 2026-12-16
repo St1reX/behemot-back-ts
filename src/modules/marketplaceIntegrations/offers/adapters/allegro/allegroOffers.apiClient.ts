@@ -23,6 +23,28 @@ function offerOperationPath(externalId: string, operationId: string) {
 }
 
 export class AllegroOffersApiClient {
+    static createDraft(baseUrl: string, accessToken: string, body: object) {
+        return requestAllegro(baseUrl, accessToken, 'sale/product-offers', async (response) => {
+            if (response.status === 202) {
+                await response.body?.cancel().catch(() => undefined);
+                throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'Allegro nadal przygotowuje szkic.');
+            }
+            return parseAllegroResponse(response, AllegroPublicationSchema);
+        }, { post: body, acceptLanguage: 'pl-PL' });
+    }
+
+    static getOffersByReference(baseUrl: string, accessToken: string, reference: string) {
+        return requestAllegro(baseUrl, accessToken, 'sale/offers', AllegroOffersSchema, {
+            query: { 'external.id': reference, limit: '2' },
+        });
+    }
+
+    static async uploadImageByUrl(accessToken: string, url: string) {
+        const { location } = await requestAllegro('https://upload.allegro.pl', accessToken, 'sale/images', AllegroUploadedImageSchema,
+            { post: { url }, acceptLanguage: 'pl-PL' });
+        return location;
+    }
+
     static setOfferPublication(baseUrl: string, accessToken: string, externalId: string, status: 'ACTIVE' | 'ENDED') {
         return requestAllegro(baseUrl, accessToken, productOfferPath(externalId),
             (response) => this.readPublication(response, baseUrl, externalId), {

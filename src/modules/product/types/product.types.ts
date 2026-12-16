@@ -1,4 +1,5 @@
 import type { MarketplaceIntegrationChannel, IntegrationSyncStatus, ListingPublicationStatus, ProductSide, Prisma } from '@prisma/client';
+import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
 
 export interface ProductResponse {
     id: string;
@@ -48,6 +49,7 @@ export interface ProductResponse {
     externalListings: {
         id: string;
         integrationId: string;
+        fitmentIds: string[];
         integration: { id: string; name: string; isEnabled: boolean };
         lastSyncedContentVersion: number | null;
         channel: MarketplaceIntegrationChannel;
@@ -90,6 +92,16 @@ export interface DeleteProductResponse {
 export interface ProductListingSyncJobData {
     productId: string;
     requestedByUserId?: string;
+}
+
+export interface ProductListingDraftJobData {
+    listingId: string;
+    productId: string;
+    fitmentId: string;
+    requestedByUserId?: string;
+    settings: MarketplaceListingDraftSettings;
+    includePhotosInDescription: boolean;
+    submissionStarted?: boolean;
 }
 
 export interface ProductListingSyncJobResult {

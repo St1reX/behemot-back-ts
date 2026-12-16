@@ -1,6 +1,7 @@
 import type { UploadedFile } from '../../types/upload.types';
 import { OperationStatus } from '@prisma/client';
 import { AppError, ErrorNames } from '../../errors/errorHandler';
+import { appWinston } from '../../config/logger/appWinston';
 import { createAuditLog, createAuditLogs } from '../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../shared/constants/actions';
 import { ENTITIES } from '../../shared/constants/entities';
@@ -11,7 +12,8 @@ import { mapProductListingContent } from '../productListingTemplate/mappers/prod
 import type { ProductListingTemplatePreviewResponse } from '../productListingTemplate/types/productListingTemplate.types';
 import { mapProductResponse } from './mappers/productMapper';
 import { ProductRepository } from './repositories/productRepository';
-import { CreateProductDTO, PreviewProductListingDTO, UpdateProductDetailsDTO, UpdateProductDTO } from './schemas/product.schema';
+import { CreateProductDTO, PreviewProductListingDTO, ProductListingCreationDTO, UpdateProductDetailsDTO, UpdateProductDTO } from './schemas/product.schema';
+import { enqueueProductListingDrafts } from './jobs/listingCreation/productListingCreation.queue';
 import { DeleteProductResponse, ProductResponse } from './types/product.types';
 import { storeProductImages } from './uploads/product.upload';
 
@@ -64,17 +66,51 @@ export class ProductService {
         return { title, summary, description };
     }
 
-    static async createProduct(productData: CreateProductDTO, files: UploadedFile[] = []): Promise<ProductResponse> {
+    static async createProduct(
+        productData: CreateProductDTO, files: UploadedFile[] = [], listingCreation?: ProductListingCreationDTO,
+        actor?: { userId?: string; canCreateDrafts: boolean },
+    ): Promise<ProductResponse> {
+        const settings = new Map(listingCreation?.integrations.map((integration) => [integration.integrationId, integration]));
+        if (listingCreation && !actor?.canCreateDrafts) {
+            throw new AppError(ErrorNames.FORBIDDEN, 403, 'Nie masz uprawnień do tworzenia ofert w integracjach.');
+        }
+        if (listingCreation && (!productData.productFitments?.length || productData.quantity === undefined || productData.price <= 0)) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Do utworzenia szkiców podaj dopasowanie, stan magazynowy i dodatnią cenę.');
+        }
+        const integrations = settings.size ? await ProductRepository.findDraftIntegrations([...settings.keys()]) : [];
+        if (integrations.length !== settings.size) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Co najmniej jedna wybrana integracja została wyłączona lub nie obsługuje tworzenia ofert.');
+        }
         await this.ensureProductRelationsExist(productData);
         await this.ensureProductDataIsAvailable(productData);
 
         const uploaded = await storeProductImages(files, productData.sku);
-        const createdProduct = await ProductRepository.create({
+        const { product: createdProduct, drafts } = await ProductRepository.create({
             ...productData,
             imagesUrls: [...productData.imagesUrls, ...uploaded.imagesUrls],
             descriptionImagesUrls: [...productData.descriptionImagesUrls, ...uploaded.descriptionImagesUrls],
-        });
-        const createdProductResponse = mapProductResponse(createdProduct);
+        }, integrations);
+        let createdProductResponse = mapProductResponse(createdProduct);
+        if (listingCreation && drafts.length) {
+            try {
+                await enqueueProductListingDrafts(drafts.map(({ id, productId, productFitmentId, integrationId }) => {
+                    const listingSettings = settings.get(integrationId);
+                    if (!listingSettings) throw new Error('Nie znaleziono ustawień szkicu produktu.');
+                    return {
+                        listingId: id, productId, fitmentId: productFitmentId, requestedByUserId: actor?.userId,
+                        settings: listingSettings, includePhotosInDescription: listingCreation.includePhotosInDescription,
+                    };
+                }));
+            } catch (error) {
+                appWinston.error(`Nie udało się dodać szkiców produktu ${createdProduct.id} do kolejki.`, error);
+                try {
+                    await ProductRepository.failListingDrafts(drafts.map(({ id }) => id), 'Nie udało się dodać szkicu do kolejki.');
+                    createdProductResponse = await this.getProduct(createdProduct.id);
+                } catch (statusError) {
+                    appWinston.error(`Nie udało się odczytać statusów szkiców produktu ${createdProduct.id}.`, statusError);
+                }
+            }
+        }
 
         await createAuditLog({
             entityName: ENTITIES.PRODUCT,

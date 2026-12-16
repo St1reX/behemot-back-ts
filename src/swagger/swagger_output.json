@@ -61,7 +61,7 @@
     },
     {
       "name": "Products",
-      "description": "PRODUCT management. The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Saving a product does not take ownership of external offers or enqueue synchronization. Quantity is read-only. A product and its fitments may have multiple active listings on the same integration account and channel. Each external offer identity is unique within its integration account; distinct offer IDs remain separate listings. Synchronization is disabled until real updates are implemented."
+      "description": "PRODUCT management. The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Editing a product does not enqueue marketplace updates. A product and its fitments may have multiple external listings on the same integration account and channel. Each external offer identity is unique within its integration account."
     },
     {
       "name": "Product cross-references",
@@ -7969,7 +7969,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProductInput"
+                "$ref": "#/components/schemas/ProductCreateInput"
               }
             },
             "multipart/form-data": {
@@ -7981,7 +7981,7 @@
                 "properties": {
                   "data": {
                     "type": "string",
-                    "description": "JSON-encoded ProductInput. Existing image URLs are retained; uploaded files are appended."
+                    "description": "JSON-encoded ProductCreateInput. Existing image URLs are retained; uploaded files are appended."
                   },
                   "productPhotoes": {
                     "type": "array",
@@ -8105,7 +8105,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Saves the local product and queues one inactive listing draft per integration and fitment. Read the product to follow the status of each draft."
       }
     },
     "/product/{id}": {
@@ -8254,7 +8255,7 @@
             }
           }
         ],
-        "description": "All input fields are required, including nullable fields. The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Saving a product does not take ownership of external offers or enqueue synchronization. Quantity is read-only. A product and its fitments may have multiple active listings on the same integration account and channel. Each external offer identity is unique within its integration account; distinct offer IDs remain separate listings. Synchronization is disabled until real updates are implemented.",
+        "description": "All input fields are required, including nullable fields. The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Editing a product does not enqueue marketplace updates. A product and its fitments may have multiple external listings on the same integration account and channel. Each external offer identity is unique within its integration account.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19385,10 +19386,6 @@
                   "nullable": {
                     "type": "boolean",
                     "example": true
-                  },
-                  "readOnly": {
-                    "type": "boolean",
-                    "example": true
                   }
                 }
               },
@@ -20273,6 +20270,28 @@
                                 "example": true
                               }
                             }
+                          },
+                          "fitmentIds": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "example": "array"
+                              },
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "example": "string"
+                                  },
+                                  "format": {
+                                    "type": "string",
+                                    "example": "uuid"
+                                  }
+                                }
+                              }
+                            }
                           }
                         }
                       },
@@ -20886,6 +20905,270 @@
             }
           }
         }
+      },
+      "ProductCreateInput": {
+        "type": "object",
+        "properties": {
+          "isManagedByBehemot": {
+            "type": "boolean",
+            "description": "Management mode, independent of imported origin. Defaults to true on creation through the product API. Omission on update preserves the current value."
+          },
+          "imagesUrls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "descriptionImagesUrls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "price": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999.99,
+            "multipleOf": 0.01
+          },
+          "customName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "nullable": true
+          },
+          "customSummary": {
+            "type": "string",
+            "nullable": true
+          },
+          "customDescription": {
+            "type": "string",
+            "nullable": true
+          },
+          "internalNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "LEFT",
+              "RIGHT",
+              "BOTH",
+              "NONE"
+            ]
+          },
+          "weight": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 9999.999,
+            "multipleOf": 0.001
+          },
+          "length": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999.99,
+            "multipleOf": 0.01,
+            "exclusiveMinimum": true
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999.99,
+            "multipleOf": 0.01,
+            "exclusiveMinimum": true
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999.99,
+            "multipleOf": 0.01,
+            "exclusiveMinimum": true,
+            "nullable": true
+          },
+          "sku": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ean": {
+            "type": "string",
+            "minLength": 1,
+            "nullable": true
+          },
+          "oem": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "warehouseLocation": {
+            "type": "string",
+            "minLength": 1
+          },
+          "warehouseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "listingTemplateId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "producerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productFitments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "carBrandId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "carModelId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "carGenerationId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "isPrimary": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "isPrimary"
+              ]
+            },
+            "description": "Optional full replacement of fitments, saved atomically with the product. Keep IDs of existing fitments. A non-empty list must have exactly one primary fitment."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "listingCreation": {
+            "type": "object",
+            "properties": {
+              "includePhotosInDescription": {
+                "type": "boolean"
+              },
+              "integrations": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "integrationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "categoryId": {
+                      "type": "string"
+                    },
+                    "shippingRateId": {
+                      "type": "string"
+                    },
+                    "parameters": {
+                      "type": "array",
+                      "maxItems": 500,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "object",
+                            "properties": {
+                              "values": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "valuesIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "rangeValue": {
+                                "type": "object",
+                                "properties": {
+                                  "from": {
+                                    "type": "string"
+                                  },
+                                  "to": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "from",
+                                  "to"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "value"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "integrationId",
+                    "categoryId",
+                    "parameters"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "includePhotosInDescription",
+              "integrations"
+            ]
+          }
+        },
+        "required": [
+          "imagesUrls",
+          "descriptionImagesUrls",
+          "price",
+          "customName",
+          "internalNote",
+          "side",
+          "weight",
+          "length",
+          "width",
+          "height",
+          "sku",
+          "ean",
+          "oem",
+          "warehouseLocation",
+          "warehouseId",
+          "listingTemplateId",
+          "departmentId",
+          "producerId"
+        ]
       },
       "ProductCrossReference": {
         "type": "object",

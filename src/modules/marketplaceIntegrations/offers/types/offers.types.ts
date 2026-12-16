@@ -1,7 +1,8 @@
 import type { ListingPublicationStatus } from '@prisma/client';
+import type { MarketplacePublicationDefaultsUpdate } from '../../accounts/types/accounts.request.types';
 import type { UploadedFile } from '../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../providers/types/marketplaceConnection.types';
-import type { MarketplaceListingCreationParametersQuery, MarketplaceListingUpdate } from './offers.request.types';
+import type { MarketplaceListingCreationParametersQuery, MarketplaceListingDraftSettings, MarketplaceListingUpdate } from './offers.request.types';
 import type {
     AllegroListingEditOptions, EmagListingEditFeatures, EmagListingEditOptions, ErliListingEditOptions, MarketplaceListingDetails, MarketplaceListingImages, MarketplaceListingOption,
     MarketplaceListingPreview, MarketplaceListingPublication, PrestashopListingEditFeatures, PrestashopListingEditOptions,
@@ -10,6 +11,7 @@ import type {
 
 export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
+    createListingDraft?(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult>;
     getListingDetails?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails>;
     getListingPreview?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPreview>;
     getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string):
@@ -26,6 +28,31 @@ export interface MarketplaceOffersAdapter {
     updateListingImage?(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages>;
     setListingPublication?(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication>;
     getListingPublication?(context: MarketplaceConnectionContext, externalId: string, operationId?: string): Promise<MarketplaceListingPublication>;
+}
+
+export interface MarketplaceListingDraft {
+    id: string;
+    settings: MarketplaceListingDraftSettings;
+    defaults: MarketplacePublicationDefaultsUpdate;
+    title: string;
+    description: string;
+    sku: string;
+    ean: string | null;
+    producer: string;
+    grossPrice: string;
+    quantity: number;
+    weight: string | null;
+    images: string[];
+    descriptionImages: string[];
+    submissionStarted: boolean;
+    setSubmissionStarted: (started: boolean) => Promise<void>;
+}
+
+export interface MarketplaceListingDraftResult {
+    externalId: string;
+    externalUrl: string | null;
+    publicationStatus: ListingPublicationStatus;
+    error?: string;
 }
 
 export interface MarketplaceListingCategoriesQuery {

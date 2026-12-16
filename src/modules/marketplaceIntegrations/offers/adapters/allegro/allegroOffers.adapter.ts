@@ -1,7 +1,8 @@
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
+import sanitizeHtml from 'sanitize-html';
 import type { UploadedFile } from '../../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
-import type { MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { AllegroOffersApiClient } from './allegroOffers.apiClient';
 import { AllegroOffersQuerySchema, AllegroPublicationOperationIdSchema } from './allegroOffers.schema';
 import { AllegroAccessTokenProvider } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
@@ -13,6 +14,74 @@ import { mapAllegroEditorParameters } from './editing/allegroOfferParameters';
 
 export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     private static readonly editingOffers = new Set<string>();
+
+    async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
+        if (draft.defaults.channel !== 'ALLEGRO') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia Allegro.');
+        const { shippingRateId, returnPolicyId, impliedWarrantyId } = draft.defaults.defaults;
+        const reference = `BHM-${draft.id}`;
+        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), async (baseUrl, token) => {
+            const result = await AllegroOffersApiClient.getOffersByReference(baseUrl, token, reference);
+            const offers = result.offers.filter(({ external }) => external?.id === reference);
+            if (offers.length > 1) throw new AppError(ErrorNames.CONFLICT, 409, 'Allegro zwróciło więcej niż jedną ofertę dla tego szkicu.');
+            if (offers[0]) {
+                const { id, publication } = offers[0];
+                const current = await AllegroOffersApiClient.getOfferPublication(baseUrl, token, id);
+                if (current.operationId) throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'Allegro nadal przygotowuje szkic.');
+                const publicationStatus = current.publicationStatus ?? publication.status;
+                return { externalId: id, externalUrl: `https://allegro.pl/oferta/${id}`, publicationStatus,
+                    error: publicationStatus === 'INACTIVE' ? current.error ?? undefined : 'Oferta Allegro ma inny stan niż szkic.' };
+            }
+            if (draft.submissionStarted) throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'Allegro nie potwierdziło jeszcze utworzenia szkicu.');
+
+            const { categoryId, parameters } = draft.settings;
+            const category = { id: categoryId };
+            const { parameters: definitions } = await AllegroOffersApiClient.getCategoryParameters(baseUrl, token, categoryId);
+            const productParameterIds = new Set(definitions.filter(({ options }) => options.describesProduct).map(({ id }) => id));
+            const fields = parameters.map(({ id, value }) => ({ id, ...value }));
+            const gtin = definitions.find(({ name, options }) => options.describesProduct && /^(ean|gtin)(\s|$)/i.test(name));
+            if (draft.ean && gtin && !fields.some(({ id }) => id === gtin.id)) {
+                fields.push({ id: gtin.id, values: [draft.ean] });
+            }
+            const uploads = new Map<string, string>();
+            for (const url of new Set([...draft.images, ...draft.descriptionImages])) {
+                uploads.set(url, await AllegroOffersApiClient.uploadImageByUrl(token, url));
+            }
+            const images = draft.images.flatMap((url) => uploads.get(url) ?? []);
+            const content = sanitizeHtml(draft.description, {
+                allowedTags: ['h1', 'h2', 'p', 'b', 'ul', 'ol', 'li'],
+                allowedAttributes: {}, transformTags: { strong: 'b' },
+            }).replace(/(<h[12]>)([\s\S]*?)(<\/h[12]>)/g, (_, open: string, text: string, close: string) =>
+                open + text.replace(/<\/?b>/g, '') + close);
+            const sections = [
+                { items: [{ type: 'TEXT', content }] },
+                ...draft.descriptionImages.flatMap((url) => {
+                    const uploaded = uploads.get(url);
+                    return uploaded ? [{ items: [{ type: 'IMAGE', url: uploaded }] }] : [];
+                }),
+            ];
+            const shipping = draft.settings.shippingRateId ?? shippingRateId;
+            await draft.setSubmissionStarted(true);
+            const offer = await AllegroOffersApiClient.createDraft(baseUrl, token, {
+                name: draft.title, category, images, description: { sections },
+                productSet: [{ product: { name: draft.title, category, images, parameters: fields.filter(({ id }) => productParameterIds.has(id)) } }],
+                parameters: fields.filter(({ id }) => !productParameterIds.has(id)),
+                stock: { available: draft.quantity, unit: 'UNIT' },
+                sellingMode: { format: 'BUY_NOW', price: { amount: draft.grossPrice, currency: 'PLN' } },
+                publication: { status: 'INACTIVE' }, external: { id: reference },
+                ...(shipping ? { delivery: { shippingRates: { id: shipping } } } : {}),
+                ...(returnPolicyId || impliedWarrantyId ? { afterSalesServices: {
+                    ...(returnPolicyId ? { returnPolicy: { id: returnPolicyId } } : {}),
+                    ...(impliedWarrantyId ? { impliedWarranty: { id: impliedWarrantyId } } : {}),
+                } } : {}),
+            }).catch(async (error: unknown) => {
+                if (error instanceof AppError && error.statusCode === 429) await draft.setSubmissionStarted(false);
+                throw error;
+            });
+            const error = offer.validation?.errors?.map(({ userMessage, code }) => userMessage || code).join('\n');
+            return { externalId: offer.id, externalUrl: `https://allegro.pl/oferta/${offer.id}`, publicationStatus: offer.publication.status,
+                error: offer.publication.status === 'INACTIVE' ? error || undefined : 'Oferta Allegro ma inny stan niż szkic.' };
+        });
+    }
 
     getListingCreationCategories(context: MarketplaceConnectionContext, { parentId }: { parentId?: string }) {
         return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), async (baseUrl, token) => {

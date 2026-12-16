@@ -8,7 +8,7 @@ import { MarketplaceOffersRepository } from './repositories/offers.repository';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingsMerge, MarketplaceListingUpdate } from './types/offers.request.types';
 import type { MarketplaceListingCategorySearch, MarketplaceListingMergeOutcome, MarketplaceListingPublication } from './types/offers.response.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../providers/marketplaceConnection';
-import { getListingCategoryCatalogueScope, normalizeCategoryName } from './offers.categoryCatalogue';
+import { getListingCategoryCatalogueScope, normalizeCategoryName } from '../providers/listingCategoryCatalogue';
 import type { MarketplaceListingCategorySearchQuery } from './schemas/offers.schema';
 
 export class MarketplaceOffersService {

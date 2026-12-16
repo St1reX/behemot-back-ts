@@ -9,6 +9,13 @@ import {
 } from './emagOffers.schema';
 
 export class EmagOffersApiClient {
+    static createDraft(baseUrl: string, username: string, password: string, body: EmagProductSave & {
+        id: number; category_id: number; brand: string; part_number: string; ean?: string[]; min_sale_price: number; max_sale_price: number;
+    }) {
+        return requestEmag(baseUrl, username, password, 'product_offer/save', { data: [body] }, EmagResponseSchema,
+            { includeErrorMessages: true });
+    }
+
     static async updateOffer(baseUrl: string, username: string, password: string, externalId: string, patch: EmagOfferPatch) {
         const id = EmagOfferIdSchema.parse(externalId);
         await requestEmag(baseUrl, username, password, 'offer/save', { data: [{ id, ...patch }] }, EmagResponseSchema);

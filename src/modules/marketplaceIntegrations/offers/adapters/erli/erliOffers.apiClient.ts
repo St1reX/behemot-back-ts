@@ -5,6 +5,10 @@ import { ErliAttributeDictionariesSchema, ErliCategoryAttributesSchema, ErliList
 import type { ErliOfferPatch } from './editing/erliOfferUpdate';
 
 export class ErliOffersApiClient {
+    static createDraft(baseUrl: string, token: string, externalId: string, body: object) {
+        return requestErli(baseUrl, token, `products/${encodeURIComponent(externalId)}`, null, { method: 'POST', body });
+    }
+
     static updateOffer(baseUrl: string, token: string, externalId: string, body: ErliOfferPatch | { status: 'active' | 'inactive' }) {
         return requestErli(baseUrl, token, `products/${encodeURIComponent(externalId)}`, null, {
             method: 'PATCH',

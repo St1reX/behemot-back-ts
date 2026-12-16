@@ -8,6 +8,15 @@ export const AllegroParameterValueSchema = z.object({
     valuesIds: z.array(parameterValue).max(100).optional(),
     rangeValue: z.object({ from: parameterValue, to: parameterValue }).strict().optional(),
 }).strict();
+export const MarketplaceListingDraftSettingsSchema = z.object({
+    integrationId: UuidSchema,
+    categoryId: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/),
+    shippingRateId: z.string().min(1).max(100).optional(),
+    parameters: z.array(z.object({
+        id: z.string().regex(/^[1-9]\d{0,15}$/),
+        value: AllegroParameterValueSchema,
+    }).strict()).max(500).refine((parameters) => new Set(parameters.map(({ id }) => id)).size === parameters.length),
+}).strict();
 const descriptionItemSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('TEXT'), content: z.string().min(1).max(40_000) }).strict(),
     z.object({ type: z.literal('IMAGE'), url: z.string().url().max(2048) }).strict(),

@@ -2,13 +2,13 @@ import { inspect } from 'node:util';
 import { Worker } from 'bullmq';
 import { prisma } from './config/database';
 import { appWinston } from './config/logger/appWinston';
-import { closeSocketEventEmitter } from './config/socket';
 import { createProductListingSyncWorker } from './modules/product/jobs/listingSync/productListingSync.worker';
+import { createProductListingCreationWorker } from './modules/product/jobs/listingCreation/productListingCreation.worker';
 import { setupGracefulShutdown } from './shared/utils/gracefulShutdown';
 
 const workerResources: Array<{
     worker: Worker;
-}> = [createProductListingSyncWorker()];
+}> = [createProductListingSyncWorker(), createProductListingCreationWorker()];
 
 for (const { worker } of workerResources) {
     worker.on('completed', (job) => {
@@ -34,7 +34,6 @@ setupGracefulShutdown({
             name: 'BullMQ workers',
             close: () => Promise.all(workerResources.map(({ worker }) => worker.close())),
         },
-        { name: 'Socket.IO emitter', close: closeSocketEventEmitter },
         { name: 'Prisma connection', close: () => prisma.$disconnect() },
     ],
 });

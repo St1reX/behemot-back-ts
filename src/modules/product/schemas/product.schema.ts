@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { IdParamsSchema, UuidSchema } from '../../../shared/schema/commonSchema';
 import { ProductSide } from '@prisma/client';
 import { ProductFitmentFieldsSchema } from '../../productFitment/schemas/productFitment.schema';
+import { MarketplaceListingDraftSettingsSchema } from '../../marketplaceIntegrations/offers/schemas/offersUpdate.schema';
 
 const decimalSchema = z.number().nonnegative().max(9999.99).multipleOf(0.01);
 const dimensionSchema = decimalSchema.positive();
@@ -15,6 +16,7 @@ export const CreateProductSchema = z.object({
     imagesUrls: z.array(imageUrlSchema),
     descriptionImagesUrls: z.array(imageUrlSchema),
     price: decimalSchema,
+    quantity: z.number().int().nonnegative().max(2147483647).optional(),
     customName: z.string().min(1).max(255).nullable(),
     customSummary: z.string().nullable().optional(),
     customDescription: z.string().nullable().optional(),
@@ -67,12 +69,20 @@ export const PreviewProductListingSchema = CreateProductSchema.pick({
 
 export type PreviewProductListingDTO = z.infer<typeof PreviewProductListingSchema>;
 
-export const UpdateProductSchema = CreateProductSchema;
+export const UpdateProductSchema = CreateProductSchema.omit({ quantity: true });
 
 export type UpdateProductDTO = z.infer<typeof UpdateProductSchema>;
 
+const ProductListingCreationSchema = z.object({
+    includePhotosInDescription: z.boolean(),
+    integrations: z.array(MarketplaceListingDraftSettingsSchema).min(1)
+        .refine((integrations) => new Set(integrations.map(({ integrationId }) => integrationId)).size === integrations.length),
+}).strict();
+
+export type ProductListingCreationDTO = z.infer<typeof ProductListingCreationSchema>;
+
 // JSON requests already contain the product; multipart carries it in the data field.
-export const CreateProductRequestSchema = z.preprocess((body, context) => {
+function parseProductBody(body: unknown, context: z.RefinementCtx) {
     if (!body || typeof body !== 'object' || !('data' in body)) return body;
 
     const multipartBody = z.object({ data: z.string() }).strict().safeParse(body);
@@ -87,9 +97,12 @@ export const CreateProductRequestSchema = z.preprocess((body, context) => {
         context.addIssue({ code: z.ZodIssueCode.custom, message: 'Pole data musi zawierać poprawny JSON produktu.' });
         return z.NEVER;
     }
-}, CreateProductSchema);
+}
 
-export const UpdateProductRequestSchema = CreateProductRequestSchema;
+export const CreateProductRequestSchema = z.preprocess(parseProductBody, CreateProductSchema.extend({
+    listingCreation: ProductListingCreationSchema.optional(),
+}));
+export const UpdateProductRequestSchema = z.preprocess(parseProductBody, UpdateProductSchema);
 
 export const UpdateProductDetailsSchema = CreateProductSchema.pick({
     customName: true,

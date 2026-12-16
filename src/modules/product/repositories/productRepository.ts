@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import type { MarketplaceIntegrationChannel } from '@prisma/client';
+import type { MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { validateProductFitments } from '../../productFitment/validateProductFitments';
@@ -107,6 +110,7 @@ const productSelect = {
             lastSyncedAt: true,
             lastError: true,
             lastSyncedContentVersion: true,
+            fitments: { where: { deletedAt: null }, select: { productFitmentId: true } },
         },
     },
     createdAt: true,
@@ -147,14 +151,60 @@ export class ProductRepository {
         });
     }
 
-    static create(productData: CreateProductDTO) {
+    static create(productData: CreateProductDTO, integrations: { id: string; channel: MarketplaceIntegrationChannel }[] = []) {
         return prisma.$transaction(async (tx) => {
             const { productFitments, ...data } = productData;
             const fitments = await validateProductFitments(tx, productFitments ?? []);
-            return tx.product.create({
+            const product = await tx.product.create({
                 data: { ...data, isLegacy: false, isManagedByBehemot: data.isManagedByBehemot ?? true, contentVersion: PRODUCT_CONTENT_VERSIONS.INITIAL, productFitments: { create: fitments.map(({ id: _id, ...fitment }) => fitment) } },
                 select: productSelect,
             });
+            const drafts = product.productFitments.flatMap((fitment) => integrations.map(({ id, channel }) => ({
+                id: randomUUID(), productId: product.id, integrationId: id, channel, productFitmentId: fitment.id,
+            })));
+            if (!drafts.length) return { product, drafts };
+            await tx.productExternalListing.createMany({
+                data: drafts.map(({ productFitmentId: _fitmentId, ...draft }) => ({ ...draft, syncStatus: 'PENDING' })),
+            });
+            await tx.productExternalListingFitment.createMany({
+                data: drafts.map(({ id, productFitmentId }) => ({ externalListingId: id, productFitmentId })),
+            });
+            return { product: await tx.product.findUniqueOrThrow({ where: { id: product.id }, select: productSelect }), drafts };
+        });
+    }
+
+    static findDraftIntegrations(ids: string[]) {
+        return prisma.marketplaceIntegration.findMany({
+            where: { id: { in: ids }, deletedAt: null, isEnabled: true, channel: { in: ['ALLEGRO', 'ERLI', 'EMAG'] } },
+            select: { id: true, channel: true },
+        });
+    }
+
+    static saveListingDraft(id: string, version: number, draft: MarketplaceListingDraftResult) {
+        const { error, ...data } = draft;
+        return prisma.productExternalListing.updateMany({
+            where: { id, syncStatus: 'PENDING', deletedAt: null, product: { deletedAt: null } },
+            data: {
+                ...data, syncStatus: error ? 'FAILED' : 'SYNCED', lastError: error ?? null,
+                ...(!error ? { lastSyncedAt: new Date(), lastSyncedContentVersion: version } : {}),
+            },
+        });
+    }
+
+    static isListingDraftActive(id: string) {
+        return prisma.productExternalListing.findFirst({
+            where: {
+                id, syncStatus: 'PENDING', deletedAt: null, product: { deletedAt: null },
+                integration: { deletedAt: null, isEnabled: true },
+            },
+            select: { id: true },
+        });
+    }
+
+    static failListingDrafts(ids: string[], lastError: string) {
+        return prisma.productExternalListing.updateMany({
+            where: { id: { in: ids }, syncStatus: 'PENDING', deletedAt: null },
+            data: { syncStatus: 'FAILED', lastError },
         });
     }
 

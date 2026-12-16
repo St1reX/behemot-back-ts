@@ -16,6 +16,9 @@ export function mapProductResponse(product: ProductWithListingData): ProductResp
             id: product.listingTemplate.id,
             name: product.listingTemplate.name,
         } : null,
+        externalListings: product.externalListings.map(({ fitments, ...listing }) => ({
+            ...listing, fitmentIds: fitments.map(({ productFitmentId }) => productFitmentId),
+        })),
         title,
         summary,
         description,

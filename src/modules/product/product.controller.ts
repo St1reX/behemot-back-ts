@@ -10,6 +10,8 @@ import {
 import { DeleteProductResponse, ProductResponse } from './types/product.types';
 import type { ProductListingTemplatePreviewResponse } from '../productListingTemplate/types/productListingTemplate.types';
 import { cleanupFailedImageUpload, parseProductUploads } from './uploads/product.upload';
+import { ACTIONS } from '../../shared/constants/actions';
+import { ENTITIES } from '../../shared/constants/entities';
 
 export class ProductController {
     static async getProducts(req: Request, res: Response<ProductResponse[]>, next: NextFunction) {
@@ -50,9 +52,11 @@ export class ProductController {
         const uploadedFiles = parseProductUploads(req);
 
         try {
-            const validatedData = CreateProductRequestSchema.parse(req.body);
+            const { listingCreation, ...validatedData } = CreateProductRequestSchema.parse(req.body);
 
-            const result = await ProductService.createProduct(validatedData, uploadedFiles);
+            const user = req.user;
+            const canCreateDrafts = user?.role.privileges.some(({ name }) => name === `${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`) ?? false;
+            const result = await ProductService.createProduct(validatedData, uploadedFiles, listingCreation, { userId: user?.id, canCreateDrafts });
 
             res.status(201).json(result);
         } catch (error) {
