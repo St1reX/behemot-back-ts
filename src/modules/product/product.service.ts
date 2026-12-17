@@ -3,11 +3,13 @@ import { OperationStatus } from '@prisma/client';
 import { AppError, ErrorNames } from '../../errors/errorHandler';
 import { appWinston } from '../../config/logger/appWinston';
 import { createAuditLog, createAuditLogs } from '../../infrastructure/audit/auditLogger';
+import { translateWithLibreTranslate } from '../../infrastructure/libretranslate/libreTranslate.adapter';
 import { ACTIONS } from '../../shared/constants/actions';
 import { ENTITIES } from '../../shared/constants/entities';
 import { CarGenerationRepository } from '../carGeneration/repositories/carGenerationRepository';
 import { CarModelRepository } from '../carModel/repositories/carModelRepository';
 import { MarketplaceAccountsService } from '../marketplaceIntegrations/accounts/accounts.service';
+import type { EmagListingTranslations } from '../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 import type { MarketplaceListingDeletionResult } from '../marketplaceIntegrations/offers/types/offers.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../marketplaceIntegrations/providers/marketplaceConnection';
 import { productListingPlaceholders } from '../productListingTemplate/constants/productListingPlaceholders';
@@ -70,11 +72,25 @@ export class ProductService {
         return { title, summary, description };
     }
 
+    static async prepareEmagTranslations(product: PreviewProductListingDTO): Promise<EmagListingTranslations> {
+        const { title, description } = await this.previewProductListing(product);
+        const translate = async (target: 'ro' | 'hu' | 'bg') => {
+            const [translatedTitle, translatedDescription] = await Promise.all([
+                translateWithLibreTranslate(title, 'pl', target, 'text'),
+                translateWithLibreTranslate(description, 'pl', target, 'html'),
+            ]);
+            return { title: translatedTitle, description: translatedDescription };
+        };
+        const [RO, HU, BG] = await Promise.all([translate('ro'), translate('hu'), translate('bg')]);
+        return { RO, HU, BG };
+    }
+
     static async createProduct(
         productData: CreateProductDTO, files: UploadedFile[] = [], listingCreation?: ProductListingCreationDTO,
         actor?: { userId?: string; canCreateDrafts: boolean },
     ): Promise<ProductResponse> {
         const settings = new Map(listingCreation?.integrations.map((integration) => [integration.integrationId, integration]));
+        const emagTranslations = listingCreation?.emagTranslations;
         if (listingCreation && !actor?.canCreateDrafts) {
             throw new AppError(ErrorNames.FORBIDDEN, 403, 'Nie masz uprawnień do tworzenia ofert w integracjach.');
         }
@@ -84,6 +100,13 @@ export class ProductService {
         const integrations = settings.size ? await ProductRepository.findDraftIntegrations([...settings.keys()]) : [];
         if (integrations.length !== settings.size) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Co najmniej jedna wybrana integracja została wyłączona lub nie obsługuje tworzenia ofert.');
+        }
+        if (emagTranslations && integrations.some(({ channel }) => channel === 'EMAG')
+            && (emagTranslations.length !== productData.productFitments?.length
+                || !productData.productFitments.every((fitment) => emagTranslations.some(({ carModelId, carGenerationId }) =>
+                    carModelId === fitment.carModelId && carGenerationId === fitment.carGenerationId,
+                )))) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przygotuj tłumaczenia eMAG dla wszystkich dopasowań produktu.');
         }
         for (const { id, channel, name, publicationDefaults } of integrations) {
             const requirements = MarketplaceAccountsService.getListingRequirements(channel, publicationDefaults);
@@ -106,12 +129,17 @@ export class ProductService {
         let createdProductResponse = mapProductResponse(createdProduct);
         if (listingCreation && drafts.length) {
             try {
-                await enqueueProductListingDrafts(drafts.map(({ id, productId, productFitmentId, integrationId }) => {
+                await enqueueProductListingDrafts(drafts.map(({ id, productId, productFitmentId, integrationId, channel }) => {
                     const listingSettings = settings.get(integrationId);
                     if (!listingSettings) throw new Error('Nie znaleziono ustawień szkicu produktu.');
+                    const fitment = createdProduct.productFitments.find(({ id }) => id === productFitmentId);
+                    const translations = channel === 'EMAG' && fitment ? emagTranslations?.find(({ carModelId, carGenerationId }) =>
+                        carModelId === fitment.carModel?.id && carGenerationId === (fitment.carGeneration?.id ?? null),
+                    )?.translations : undefined;
                     return {
                         listingId: id, productId, fitmentId: productFitmentId, requestedByUserId: actor?.userId,
                         settings: listingSettings, includePhotosInDescription: listingCreation.includePhotosInDescription,
+                        emagTranslations: translations,
                     };
                 }));
             } catch (error) {

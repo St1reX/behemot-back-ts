@@ -15,6 +15,7 @@ const envSchema = z.object({
     PROD_API_PORT: z.coerce.number().int().positive().max(65535),
     DEV_API_URL: z.string().url(),
     DEV_API_PORT: z.coerce.number().int().positive().max(65535),
+    LIBRETRANSLATE_PORT: z.coerce.number().int().positive().max(65535).default(5000),
     PROD_FRONTEND_URL: z.string().url().optional(),
     DEV_FRONTEND_URL: z.string().url().optional(),
     SMTP_HOST: z.string().min(1),

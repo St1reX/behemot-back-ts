@@ -9,6 +9,10 @@ import { productUpload } from './uploads/product.upload';
 
 const router = Router();
 
+const canCreateProduct = requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`);
+const canReadListingTemplates = requirePrivilege(`${ENTITIES.PRODUCT_LISTING_TEMPLATE}:${ACTIONS.READ}`);
+const canUpdateIntegrations = requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`);
+
 router.use(requireAuth);
 
 router.get('/', requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.READ}`), ProductController.getProducts);
@@ -19,13 +23,20 @@ router.get(
 );
 router.post(
     '/preview',
-    requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`),
-    requirePrivilege(`${ENTITIES.PRODUCT_LISTING_TEMPLATE}:${ACTIONS.READ}`),
+    canCreateProduct,
+    canReadListingTemplates,
     ProductController.previewProductListing,
 );
 router.post(
+    '/emag-translations',
+    canCreateProduct,
+    canReadListingTemplates,
+    canUpdateIntegrations,
+    ProductController.prepareEmagTranslations,
+);
+router.post(
     '/',
-    requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`),
+    canCreateProduct,
     productUpload,
     ProductController.createProduct,
 );

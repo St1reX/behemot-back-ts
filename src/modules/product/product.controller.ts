@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { ProductService } from './product.service';
 import { IdParamsSchema } from '../../shared/schema/commonSchema';
+import type { EmagListingTranslations } from '../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 import {
     CreateProductRequestSchema,
     PreviewProductListingSchema,
@@ -43,6 +44,16 @@ export class ProductController {
             const data = PreviewProductListingSchema.parse(req.body);
             const result = await ProductService.previewProductListing(data);
             res.status(200).json(result);
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    static async prepareEmagTranslations(req: Request, res: Response<EmagListingTranslations>, next: NextFunction) {
+        try {
+            const data = PreviewProductListingSchema.parse(req.body);
+            const translations = await ProductService.prepareEmagTranslations(data);
+            res.status(200).json(translations);
         } catch (error) {
             next(error);
         }

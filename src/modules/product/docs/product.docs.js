@@ -95,15 +95,25 @@ const draftSettings = object({
   }) },
 });
 draftSettings.required = ['integrationId', 'categoryId', 'parameters'];
+const translatedListing = object({ title: text, description: text });
+docs.schemas.EmagListingTranslations = object({
+  RO: translatedListing, HU: translatedListing, BG: translatedListing,
+});
+const listingCreation = object({
+  includePhotosInDescription: { type: 'boolean' },
+  integrations: { type: 'array', minItems: 1, items: draftSettings },
+  emagTranslations: { type: 'array', minItems: 1, items: object({
+    carModelId: uuid, carGenerationId: { ...uuid, nullable: true },
+    translations: ref('EmagListingTranslations'),
+  }) },
+});
+listingCreation.required = ['includePhotosInDescription', 'integrations'];
 docs.schemas.ProductCreateInput = {
   ...body,
   properties: {
     ...body.properties,
     quantity: { type: 'integer', minimum: 0, maximum: 2147483647 },
-    listingCreation: object({
-      includePhotosInDescription: { type: 'boolean' },
-      integrations: { type: 'array', minItems: 1, items: draftSettings },
-    }),
+    listingCreation,
   },
 };
 docs.paths['/product'].post.description = 'Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Selected accounts must have their required publication defaults configured. Supply shippingRateId for each account with requiresListingShippingRate. Saves the local product and queues one inactive listing draft per integration and fitment. Read the product to follow the status of each draft.';
@@ -156,6 +166,21 @@ docs.paths['/product/preview'] = {
     description: 'Requires PRODUCT:CREATE and PRODUCT_LISTING_TEMPLATE:READ. Renders a saved template with draft catalogue data and one vehicle fitment. No product or offer is created.',
     requestBody: { required: true, content: json(ref('ProductListingPreviewInput')) },
     responses: { ...errors, 200: response('Rendered listing content.', object({ title: text, summary: text, description: text })) },
+  },
+};
+docs.paths['/product/emag-translations'] = {
+  post: {
+    tags: ['Products'],
+    security: [{ cookieAuth: [] }],
+    summary: 'Prepare eMAG translations for a new product',
+    description: 'Requires PRODUCT:CREATE, PRODUCT_LISTING_TEMPLATE:READ and INTEGRATION:UPDATE. Translates the rendered title and description for one vehicle fitment into Romanian, Hungarian and Bulgarian.',
+    requestBody: { required: true, content: json(ref('ProductListingPreviewInput')) },
+    responses: {
+      ...errors,
+      200: response('Translated listing content by market.', ref('EmagListingTranslations')),
+      502: { description: 'LibreTranslate did not return a valid translation.' },
+      504: { description: 'LibreTranslate timed out.' },
+    },
   },
 };
 

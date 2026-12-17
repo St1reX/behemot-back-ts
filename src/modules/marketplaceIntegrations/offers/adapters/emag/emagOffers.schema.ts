@@ -49,6 +49,19 @@ const sourceLanguage = z.enum([
     'en_GB', 'ro_RO', 'pl_PL', 'bg_BG', 'hu_HU', 'de_DE', 'it_IT', 'fr_FR',
     'es_ES', 'nl_NL', 'cs_CZ', 'ru_RU', 'el_GR', 'lt_LT', 'sk_SK', 'uk_UA',
 ]);
+const translatedListingContent = z.object({
+    title: z.string().trim().min(1),
+    description: z.string().trim().min(1),
+}).strict();
+
+export const EmagListingTranslationsSchema = z.object({
+    RO: translatedListingContent,
+    HU: translatedListingContent,
+    BG: translatedListingContent,
+}).strict();
+
+export type EmagListingTranslations = z.infer<typeof EmagListingTranslationsSchema>;
+
 const characteristic = z.object({
     id: identifier,
     value: z.union([z.string(), z.number()]).transform(String),

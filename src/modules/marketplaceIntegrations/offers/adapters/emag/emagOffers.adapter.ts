@@ -24,7 +24,7 @@ const publicBaseUrls = {
     HU: 'https://www.emag.hu',
 };
 
-const draftSourceLanguages = { RO: 'pl_PL', BG: 'bg_BG', HU: 'hu_HU' } as const;
+const draftSourceLanguages = { RO: 'ro_RO', BG: 'bg_BG', HU: 'hu_HU' } as const;
 const emagMaxDraftId = 16_777_215;
 
 type EmagConnection = ReturnType<typeof requireEmagConnection>;
@@ -69,6 +69,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
         if (draft.defaults.channel !== 'EMAG') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia eMAG.');
         const { baseUrl, market, username, password } = requireEmagConnection(context);
+        const translation = draft.emagTranslations?.[market];
         const { vatId, handlingTimeDays } = draft.defaults.defaults;
         if (vatId == null || handlingTimeDays == null) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Ustaw stawkę VAT i czas wysyłki dla konta eMAG.');
@@ -102,8 +103,9 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         try {
             await EmagOffersApiClient.createDraft(baseUrl, username, password, {
                 id, category_id: categoryId, part_number: partNumber, brand: draft.producer,
-                source_language: draftSourceLanguages[market], status: 0, name: draft.title,
-                description: sanitizeListingHtml(draft.description, false, ['h1']),
+                source_language: !translation && market === 'RO' ? 'pl_PL' : draftSourceLanguages[market],
+                status: 0, name: translation?.title ?? draft.title,
+                description: sanitizeListingHtml(translation?.description ?? draft.description, false, ['h1']),
                 ean: draft.ean ? [draft.ean] : undefined, characteristics,
                 images: draft.images.map((url, index) => ({ url, display_type: index === 0 ? 1 : 2 })),
                 sale_price: price.toNumber(), min_sale_price: price.toNumber(), max_sale_price: price.plus(0.01).toNumber(),

@@ -1,5 +1,6 @@
 import type { MarketplaceIntegrationChannel, IntegrationSyncStatus, ListingPublicationStatus, ProductSide, Prisma } from '@prisma/client';
 import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
+import type { EmagListingTranslations } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 
 export interface ProductResponse {
     id: string;
@@ -101,6 +102,7 @@ export interface ProductListingDraftJobData {
     requestedByUserId?: string;
     settings: MarketplaceListingDraftSettings;
     includePhotosInDescription: boolean;
+    emagTranslations?: EmagListingTranslations;
     submissionStarted?: boolean;
 }
 

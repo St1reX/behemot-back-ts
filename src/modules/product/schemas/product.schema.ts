@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { UuidSchema } from '../../../shared/schema/commonSchema';
 import { ProductSide } from '@prisma/client';
 import { ProductFitmentFieldsSchema } from '../../productFitment/schemas/productFitment.schema';
+import { EmagListingTranslationsSchema } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 import { MarketplaceListingDraftSettingsSchema } from '../../marketplaceIntegrations/offers/schemas/offersUpdate.schema';
 
 const decimalSchema = z.number().nonnegative().max(9999.99).multipleOf(0.01);
@@ -73,6 +74,9 @@ export type UpdateProductDTO = z.infer<typeof UpdateProductSchema>;
 
 const ProductListingCreationSchema = z.object({
     includePhotosInDescription: z.boolean(),
+    emagTranslations: z.array(PreviewProductListingSchema.pick({ carModelId: true, carGenerationId: true }).extend({
+        translations: EmagListingTranslationsSchema,
+    }).strict()).min(1).optional(),
     integrations: z.array(MarketplaceListingDraftSettingsSchema).min(1)
         .refine((integrations) => new Set(integrations.map(({ integrationId }) => integrationId)).size === integrations.length),
 }).strict();

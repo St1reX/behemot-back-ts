@@ -13,7 +13,7 @@ import { ProductRepository } from '../../repositories/productRepository';
 import type { ProductListingDraftJobData } from '../../types/product.types';
 
 async function processListingDraft(job: Job<ProductListingDraftJobData>) {
-    const { listingId, productId, fitmentId, settings, includePhotosInDescription, requestedByUserId } = job.data;
+    const { listingId, productId, fitmentId, settings, includePhotosInDescription, emagTranslations, requestedByUserId } = job.data;
     try {
         const product = await ProductRepository.findById(productId);
         const listing = product?.externalListings.find(({ id }) => id === listingId);
@@ -38,6 +38,7 @@ async function processListingDraft(job: Job<ProductListingDraftJobData>) {
             producer: product.producer.name, grossPrice: product.price.toString(), quantity: product.quantity,
             weight: product.weight?.toString() ?? null, images: product.imagesUrls,
             descriptionImages: includePhotosInDescription ? [...new Set([...product.descriptionImagesUrls, ...product.imagesUrls])] : [],
+            emagTranslations,
             submissionStarted: Boolean(job.data.submissionStarted),
             setSubmissionStarted: async (submissionStarted) => {
                 if (submissionStarted && !await ProductRepository.isListingDraftActive(listingId)) {

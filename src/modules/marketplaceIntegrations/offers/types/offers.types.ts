@@ -2,6 +2,7 @@ import type { ListingPublicationStatus } from '@prisma/client';
 import type { MarketplacePublicationDefaultsUpdate } from '../../accounts/types/accounts.request.types';
 import type { UploadedFile } from '../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../providers/types/marketplaceConnection.types';
+import type { EmagListingTranslations } from '../adapters/emag/emagOffers.schema';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingDraftSettings, MarketplaceListingUpdate } from './offers.request.types';
 import type {
     AllegroListingEditOptions, EmagListingEditFeatures, EmagListingEditOptions, ErliListingEditOptions, MarketplaceListingDetails, MarketplaceListingImages, MarketplaceListingOption,
@@ -57,6 +58,7 @@ export interface MarketplaceListingDraft {
     weight: string | null;
     images: string[];
     descriptionImages: string[];
+    emagTranslations?: EmagListingTranslations;
     submissionStarted: boolean;
     setSubmissionStarted: (started: boolean) => Promise<void>;
 }
