@@ -1,6 +1,7 @@
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import { encryptSecret } from '../../../../../shared/utils/secretEncryption';
 import type { MarketplaceAccountData, MarketplaceAccountsAdapter, PreparedMarketplaceConfiguration } from '../../types/accounts.types';
+import type { MarketplacePublicationDefaultsUpdate } from '../../types/accounts.request.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { AllegroAccountsApiClient } from './allegroAccounts.apiClient';
 import { AllegroConfigurationSchema } from './allegroAccounts.schema';
@@ -40,6 +41,23 @@ export class AllegroAccountsAdapter implements MarketplaceAccountsAdapter {
             externalUsername: user.login,
             settings: {},
         };
+    }
+
+    getPublicationOptions(context: MarketplaceConnectionContext) {
+        const integrationId = this.ensureIntegrationId(context.integrationId);
+        return AllegroAccessTokenProvider.withAccessToken(integrationId, AllegroAccountsApiClient.getPublicationOptions);
+    }
+
+    async validatePublicationDefaults(input: MarketplacePublicationDefaultsUpdate, loadContext: () => Promise<MarketplaceConnectionContext>) {
+        if (input.channel !== 'ALLEGRO') return;
+        const { returnPolicyId, impliedWarrantyId } = input.defaults;
+        if (returnPolicyId == null && impliedWarrantyId == null) return;
+
+        const options = await this.getPublicationOptions(await loadContext());
+        if ((returnPolicyId != null && !options.returnPolicies.some(({ id }) => id === returnPolicyId))
+            || (impliedWarrantyId != null && !options.impliedWarranties.some(({ id }) => id === impliedWarrantyId))) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybrane ustawienia nie są dostępne na tym koncie Allegro. Odśwież listy i wybierz ponownie.');
+        }
     }
 
     private ensureIntegrationId(integrationId?: string) {

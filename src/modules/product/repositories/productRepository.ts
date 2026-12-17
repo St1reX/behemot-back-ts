@@ -176,7 +176,7 @@ export class ProductRepository {
     static findDraftIntegrations(ids: string[]) {
         return prisma.marketplaceIntegration.findMany({
             where: { id: { in: ids }, deletedAt: null, isEnabled: true, channel: { in: ['ALLEGRO', 'ERLI', 'EMAG'] } },
-            select: { id: true, channel: true },
+            select: { id: true, channel: true, name: true, publicationDefaults: true },
         });
     }
 

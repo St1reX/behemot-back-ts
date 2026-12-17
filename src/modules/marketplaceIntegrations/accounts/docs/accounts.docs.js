@@ -93,10 +93,16 @@ module.exports = {
         MarketplaceIntegrationListItem: {
             allOf: [
                 { $ref: '#/components/schemas/MarketplaceIntegration' },
-                object({ publicationDefaultsConfigured: {
-                    type: 'boolean', nullable: true,
-                    description: 'Whether the account has the required publication defaults. Null means the channel has no publication-default requirements in Behemot yet.',
-                } }),
+                object({
+                    publicationDefaultsConfigured: {
+                        type: 'boolean', nullable: true,
+                        description: 'Whether the account has the required publication defaults. Null means the channel has no publication-default requirements in Behemot yet.',
+                    },
+                    requiresListingShippingRate: {
+                        type: 'boolean',
+                        description: 'Whether creating a draft for this account requires a shipping rate.',
+                    },
+                }),
             ],
         },
         MarketplacePublicationDefaults: {

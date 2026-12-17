@@ -2,6 +2,7 @@ import { IntegrationEnvironment, MarketplaceIntegrationChannel, MarketplaceInteg
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import { encryptSecret } from '../../../../../shared/utils/secretEncryption';
 import type { MarketplaceAccountData, MarketplaceAccountsAdapter, PreparedMarketplaceConfiguration } from '../../types/accounts.types';
+import type { MarketplacePublicationDefaultsUpdate } from '../../types/accounts.request.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { ErliConfigurationSchema } from './erliAccounts.schema';
 import { ErliAccountsApiClient } from './erliAccounts.apiClient';
@@ -32,6 +33,10 @@ export class ErliAccountsAdapter implements MarketplaceAccountsAdapter {
             externalUsername: shop.name,
             settings: { shopActive: shop.active, scopes: shop.scopes, markets: shop.markets },
         };
+    }
+
+    hasRequiredPublicationDefaults(settings: MarketplacePublicationDefaultsUpdate) {
+        return settings.channel === 'ERLI' && settings.defaults.dispatchTime != null;
     }
 
     private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {

@@ -7,6 +7,7 @@ import { ACTIONS } from '../../shared/constants/actions';
 import { ENTITIES } from '../../shared/constants/entities';
 import { CarGenerationRepository } from '../carGeneration/repositories/carGenerationRepository';
 import { CarModelRepository } from '../carModel/repositories/carModelRepository';
+import { MarketplaceAccountsService } from '../marketplaceIntegrations/accounts/accounts.service';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../marketplaceIntegrations/providers/marketplaceConnection';
 import { productListingPlaceholders } from '../productListingTemplate/constants/productListingPlaceholders';
 import { mapProductListingContent } from '../productListingTemplate/mappers/productListingContentMapper';
@@ -83,10 +84,14 @@ export class ProductService {
         if (integrations.length !== settings.size) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Co najmniej jedna wybrana integracja została wyłączona lub nie obsługuje tworzenia ofert.');
         }
-        if (integrations.some(({ id, channel }) =>
-            (channel === 'ALLEGRO' || channel === 'ERLI') && !settings.get(id)?.shippingRateId,
-        )) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybierz cennik dostawy dla każdego konta Allegro i ERLI.');
+        for (const { id, channel, name, publicationDefaults } of integrations) {
+            const requirements = MarketplaceAccountsService.getListingRequirements(channel, publicationDefaults);
+            if (requirements.publicationDefaultsConfigured === false) {
+                throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Uzupełnij domyślne ustawienia publikacji dla konta „${name}”.`);
+            }
+            if (requirements.requiresListingShippingRate && !settings.get(id)?.shippingRateId) {
+                throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Wybierz cennik dostawy dla konta „${name}”.`);
+            }
         }
         await this.ensureProductRelationsExist(productData);
         await this.ensureProductDataIsAvailable(productData);

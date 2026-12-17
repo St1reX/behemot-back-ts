@@ -2,6 +2,7 @@ import { IntegrationEnvironment, MarketplaceIntegrationChannel, MarketplaceInteg
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import { encryptSecret } from '../../../../../shared/utils/secretEncryption';
 import type { MarketplaceAccountData, MarketplaceAccountsAdapter, PreparedMarketplaceConfiguration } from '../../types/accounts.types';
+import type { MarketplacePublicationDefaultsUpdate } from '../../types/accounts.request.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { PrestashopAccountsApiClient } from './prestashopAccounts.apiClient';
 import { PrestashopConnectionSchema } from '../../../providers/prestashop/prestashopConnection.schema';
@@ -31,13 +32,26 @@ export class PrestashopAccountsAdapter implements MarketplaceAccountsAdapter {
         };
     }
 
-    async getTaxRuleGroups(context: MarketplaceConnectionContext) {
+    async getPublicationOptions(context: MarketplaceConnectionContext) {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
         const shopId = context.externalAccountId;
         if (!shopId || !/^[1-9]\d*$/.test(shopId)) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego identyfikatora sklepu PrestaShop. Sprawdź połączenie i odśwież dane konta.');
         }
         return PrestashopAccountsApiClient.getTaxRuleGroups(baseUrl, apiKey, shopId);
+    }
+
+    async validatePublicationDefaults(input: MarketplacePublicationDefaultsUpdate, loadContext: () => Promise<MarketplaceConnectionContext>) {
+        if (input.channel !== 'PRESTASHOP' || input.defaults.taxRulesGroupId == null) return;
+        const { taxRulesGroupId } = input.defaults;
+        const options = await this.getPublicationOptions(await loadContext());
+        if (!options.some(({ id }) => id === taxRulesGroupId)) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybierz aktywną grupę reguł VAT dostępną w tym sklepie PrestaShop.');
+        }
+    }
+
+    hasRequiredPublicationDefaults(settings: MarketplacePublicationDefaultsUpdate) {
+        return settings.channel === 'PRESTASHOP' && settings.defaults.taxRulesGroupId != null;
     }
 
     private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {

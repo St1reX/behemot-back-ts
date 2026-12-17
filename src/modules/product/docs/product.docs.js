@@ -106,7 +106,7 @@ docs.schemas.ProductCreateInput = {
     }),
   },
 };
-docs.paths['/product'].post.description = 'Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Each Allegro and ERLI listing requires a shippingRateId. Saves the local product and queues one inactive listing draft per integration and fitment. Read the product to follow the status of each draft.';
+docs.paths['/product'].post.description = 'Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Selected accounts must have their required publication defaults configured. Supply shippingRateId for each account with requiresListingShippingRate. Saves the local product and queues one inactive listing draft per integration and fitment. Read the product to follow the status of each draft.';
 docs.paths['/product'].post.requestBody = { required: true, content: {
   ...json(ref('ProductCreateInput')),
   'multipart/form-data': { schema: { ...multipart.schema, properties: {
