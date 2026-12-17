@@ -7,7 +7,7 @@ import { requireEmagConnection } from '../../../providers/emag/emagConnection';
 import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingUpdate } from '../../types/offers.request.types';
-import { EmagOffersApiClient } from './emagOffers.apiClient';
+import { EmagOffersApiClient, emagCategoryValuesPerPage } from './emagOffers.apiClient';
 import { emagMaxStock, emagWarehouseId, EmagOffersQuerySchema, type EmagOfferCategory, type EmagOfferDetails } from './emagOffers.schema';
 import { mapEmagOfferDetails, mapEmagOfferPreview, mapEmagPublicationStatus } from './emagOffers.mapper';
 import { emagMarketLanguages, emagParameterTranslationWarning, translateEmagContent, translateEmagParameterLabels } from './emagOfferTranslations';
@@ -138,32 +138,46 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingCreationParameters(
-        context: MarketplaceConnectionContext, categoryId: string, { includeOptional, parameterIds }: MarketplaceListingCreationParametersQuery,
+        context: MarketplaceConnectionContext, categoryId: string, { includeOptional, parameterIds, valuesPage, translate }: MarketplaceListingCreationParametersQuery,
     ): Promise<MarketplaceListingSetupParameters> {
         if (!/^[1-9]\d{0,9}$/.test(categoryId) || Number(categoryId) > 4_294_967_295) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowa kategoria eMAG.');
         }
         const { baseUrl, username, password, market } = requireEmagConnection(context);
-        const { category, incomplete } = await EmagOffersApiClient.getCategoryForEditing(baseUrl, username, password, categoryId, {
-            parameterIds: parameterIds ? new Set(parameterIds) : undefined, includeOptional,
-        });
+        const { category, incomplete } = valuesPage === undefined
+            ? await EmagOffersApiClient.getCategoryForEditing(baseUrl, username, password, categoryId, {
+                parameterIds: parameterIds ? new Set(parameterIds) : undefined, includeOptional,
+            })
+            : { category: await EmagOffersApiClient.getListingCategoryPage(baseUrl, username, password, categoryId, valuesPage), incomplete: false };
         if (!category) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono kategorii w eMAG.');
         const fields = getEmagCategoryParameters({ characteristics: [], family: null }, category);
+        const fullDictionaries = new Set(category.characteristics?.filter(({ values }) =>
+            (values?.length ?? 0) >= emagCategoryValuesPerPage).map(({ id }) => id));
         const warnings: string[] = [];
         if (incomplete) warnings.push('Nie udało się pobrać wszystkich wartości parametrów z eMAG.');
-        if (fields.some(({ required, editable }) => required && !editable)) {
+        if ((valuesPage === undefined || valuesPage === 1) && fields.some(({ required, editable }) => required && !editable)) {
             warnings.push('Część wymaganych parametrów tej kategorii wymaga dodatkowego wyboru lub słownika z eMAG.');
         }
         const source = market.toLowerCase();
-        const translations = await translateEmagParameterLabels([{
-            source, labels: [...fields.map(({ name }) => name), ...fields.flatMap(({ dictionary }) => dictionary)],
-        }]);
-        if (translations.incomplete) warnings.push(emagParameterTranslationWarning);
+        const translateNames = valuesPage === undefined || translate === 'names' || translate === 'true';
+        const translateValues = valuesPage === undefined || translate === 'values' || translate === 'true';
+        const translations = translateNames || translateValues ? await translateEmagParameterLabels([{
+            source, labels: [
+                ...(translateNames ? fields.map(({ name }) => name) : []),
+                ...(translateValues ? fields.flatMap(({ dictionary }) => dictionary) : []),
+            ],
+        }]) : null;
+        if (translations?.incomplete) warnings.push(emagParameterTranslationWarning);
         return {
             parameters: fields.map((field) => ({
-                id: field.id, name: translations.label(source, field.name), unit: null, required: field.required, editable: field.editable,
+                id: field.id, name: (translateNames ? translations?.label(source, field.name) : null) ?? field.name,
+                unit: null, required: field.required, editable: field.editable,
                 type: field.allowCustomValues ? field.numeric ? 'float' : 'string' : 'dictionary',
-                dictionary: field.dictionary.map((value) => ({ id: value, value: translations.label(source, value) })),
+                dictionary: field.dictionary.map((value) => ({
+                    id: value, value: (translateValues ? translations?.label(source, value) : null) ?? value,
+                })),
+                ...(valuesPage !== undefined && field.editable && !field.allowCustomValues
+                    ? { hasMoreValues: fullDictionaries.has(field.id) } : {}),
                 restrictions: { multipleChoices: field.multiple, allowedNumberOfValues: field.multiple ? 100 : 1, maxLength: 255 },
             })),
             warnings,

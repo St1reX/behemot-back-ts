@@ -14908,6 +14908,29 @@
               "type": "string"
             },
             "description": "For eMAG, comma-separated IDs whose dictionaries should be fetched."
+          },
+          {
+            "name": "valuesPage",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 999999999
+            },
+            "description": "For eMAG, return all parameter definitions and one page of dictionary values."
+          },
+          {
+            "name": "translate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "names",
+                "values"
+              ]
+            },
+            "description": "For paged eMAG parameters, translate both names and values, only names, or only values into Polish. Dictionary IDs are preserved."
           }
         ],
         "responses": {
@@ -23903,6 +23926,10 @@
                     "offer",
                     "product"
                   ]
+                },
+                "hasMoreValues": {
+                  "type": "boolean",
+                  "description": "For a paged eMAG dictionary, another page may contain more values."
                 }
               },
               "required": [

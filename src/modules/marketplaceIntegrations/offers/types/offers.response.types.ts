@@ -219,6 +219,7 @@ export interface MarketplaceListingSetupParameter extends Pick<AllegroListingPar
     dependsOnParameterId?: string | null;
     customValueId?: string | null;
     scope?: 'product' | 'offer';
+    hasMoreValues?: boolean;
 }
 
 export interface MarketplaceListingSetupParameters {

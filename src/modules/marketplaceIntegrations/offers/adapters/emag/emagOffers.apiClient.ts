@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import { requestEmag } from '../../../providers/emag/emag.request';
 import { EmagResponseSchema } from '../../../providers/emag/emag.response';
@@ -5,10 +6,17 @@ import { getEmagVatRates } from '../../../providers/emag/emag.vat';
 import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
 import {
     EmagListingCategoriesSchema, EmagOfferCategorySchema, EmagOfferDetailsSchema, EmagOfferIdSchema,
-    EmagOffersSchema, type EmagOfferPatch, type EmagProductSave,
+    EmagOffersSchema, type EmagOfferCategory, type EmagOfferPatch, type EmagProductSave,
 } from './emagOffers.schema';
 
+export const emagCategoryValuesPerPage = 100;
+
 export class EmagOffersApiClient {
+    private static readonly listingCategoryPages = new Map<string, {
+        expiresAt: number;
+        category: Promise<EmagOfferCategory | null>;
+    }>();
+
     static createDraft(baseUrl: string, username: string, password: string, body: EmagProductSave & {
         id: number; category_id: number; brand: string; part_number: string; ean?: string[]; min_sale_price: number; max_sale_price: number;
     }) {
@@ -54,12 +62,36 @@ export class EmagOffersApiClient {
             });
     }
 
+    static getListingCategoryPage(baseUrl: string, username: string, password: string, categoryId: string, page: number) {
+        const key = createHash('sha256').update(JSON.stringify([baseUrl, username, password, categoryId, page])).digest('hex');
+        const now = Date.now();
+        const cached = this.listingCategoryPages.get(key);
+        if (cached && cached.expiresAt > now) return cached.category;
+
+        const category = this.getCategory(baseUrl, username, password, categoryId, page, emagCategoryValuesPerPage, AbortSignal.timeout(12_000))
+            .then(({ results }) => results.find(({ id }) => id === categoryId) ?? null)
+            .then((result) => {
+                if (!result && this.listingCategoryPages.get(key)?.category === category) this.listingCategoryPages.delete(key);
+                return result;
+            }, (error: unknown) => {
+                if (this.listingCategoryPages.get(key)?.category === category) this.listingCategoryPages.delete(key);
+                throw error;
+            });
+        this.listingCategoryPages.delete(key);
+        this.listingCategoryPages.set(key, { expiresAt: now + 15 * 60_000, category });
+        if (this.listingCategoryPages.size > 256) {
+            const oldest = this.listingCategoryPages.keys().next().value;
+            if (oldest !== undefined) this.listingCategoryPages.delete(oldest);
+        }
+        return category;
+    }
+
     static async getCategoryForEditing(
         baseUrl: string, username: string, password: string, categoryId: string,
         { parameterIds, includeOptional }: { parameterIds?: ReadonlySet<string>; includeOptional?: boolean } = {},
     ) {
         const signal = AbortSignal.timeout(90_000);
-        const valuesPerPage = 100;
+        const valuesPerPage = emagCategoryValuesPerPage;
         const firstPage = await this.getCategory(baseUrl, username, password, categoryId, 1, valuesPerPage, signal);
         const category = firstPage.results.find(({ id }) => id === categoryId);
         if (!category?.characteristics) return { category: category ?? null, incomplete: false };

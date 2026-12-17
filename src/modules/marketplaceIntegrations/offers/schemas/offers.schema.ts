@@ -43,6 +43,8 @@ export const MarketplaceListingCreationCategoryParamsSchema = z.object({ id: Uui
 export const MarketplaceListingCreationParametersQuerySchema = z.object({
     includeOptional: z.literal('true').transform(() => true).optional(),
     parameterIds: z.string().regex(/^[1-9]\d*(,[1-9]\d*)*$/).transform((value) => value.split(',')).optional(),
+    valuesPage: z.string().regex(/^[1-9]\d{0,8}$/).transform(Number).optional(),
+    translate: z.enum(['true', 'names', 'values']).optional(),
 });
 export const MarketplaceListingCategorySearchQuerySchema = z.object({
     search: z.string().trim().min(2).max(120).optional(),
