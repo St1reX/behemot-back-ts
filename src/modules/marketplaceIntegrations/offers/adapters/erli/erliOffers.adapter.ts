@@ -20,13 +20,23 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget) {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
         const externalId = listing.externalId ?? `behemot-${listing.id}`;
-        try {
-            await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
-        } catch (error) {
+        const read = () => ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId).catch((error: unknown) => {
             if (error instanceof AppError && error.statusCode === 404) return null;
             throw error;
+        });
+        const offer = await read();
+        if (!offer || offer.archived) return null;
+        if (!listing.externalId && offer.sku !== listing.sku) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się potwierdzić, że oferta ERLI należy do tego produktu.');
         }
-        throw new AppError(ErrorNames.CONFLICT, 409, 'API ERLI nie udostępnia trwałego usunięcia tej oferty.');
+
+        return async () => {
+            await ErliOffersApiClient.updateOffer(baseUrl, apiKey, externalId, { archived: true });
+            const current = await read();
+            if (current && !current.archived) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'ERLI nie potwierdziło archiwizacji oferty. Ponów usuwanie produktu.');
+            }
+        };
     }
 
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {

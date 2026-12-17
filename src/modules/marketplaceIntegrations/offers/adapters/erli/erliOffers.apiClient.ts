@@ -9,7 +9,7 @@ export class ErliOffersApiClient {
         return requestErli(baseUrl, token, `products/${encodeURIComponent(externalId)}`, null, { method: 'POST', body });
     }
 
-    static updateOffer(baseUrl: string, token: string, externalId: string, body: ErliOfferPatch | { status: 'active' | 'inactive' }) {
+    static updateOffer(baseUrl: string, token: string, externalId: string, body: ErliOfferPatch | { status: 'active' | 'inactive' } | { archived: true }) {
         return requestErli(baseUrl, token, `products/${encodeURIComponent(externalId)}`, null, {
             method: 'PATCH',
             body,

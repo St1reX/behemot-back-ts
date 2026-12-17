@@ -24,33 +24,53 @@ const publicBaseUrls = {
     HU: 'https://www.emag.hu',
 };
 
+const draftSourceLanguages = { RO: 'pl_PL', BG: 'bg_BG', HU: 'hu_HU' } as const;
+const emagMaxDraftId = 16_777_215;
+
 type EmagConnection = ReturnType<typeof EmagConnectionSchema.parse>;
 
 function getEmagDraftId(listingId: string) {
-    return createHash('sha256').update(listingId).digest().readUIntBE(0, 3) % 16_777_215 + 1;
+    // Keep the numeric ID stable so we can recover a draft after an interrupted request.
+    const hashPrefix = createHash('sha256').update(listingId).digest().readUIntBE(0, 3);
+    return (hashPrefix % emagMaxDraftId) + 1;
+}
+
+function normalizeEmagPartNumber(sku: string) {
+    return sku.replace(/[\s,;]/g, '');
 }
 
 export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget) {
         const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
         const externalId = listing.externalId ?? String(getEmagDraftId(listing.id));
-        try {
-            await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
-        } catch (error) {
+        const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId).catch((error: unknown) => {
             if (error instanceof AppError && error.statusCode === 404) return null;
             throw error;
+        });
+        if (!offer || offer.status !== 1) return null;
+        if (!listing.externalId && offer.part_number !== normalizeEmagPartNumber(listing.sku)) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się potwierdzić, że aktywna oferta eMAG należy do tego produktu.');
         }
-        throw new AppError(ErrorNames.CONFLICT, 409, 'Publiczne API eMAG nie udostępnia trwałego usunięcia tej oferty.');
+
+        return async () => {
+            const result = await this.setListingPublication(context, externalId, 'ENDED').catch((error: unknown) => {
+                if (error instanceof AppError && error.statusCode === 404) return null;
+                throw error;
+            });
+            if (result?.publicationStatus === 'ACTIVE') {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'eMAG nadal zwraca ofertę jako aktywną. Ponów usuwanie produktu.');
+            }
+        };
     }
 
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
         if (draft.defaults.channel !== 'EMAG') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia eMAG.');
-        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, market, username, password } = this.ensureConnectionConfiguration(context);
         const { vatId, handlingTimeDays } = draft.defaults.defaults;
         if (vatId == null || handlingTimeDays == null) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Ustaw stawkę VAT i czas wysyłki dla konta eMAG.');
         }
-        const partNumber = draft.sku.replace(/[\s,;]/g, '');
+        const partNumber = normalizeEmagPartNumber(draft.sku);
         const categoryId = Number(draft.settings.categoryId);
         if (!partNumber || partNumber.length > 25 || !Number.isInteger(categoryId) || categoryId < 1 || categoryId > 65_535 || draft.quantity > emagMaxStock) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Sprawdź kategorię, długość SKU i stan magazynowy dla eMAG.');
@@ -79,7 +99,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         try {
             await EmagOffersApiClient.createDraft(baseUrl, username, password, {
                 id, category_id: categoryId, part_number: partNumber, brand: draft.producer,
-                source_language: 'pl_PL', status: 0, name: draft.title,
+                source_language: draftSourceLanguages[market], status: 0, name: draft.title,
                 description: sanitizeListingHtml(draft.description, false, ['h1']),
                 ean: draft.ean ? [draft.ean] : undefined, characteristics,
                 images: draft.images.map((url, index) => ({ url, display_type: index === 0 ? 1 : 2 })),

@@ -8420,7 +8420,7 @@
             }
           }
         ],
-        "description": "Permanently deletes linked marketplace offers before soft-deleting the product and its local relations. Returns a conflict if an offer cannot be removed or is still syncing. Deleting linked offers also requires the integration update privilege.",
+        "description": "Archives linked ERLI offers, deactivates linked eMAG offers and permanently deletes linked offers on other marketplaces before soft-deleting the product and its local relations. Returns a conflict if an offer is still syncing or the marketplace operation cannot be confirmed. Processing linked offers also requires the integration update privilege.",
         "responses": {
           "200": {
             "description": "Record deleted.",

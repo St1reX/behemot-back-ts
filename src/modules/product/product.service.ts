@@ -208,7 +208,7 @@ export class ProductService {
                 if (!adapter.prepareListingDeletion) {
                     throw new AppError(ErrorNames.CONFLICT, 409, 'Trwałe usuwanie ofert tej integracji jest niedostępne.');
                 }
-                const remove = await adapter.prepareListingDeletion(buildMarketplaceConnectionContext(integration), listing);
+                const remove = await adapter.prepareListingDeletion(buildMarketplaceConnectionContext(integration), { ...listing, sku: existingProduct.sku });
                 if (remove) deletions.push({ listing, remove });
             } catch (error) {
                 if (!(error instanceof AppError)) throw error;
@@ -216,20 +216,24 @@ export class ProductService {
             }
         }
 
-        let removed = 0;
+        let completed = 0;
         for (const { listing, remove } of deletions) {
             try {
                 await remove();
-                removed++;
+                completed++;
+                const deactivated = listing.channel === 'EMAG';
+                const archived = listing.channel === 'ERLI';
+                const action = deactivated ? 'Potwierdzono wyłączenie oferty' : archived ? 'Zarchiwizowano ofertę' : 'Usunięto ofertę';
                 await createAuditLog({
                     entityName: ENTITIES.PRODUCT, entityId: productId, action: ACTIONS.UPDATE, operationStatus: 'SUCCESS',
-                    comment: `Usunięto ofertę na koncie ${listing.integration.name}.`,
-                    dataBefore: { listingId: listing.id, externalId: listing.externalId }, dataAfter: null,
+                    comment: `${action} na koncie ${listing.integration.name}.`,
+                    dataBefore: { listingId: listing.id, externalId: listing.externalId },
+                    dataAfter: deactivated ? { active: false } : archived ? { archived: true } : null,
                 });
             } catch (error) {
                 if (!(error instanceof AppError)) throw error;
                 throw new AppError(ErrorNames.CONFLICT, 409,
-                    `Konto „${listing.integration.name}”. ${error.message}${removed ? ` Oferty usunięte przed błędem: ${removed}.` : ''}`);
+                    `Konto „${listing.integration.name}”. ${error.message}${completed ? ` Operacje zakończone na innych ofertach: ${completed}.` : ''}`);
             }
         }
 

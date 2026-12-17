@@ -35,6 +35,7 @@ export interface MarketplaceListingDeletionTarget {
     id: string;
     externalId: string | null;
     publicationStatus: ListingPublicationStatus;
+    sku: string;
 }
 
 export interface MarketplaceListingDraft {
