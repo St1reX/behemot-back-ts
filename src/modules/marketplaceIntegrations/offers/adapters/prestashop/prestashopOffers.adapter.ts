@@ -4,7 +4,7 @@ import type { MarketplaceConnectionContext } from '../../../providers/types/mark
 import { PrestashopConnectionSchema } from '../../../providers/prestashop/prestashopConnection.schema';
 import { PrestashopListingIdSchema } from '../../schemas/offers.schema';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
-import type { MarketplaceListingDeletionTarget, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { MarketplaceListingDetails, PrestashopListingEditOptions, MarketplaceListingImages, MarketplaceListingPublication } from '../../types/offers.response.types';
 import { PrestashopOffersApiClient, type PrestashopOfferConnection } from './prestashopOffers.apiClient';
 import { PrestashopOffersQuerySchema } from './prestashopOffers.schema';
@@ -16,8 +16,8 @@ import { updatePrestashopListing, updatePrestashopListingImage } from './editing
 import { getListingLanguage, getPrestashopBaseStockId, getPrestashopTranslation } from './prestashopOffers.utils';
 
 export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
-    async prepareListingDeletion(context: MarketplaceConnectionContext, { externalId }: MarketplaceListingDeletionTarget) {
-        if (!externalId) return null;
+    async prepareListingDeletion(context: MarketplaceConnectionContext, { externalId }: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
+        if (!externalId) return { kind: 'deleted' };
         const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
         const exists = async () => {
             try {
@@ -28,7 +28,7 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
                 throw error;
             }
         };
-        if (!await exists()) return null;
+        if (!await exists()) return { kind: 'deleted' };
 
         return async () => {
             try {
@@ -37,6 +37,7 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
                 if (!(error instanceof AppError && error.statusCode === 404)) throw error;
             }
             if (await exists()) throw new AppError(ErrorNames.CONFLICT, 409, 'PrestaShop nadal zwraca produkt dla tego sklepu.');
+            return { kind: 'deleted' };
         };
     }
 

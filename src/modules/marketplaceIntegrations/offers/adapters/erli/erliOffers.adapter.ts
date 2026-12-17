@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.schema';
-import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { ErliOffersApiClient } from './erliOffers.apiClient';
@@ -17,7 +17,7 @@ const confirmationTimeoutMs = 40_000;
 const confirmationIntervalMs = 3_000;
 
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
-    async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget) {
+    async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
         const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
         const externalId = listing.externalId ?? `behemot-${listing.id}`;
         const read = () => ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId).catch((error: unknown) => {
@@ -25,17 +25,24 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
             throw error;
         });
         const offer = await read();
-        if (!offer || offer.archived) return null;
+        if (!offer) return { kind: 'deleted' };
         if (!listing.externalId && offer.sku !== listing.sku) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się potwierdzić, że oferta ERLI należy do tego produktu.');
         }
+        if (offer.archived) return { kind: 'publication', publicationStatus: 'ENDED' };
 
         return async () => {
-            await ErliOffersApiClient.updateOffer(baseUrl, apiKey, externalId, { archived: true });
+            try {
+                await ErliOffersApiClient.updateOffer(baseUrl, apiKey, externalId, { archived: true });
+            } catch (error) {
+                if (!(error instanceof AppError && error.statusCode === 404)) throw error;
+            }
             const current = await read();
-            if (current && !current.archived) {
+            if (!current) return { kind: 'deleted' };
+            if (!current.archived) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'ERLI nie potwierdziło archiwizacji oferty. Ponów usuwanie produktu.');
             }
+            return { kind: 'publication', publicationStatus: 'ENDED' };
         };
     }
 

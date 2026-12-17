@@ -12,7 +12,7 @@ import type {
 export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
     createListingDraft?(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult>;
-    prepareListingDeletion?(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<(() => Promise<void>) | null>;
+    prepareListingDeletion?(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion>;
     getListingDetails?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails>;
     getListingPreview?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPreview>;
     getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string):
@@ -34,9 +34,14 @@ export interface MarketplaceOffersAdapter {
 export interface MarketplaceListingDeletionTarget {
     id: string;
     externalId: string | null;
-    publicationStatus: ListingPublicationStatus;
     sku: string;
 }
+
+export type MarketplaceListingDeletionResult =
+    | { kind: 'deleted' }
+    | { kind: 'publication'; publicationStatus: 'INACTIVE' | 'ENDED' };
+
+export type MarketplaceListingDeletion = MarketplaceListingDeletionResult | (() => Promise<MarketplaceListingDeletionResult>);
 
 export interface MarketplaceListingDraft {
     id: string;

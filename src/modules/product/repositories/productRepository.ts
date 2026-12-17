@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { MarketplaceIntegrationChannel } from '@prisma/client';
-import type { MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
+import type { ListingPublicationStatus, MarketplaceIntegrationChannel, Prisma } from '@prisma/client';
+import type { MarketplaceListingDeletionResult, MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { validateProductFitments } from '../../productFitment/validateProductFitments';
@@ -240,18 +240,47 @@ export class ProductRepository {
         });
     }
 
-    static softDeleteWithRelations(productId: string, deletedAt: Date, confirmedListings: { id: string; externalId: string | null }[]) {
+    static saveListingDeletionResult(
+        productId: string,
+        listing: { id: string; externalId: string | null },
+        result: MarketplaceListingDeletionResult,
+    ) {
         return prisma.$transaction(async (tx) => {
-            const products = await tx.$queryRaw<{ id: string }[]>`
-                SELECT id FROM "Product" WHERE id = ${productId} AND "deletedAt" IS NULL FOR UPDATE`;
-            if (!products.length) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono produktu.');
+            await this.lockProductForDeletion(tx, productId);
+            const deletedAt = new Date();
+            const updated = await tx.productExternalListing.updateMany({
+                where: { ...listing, productId, deletedAt: null, syncStatus: { not: 'PENDING' } },
+                data: result.kind === 'deleted' ? { deletedAt } : { publicationStatus: result.publicationStatus },
+            });
+            if (!updated.count) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Powiązanie oferty zmieniło się podczas usuwania. Ponów operację.');
+            }
+            if (result.kind === 'deleted') {
+                await tx.productExternalListingFitment.updateMany({
+                    where: { externalListingId: listing.id, deletedAt: null },
+                    data: { deletedAt },
+                });
+            }
+        });
+    }
+
+    static softDeleteWithRelations(
+        productId: string,
+        deletedAt: Date,
+        confirmedListings: { id: string; externalId: string | null; publicationStatus: ListingPublicationStatus }[],
+    ) {
+        return prisma.$transaction(async (tx) => {
+            await this.lockProductForDeletion(tx, productId);
 
             const listings = await tx.productExternalListing.findMany({
                 where: { productId, deletedAt: null },
-                select: { id: true, externalId: true, syncStatus: true },
+                select: { id: true, externalId: true, syncStatus: true, publicationStatus: true },
             });
-            const expected = new Map(confirmedListings.map(({ id, externalId }) => [id, externalId]));
-            if (listings.some(({ id, externalId, syncStatus }) => expected.get(id) !== externalId || syncStatus === 'PENDING')) {
+            const expected = new Map(confirmedListings.map((listing) => [listing.id, listing]));
+            if (listings.some(({ id, externalId, syncStatus, publicationStatus }) => {
+                const confirmed = expected.get(id);
+                return confirmed?.externalId !== externalId || confirmed.publicationStatus !== publicationStatus || syncStatus === 'PENDING';
+            })) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Powiązane oferty zmieniły się podczas usuwania. Ponów operację.');
             }
             const listingIds = listings.map(({ id }) => id);
@@ -294,6 +323,12 @@ export class ProductRepository {
             });
             return { fitments, crossReferences };
         });
+    }
+
+    private static async lockProductForDeletion(tx: Prisma.TransactionClient, productId: string) {
+        const products = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM "Product" WHERE id = ${productId} AND "deletedAt" IS NULL FOR UPDATE`;
+        if (!products.length) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono produktu.');
     }
 
     static findActiveWarehouse(warehouseId: string) {

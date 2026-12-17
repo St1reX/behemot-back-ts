@@ -8,6 +8,7 @@ import { ENTITIES } from '../../shared/constants/entities';
 import { CarGenerationRepository } from '../carGeneration/repositories/carGenerationRepository';
 import { CarModelRepository } from '../carModel/repositories/carModelRepository';
 import { MarketplaceAccountsService } from '../marketplaceIntegrations/accounts/accounts.service';
+import type { MarketplaceListingDeletionResult } from '../marketplaceIntegrations/offers/types/offers.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../marketplaceIntegrations/providers/marketplaceConnection';
 import { productListingPlaceholders } from '../productListingTemplate/constants/productListingPlaceholders';
 import { mapProductListingContent } from '../productListingTemplate/mappers/productListingContentMapper';
@@ -206,43 +207,55 @@ export class ProductService {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Tworzenie szkiców nadal trwa. Spróbuj usunąć produkt po zakończeniu zadań.');
         }
 
-        const deletions: { listing: (typeof listings)[number]; remove: () => Promise<void> }[] = [];
+        type Listing = (typeof listings)[number];
+        const deletions: { listing: Listing; remove: () => Promise<MarketplaceListingDeletionResult> }[] = [];
+        const confirmedListings: Pick<Listing, 'id' | 'externalId' | 'publicationStatus'>[] = [];
+        let completed = 0;
+        const recordResult = async (listing: Listing, result: MarketplaceListingDeletionResult, executed: boolean) => {
+            const { id, externalId, publicationStatus } = listing;
+            if (result.kind === 'publication') {
+                confirmedListings.push({ id, externalId, publicationStatus: result.publicationStatus });
+                if (!executed && publicationStatus === result.publicationStatus) return;
+            }
+            await ProductRepository.saveListingDeletionResult(productId, { id, externalId }, result);
+            completed++;
+            await createAuditLog({
+                entityName: ENTITIES.PRODUCT, entityId: productId, action: ACTIONS.UPDATE, operationStatus: 'SUCCESS',
+                comment: result.kind === 'deleted'
+                    ? `Potwierdzono brak oferty na koncie „${listing.integration.name}” i usunięto jej powiązanie.`
+                    : `Potwierdzono, że oferta na koncie „${listing.integration.name}” nie jest aktywna.`,
+                dataBefore: { listingId: id, externalId, publicationStatus },
+                dataAfter: result.kind === 'deleted' ? null : { listingId: id, externalId, ...result },
+            });
+        };
+        const deletionError = (listing: Listing, error: unknown) => {
+            if (!(error instanceof AppError)) return error;
+            const progress = completed ? ` Zapisano lokalnie wyniki dla ${completed} ofert.` : '';
+            return new AppError(ErrorNames.CONFLICT, 409, `Konto „${listing.integration.name}”. ${error.message}${progress}`);
+        };
         for (const listing of listings) {
             try {
                 const { integration, adapter } = await loadOffersIntegration(listing.integrationId, listing.channel);
                 if (!adapter.prepareListingDeletion) {
                     throw new AppError(ErrorNames.CONFLICT, 409, 'Trwałe usuwanie ofert tej integracji jest niedostępne.');
                 }
-                const remove = await adapter.prepareListingDeletion(buildMarketplaceConnectionContext(integration), { ...listing, sku: existingProduct.sku });
-                if (remove) deletions.push({ listing, remove });
+                const deletion = await adapter.prepareListingDeletion(buildMarketplaceConnectionContext(integration), { ...listing, sku: existingProduct.sku });
+                if (typeof deletion === 'function') deletions.push({ listing, remove: deletion });
+                else await recordResult(listing, deletion, false);
             } catch (error) {
-                if (!(error instanceof AppError)) throw error;
-                throw new AppError(ErrorNames.CONFLICT, 409, `Konto „${listing.integration.name}”. ${error.message}`);
+                throw deletionError(listing, error);
             }
         }
 
-        let completed = 0;
         for (const { listing, remove } of deletions) {
             try {
-                await remove();
-                completed++;
-                const deactivated = listing.channel === 'EMAG';
-                const archived = listing.channel === 'ERLI';
-                const action = deactivated ? 'Potwierdzono wyłączenie oferty' : archived ? 'Zarchiwizowano ofertę' : 'Usunięto ofertę';
-                await createAuditLog({
-                    entityName: ENTITIES.PRODUCT, entityId: productId, action: ACTIONS.UPDATE, operationStatus: 'SUCCESS',
-                    comment: `${action} na koncie ${listing.integration.name}.`,
-                    dataBefore: { listingId: listing.id, externalId: listing.externalId },
-                    dataAfter: deactivated ? { active: false } : archived ? { archived: true } : null,
-                });
+                await recordResult(listing, await remove(), true);
             } catch (error) {
-                if (!(error instanceof AppError)) throw error;
-                throw new AppError(ErrorNames.CONFLICT, 409,
-                    `Konto „${listing.integration.name}”. ${error.message}${completed ? ` Operacje zakończone na innych ofertach: ${completed}.` : ''}`);
+                throw deletionError(listing, error);
             }
         }
 
-        const { fitments, crossReferences } = await ProductRepository.softDeleteWithRelations(productId, new Date(), listings);
+        const { fitments, crossReferences } = await ProductRepository.softDeleteWithRelations(productId, new Date(), confirmedListings);
 
         const relatedRecords = [
             [ENTITIES.PRODUCT_FITMENT, fitments],

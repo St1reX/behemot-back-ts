@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
-import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { EmagOffersApiClient } from './emagOffers.apiClient';
@@ -40,26 +40,29 @@ function normalizeEmagPartNumber(sku: string) {
 }
 
 export class EmagOffersAdapter implements MarketplaceOffersAdapter {
-    async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget) {
+    async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
         const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
         const externalId = listing.externalId ?? String(getEmagDraftId(listing.id));
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId).catch((error: unknown) => {
             if (error instanceof AppError && error.statusCode === 404) return null;
             throw error;
         });
-        if (!offer || offer.status !== 1) return null;
+        if (!offer) return { kind: 'deleted' };
         if (!listing.externalId && offer.part_number !== normalizeEmagPartNumber(listing.sku)) {
-            throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się potwierdzić, że aktywna oferta eMAG należy do tego produktu.');
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się potwierdzić, że oferta eMAG należy do tego produktu.');
         }
+        if (offer.status !== 1) return { kind: 'publication', publicationStatus: offer.status === 2 ? 'ENDED' : 'INACTIVE' };
 
         return async () => {
             const result = await this.setListingPublication(context, externalId, 'ENDED').catch((error: unknown) => {
                 if (error instanceof AppError && error.statusCode === 404) return null;
                 throw error;
             });
-            if (result?.publicationStatus === 'ACTIVE') {
-                throw new AppError(ErrorNames.CONFLICT, 409, 'eMAG nadal zwraca ofertę jako aktywną. Ponów usuwanie produktu.');
+            if (!result) return { kind: 'deleted' };
+            if (result.publicationStatus !== 'INACTIVE' && result.publicationStatus !== 'ENDED') {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'eMAG nie potwierdził wyłączenia oferty. Ponów usuwanie produktu.');
             }
+            return { kind: 'publication', publicationStatus: result.publicationStatus };
         };
     }
 

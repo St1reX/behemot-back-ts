@@ -2,7 +2,7 @@ import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import sanitizeHtml from 'sanitize-html';
 import type { UploadedFile } from '../../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
-import type { MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { AllegroOffersApiClient } from './allegroOffers.apiClient';
 import { AllegroOffersQuerySchema, AllegroPublicationOperationIdSchema } from './allegroOffers.schema';
 import { AllegroAccessTokenProvider } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
@@ -15,7 +15,7 @@ import { mapAllegroEditorParameters } from './editing/allegroOfferParameters';
 export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     private static readonly editingOffers = new Set<string>();
 
-    async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget) {
+    async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
         const integrationId = this.ensureIntegrationId(context.integrationId);
         const externalId = await AllegroAccessTokenProvider.withAccessToken(integrationId, async (baseUrl, token) => {
             let id = listing.externalId;
@@ -29,7 +29,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
             if (!id) return null;
 
             const current = await AllegroOffersApiClient.getOfferPublication(baseUrl, token, id).catch((error: unknown) => {
-                if (error instanceof AppError && error.statusCode === 404 && listing.publicationStatus === 'INACTIVE') return null;
+                if (error instanceof AppError && error.statusCode === 404) return null;
                 throw error;
             });
             if (!current) return null;
@@ -38,8 +38,13 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
             }
             return id;
         });
-        return externalId === null ? null : () => AllegroAccessTokenProvider.withAccessToken(integrationId,
-            (baseUrl, token) => AllegroOffersApiClient.deleteDraft(baseUrl, token, externalId));
+        if (externalId === null) return { kind: 'deleted' };
+
+        return async () => {
+            await AllegroAccessTokenProvider.withAccessToken(integrationId,
+                (baseUrl, token) => AllegroOffersApiClient.deleteDraft(baseUrl, token, externalId));
+            return { kind: 'deleted' };
+        };
     }
 
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {

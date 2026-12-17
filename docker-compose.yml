@@ -70,8 +70,21 @@ services:
         depends_on:
             - redis
 
+    libretranslate:
+        image: libretranslate/libretranslate:latest
+        container_name: libretranslate
+        restart: unless-stopped
+        ports:
+            - '127.0.0.1:5000:5000'
+        environment:
+            LT_LOAD_ONLY: 'en,pl,ro,hu,bg,de,cs,sk'
+            LT_UPDATE_MODELS: 'true'
+        volumes:
+            - libretranslate_data:/home/libretranslate/.local
+
 volumes:
     postgres_data:
     redis_data:
     redis_bullmq_data:
     grafana_data:
+    libretranslate_data:
