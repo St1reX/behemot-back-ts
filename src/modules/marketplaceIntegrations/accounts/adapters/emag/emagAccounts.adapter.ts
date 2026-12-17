@@ -5,6 +5,7 @@ import type { MarketplaceAccountData, MarketplaceAccountsAdapter, PreparedMarket
 import type { MarketplacePublicationDefaultsUpdate } from '../../types/accounts.request.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { EmagAccountsApiClient } from './emagAccounts.apiClient';
+import { requireEmagConnection } from '../../../providers/emag/emagConnection';
 import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
 import { getEmagVatRates } from '../../../providers/emag/emag.vat';
 
@@ -24,13 +25,13 @@ export class EmagAccountsAdapter implements MarketplaceAccountsAdapter {
     }
 
     async checkConnection(context: MarketplaceConnectionContext): Promise<MarketplaceAccountData> {
-        const { baseUrl, market, username, password } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, market, username, password } = requireEmagConnection(context);
         await EmagAccountsApiClient.checkConnection(baseUrl, username, password);
         return { name: `eMAG ${market} — ${username}`, externalAccountId: null, externalUsername: username, settings: {} };
     }
 
     async getPublicationOptions(context: MarketplaceConnectionContext) {
-        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password } = requireEmagConnection(context);
         const rates = await getEmagVatRates(baseUrl, username, password, AbortSignal.timeout(15_000));
         return rates.map(({ vat_id, vat_rate }) => ({ id: vat_id, rate: vat_rate }));
     }
@@ -46,21 +47,5 @@ export class EmagAccountsAdapter implements MarketplaceAccountsAdapter {
 
     hasRequiredPublicationDefaults(settings: MarketplacePublicationDefaultsUpdate) {
         return settings.channel === 'EMAG' && settings.defaults.vatId != null && settings.defaults.handlingTimeDays != null;
-    }
-
-    private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {
-        if (context.environment !== IntegrationEnvironment.PRODUCTION) {
-            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Środowisko testowe eMAG nie jest jeszcze obsługiwane.');
-        }
-        const parsed = EmagConnectionSchema.safeParse({
-            baseUrl: context.baseUrl,
-            market: context.market,
-            username: context.username,
-            password: context.password,
-        });
-        if (!parsed.success) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja eMAG nie ma poprawnego adresu API, rynku, e-maila lub hasła.');
-        }
-        return parsed.data;
     }
 }

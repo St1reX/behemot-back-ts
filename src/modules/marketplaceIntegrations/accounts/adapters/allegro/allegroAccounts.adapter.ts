@@ -6,7 +6,7 @@ import type { MarketplaceConnectionContext } from '../../../providers/types/mark
 import { AllegroAccountsApiClient } from './allegroAccounts.apiClient';
 import { AllegroConfigurationSchema } from './allegroAccounts.schema';
 import { AllegroOAuthApiClient } from '../../../providers/allegro/oAuth/allegroOAuth.apiClient';
-import { AllegroAccessTokenProvider } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
+import { AllegroAccessTokenProvider, requireAllegroIntegrationId } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
 
 export class AllegroAccountsAdapter implements MarketplaceAccountsAdapter {
     async prepareConfiguration(input: unknown, integrationId: string): Promise<PreparedMarketplaceConfiguration> {
@@ -31,7 +31,7 @@ export class AllegroAccountsAdapter implements MarketplaceAccountsAdapter {
     }
 
     async checkConnection(context: MarketplaceConnectionContext): Promise<MarketplaceAccountData> {
-        const integrationId = this.ensureIntegrationId(context.integrationId);
+        const integrationId = requireAllegroIntegrationId(context.integrationId);
         const user = await AllegroAccessTokenProvider.withAccessToken(integrationId, (baseUrl, accessToken) =>
             AllegroAccountsApiClient.getUser(baseUrl, accessToken),
         );
@@ -44,7 +44,7 @@ export class AllegroAccountsAdapter implements MarketplaceAccountsAdapter {
     }
 
     getPublicationOptions(context: MarketplaceConnectionContext) {
-        const integrationId = this.ensureIntegrationId(context.integrationId);
+        const integrationId = requireAllegroIntegrationId(context.integrationId);
         return AllegroAccessTokenProvider.withAccessToken(integrationId, AllegroAccountsApiClient.getPublicationOptions);
     }
 
@@ -58,12 +58,5 @@ export class AllegroAccountsAdapter implements MarketplaceAccountsAdapter {
             || (impliedWarrantyId != null && !options.impliedWarranties.some(({ id }) => id === impliedWarrantyId))) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybrane ustawienia nie są dostępne na tym koncie Allegro. Odśwież listy i wybierz ponownie.');
         }
-    }
-
-    private ensureIntegrationId(integrationId?: string) {
-        if (!integrationId) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Brak identyfikatora integracji Allegro.');
-        }
-        return integrationId;
     }
 }

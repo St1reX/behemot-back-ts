@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
+import { IdParamsSchema } from '../../shared/schema/commonSchema';
 import {
     CreateDepartmentSchema,
-    DepartmentIdSchema,
     UpdateDepartmentSchema,
 } from './schemas/department.schema';
 import { DepartmentService } from './department.service';
@@ -32,7 +32,7 @@ export class DepartmentController {
         next: NextFunction,
     ) {
         try {
-            const { id: departmentId } = DepartmentIdSchema.parse(req.params);
+            const { id: departmentId } = IdParamsSchema.parse(req.params);
 
             const result = await DepartmentService.getDepartment(departmentId);
 
@@ -66,7 +66,7 @@ export class DepartmentController {
         next: NextFunction,
     ) {
         try {
-            const { id: departmentId } = DepartmentIdSchema.parse(req.params);
+            const { id: departmentId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateDepartmentSchema.parse(req.body);
 
             const result = await DepartmentService.updateDepartment(
@@ -87,7 +87,7 @@ export class DepartmentController {
         next: NextFunction,
     ) {
         try {
-            const { id: departmentId } = DepartmentIdSchema.parse(req.params);
+            const { id: departmentId } = IdParamsSchema.parse(req.params);
 
             const result = await DepartmentService.deleteDepartment(departmentId);
 

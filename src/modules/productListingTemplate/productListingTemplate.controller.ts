@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
+import { IdParamsSchema } from '../../shared/schema/commonSchema';
 import {
     CreateProductListingTemplateSchema,
-    ProductListingTemplateIdSchema,
     UpdateProductListingTemplateSchema,
     PreviewProductListingTemplateSchema,
 } from './schemas/productListingTemplate.schema';
@@ -52,7 +52,7 @@ export class ProductListingTemplateController {
         next: NextFunction,
     ) {
         try {
-            const { id: productListingTemplateId } = ProductListingTemplateIdSchema.parse(
+            const { id: productListingTemplateId } = IdParamsSchema.parse(
                 req.params,
             );
 
@@ -92,7 +92,7 @@ export class ProductListingTemplateController {
         next: NextFunction,
     ) {
         try {
-            const { id: productListingTemplateId } = ProductListingTemplateIdSchema.parse(
+            const { id: productListingTemplateId } = IdParamsSchema.parse(
                 req.params,
             );
             const validatedData = UpdateProductListingTemplateSchema.parse(req.body);
@@ -116,7 +116,7 @@ export class ProductListingTemplateController {
         next: NextFunction,
     ) {
         try {
-            const { id: productListingTemplateId } = ProductListingTemplateIdSchema.parse(
+            const { id: productListingTemplateId } = IdParamsSchema.parse(
                 req.params,
             );
 

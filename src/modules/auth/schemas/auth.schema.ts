@@ -6,8 +6,6 @@ export const LoginUserSchema = z.object({
     password: PasswordSchema,
 });
 
-export type LoginUserDTO = z.infer<typeof LoginUserSchema>;
-
 export const RegisterUserSchema = LoginUserSchema.extend({
     email: EmailSchema,
 });

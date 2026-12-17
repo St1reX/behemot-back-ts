@@ -1,7 +1,4 @@
 import { z } from 'zod';
-import { IdParamsSchema } from '../../../shared/schema/commonSchema';
-
-export const DepartmentIdSchema = IdParamsSchema;
 
 export const CreateDepartmentSchema = z.object({
     name: z.string().trim().min(1).max(100),

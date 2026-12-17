@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
+import { IdParamsSchema } from '../../shared/schema/commonSchema';
 import {
-    ContractorIdSchema,
     CreateContractorSchema,
     UpdateContractorSchema,
 } from './schemas/contractor.schema';
@@ -29,7 +29,7 @@ export class ContractorController {
         next: NextFunction,
     ) {
         try {
-            const { id: contractorId } = ContractorIdSchema.parse(req.params);
+            const { id: contractorId } = IdParamsSchema.parse(req.params);
 
             const result = await ContractorService.getContractor(contractorId);
 
@@ -63,7 +63,7 @@ export class ContractorController {
         next: NextFunction,
     ) {
         try {
-            const { id: contractorId } = ContractorIdSchema.parse(req.params);
+            const { id: contractorId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateContractorSchema.parse(req.body);
 
             const result = await ContractorService.updateContractor(contractorId, validatedData);
@@ -81,7 +81,7 @@ export class ContractorController {
         next: NextFunction,
     ) {
         try {
-            const { id: contractorId } = ContractorIdSchema.parse(req.params);
+            const { id: contractorId } = IdParamsSchema.parse(req.params);
 
             const result = await ContractorService.deleteContractor(contractorId);
 

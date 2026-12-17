@@ -5,6 +5,13 @@ import { AllegroConnectionSchema } from '../allegroConnection.schema';
 import { AllegroOAuthApiClient } from './allegroOAuth.apiClient';
 import type { AllegroTokenIntegration } from './allegroToken.types';
 
+export function requireAllegroIntegrationId(integrationId?: string) {
+    if (!integrationId) {
+        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Brak identyfikatora integracji Allegro.');
+    }
+    return integrationId;
+}
+
 export class AllegroAccessTokenProvider {
     static async withAccessToken<T>(integrationId: string, operation: (baseUrl: string, accessToken: string) => Promise<T>): Promise<T> {
         let authorization = await this.getAccessToken(integrationId);

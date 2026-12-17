@@ -1,7 +1,5 @@
 import { z } from 'zod';
-import { IdParamsSchema, UuidSchema } from '../../../shared/schema/commonSchema';
-
-export const CarGenerationIdSchema = IdParamsSchema;
+import { UuidSchema } from '../../../shared/schema/commonSchema';
 
 export const CarModelIdParamSchema = z.object({
     carModelId: UuidSchema,

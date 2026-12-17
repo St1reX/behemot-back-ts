@@ -1,9 +1,9 @@
 import { NextFunction, Request, Response } from 'express';
 import { parsePaginationQuery } from '../../shared/schema/pagination.schema';
 import { PaginatedResponse } from '../../shared/types/pagination.types';
+import { IdParamsSchema } from '../../shared/schema/commonSchema';
 import {
     CarBrandIdParamSchema,
-    CarModelIdSchema,
     CreateCarModelSchema,
     UpdateCarModelSchema,
 } from './schemas/carModel.schema';
@@ -33,7 +33,7 @@ export class CarModelController {
         next: NextFunction,
     ) {
         try {
-            const { id: carModelId } = CarModelIdSchema.parse(req.params);
+            const { id: carModelId } = IdParamsSchema.parse(req.params);
 
             const result = await CarModelService.getCarModel(carModelId);
 
@@ -85,7 +85,7 @@ export class CarModelController {
         next: NextFunction,
     ) {
         try {
-            const { id: carModelId } = CarModelIdSchema.parse(req.params);
+            const { id: carModelId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateCarModelSchema.parse(req.body);
 
             const result = await CarModelService.updateCarModel(carModelId, validatedData);
@@ -103,7 +103,7 @@ export class CarModelController {
         next: NextFunction,
     ) {
         try {
-            const { id: carModelId } = CarModelIdSchema.parse(req.params);
+            const { id: carModelId } = IdParamsSchema.parse(req.params);
 
             const result = await CarModelService.deleteCarModel(carModelId);
 

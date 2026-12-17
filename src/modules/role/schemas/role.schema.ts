@@ -1,7 +1,5 @@
 import { z } from 'zod';
-import { IdParamsSchema, UuidSchema } from '../../../shared/schema/commonSchema';
-
-export const RoleIdSchema = IdParamsSchema;
+import { UuidSchema } from '../../../shared/schema/commonSchema';
 
 export const CreateRoleSchema = z.object({
     name: z.string().trim().min(1).max(100),

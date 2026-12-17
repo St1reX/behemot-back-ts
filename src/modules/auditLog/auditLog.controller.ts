@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { AuditLogService } from './auditLog.service';
-import { AuditLogIdSchema, AuditLogQuerySchema } from './schemas/auditLog.schema';
+import { IdParamsSchema } from '../../shared/schema/commonSchema';
+import { AuditLogQuerySchema } from './schemas/auditLog.schema';
 
 export class AuditLogController {
     static async getLogs(req: Request, res: Response, next: NextFunction) {
@@ -13,7 +14,7 @@ export class AuditLogController {
 
     static async getLog(req: Request, res: Response, next: NextFunction) {
         try {
-            const { id } = AuditLogIdSchema.parse(req.params);
+            const { id } = IdParamsSchema.parse(req.params);
             res.setHeader('Cache-Control', 'no-store');
             res.status(200).json(await AuditLogService.getLog(id));
         } catch (error) { next(error); }

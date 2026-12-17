@@ -1,8 +1,8 @@
 import { NextFunction, Request, Response } from 'express';
 import { ProductCrossReferenceService } from './productCrossReference.service';
+import { IdParamsSchema } from '../../shared/schema/commonSchema';
 import {
     CreateProductCrossReferenceSchema,
-    ProductCrossReferenceIdSchema,
     UpdateProductCrossReferenceSchema,
 } from './schemas/productCrossReference.schema';
 import {
@@ -32,7 +32,7 @@ export class ProductCrossReferenceController {
         next: NextFunction,
     ) {
         try {
-            const { id: productCrossReferenceId } = ProductCrossReferenceIdSchema.parse(req.params);
+            const { id: productCrossReferenceId } = IdParamsSchema.parse(req.params);
 
             const result =
                 await ProductCrossReferenceService.getProductCrossReference(
@@ -70,7 +70,7 @@ export class ProductCrossReferenceController {
         next: NextFunction,
     ) {
         try {
-            const { id: productCrossReferenceId } = ProductCrossReferenceIdSchema.parse(req.params);
+            const { id: productCrossReferenceId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateProductCrossReferenceSchema.parse(req.body);
 
             const result =
@@ -92,7 +92,7 @@ export class ProductCrossReferenceController {
         next: NextFunction,
     ) {
         try {
-            const { id: productCrossReferenceId } = ProductCrossReferenceIdSchema.parse(req.params);
+            const { id: productCrossReferenceId } = IdParamsSchema.parse(req.params);
 
             const result =
                 await ProductCrossReferenceService.deleteProductCrossReference(

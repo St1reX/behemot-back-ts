@@ -1,12 +1,12 @@
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { UploadedFile } from '../../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
-import { PrestashopConnectionSchema } from '../../../providers/prestashop/prestashopConnection.schema';
+import { requirePrestashopShopConnection } from '../../../providers/prestashop/prestashopConnection';
 import { PrestashopListingIdSchema } from '../../schemas/offers.schema';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import type { MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { MarketplaceListingDetails, PrestashopListingEditOptions, MarketplaceListingImages, MarketplaceListingPublication } from '../../types/offers.response.types';
-import { PrestashopOffersApiClient, type PrestashopOfferConnection } from './prestashopOffers.apiClient';
+import { PrestashopOffersApiClient } from './prestashopOffers.apiClient';
 import { PrestashopOffersQuerySchema } from './prestashopOffers.schema';
 import {
     mapPrestashopCategoryOptions, mapPrestashopListingEditOptions, mapPrestashopOfferDetails, mapPrestashopOfferPreview, mapPrestashopPublicationStatus,
@@ -18,7 +18,7 @@ import { getListingLanguage, getPrestashopBaseStockId, getPrestashopTranslation 
 export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
     async prepareListingDeletion(context: MarketplaceConnectionContext, { externalId }: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
         if (!externalId) return { kind: 'deleted' };
-        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey, shopId } = requirePrestashopShopConnection(context);
         const exists = async () => {
             try {
                 await PrestashopOffersApiClient.getOfferPublication(baseUrl, apiKey, shopId, externalId);
@@ -42,7 +42,7 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
-        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey, shopId } = requirePrestashopShopConnection(context);
         const active = status === 'ACTIVE';
         await PrestashopOffersApiClient.updateOfferActive(baseUrl, apiKey, shopId, externalId, active);
         const result = await this.getListingPublication(context, externalId);
@@ -53,19 +53,19 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPublication> {
-        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey, shopId } = requirePrestashopShopConnection(context);
         const product = await PrestashopOffersApiClient.getOfferPublication(baseUrl, apiKey, shopId, externalId);
         return { publicationStatus: mapPrestashopPublicationStatus(product), operationId: null, retryAfterMs: 0, error: null };
     }
 
     async getListingPreview(context: MarketplaceConnectionContext, externalId: string) {
-        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey, shopId } = requirePrestashopShopConnection(context);
         const product = await PrestashopOffersApiClient.getOffer(baseUrl, apiKey, shopId, externalId);
         return mapPrestashopOfferPreview(product, baseUrl, getListingLanguage(product.name), null);
     }
 
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails> {
-        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey, shopId } = requirePrestashopShopConnection(context);
         const product = await PrestashopOffersApiClient.getOffer(baseUrl, apiKey, shopId, externalId);
         // Keep one language across the title, descriptions, category and features.
         const languageId = getListingLanguage(product.name);
@@ -103,7 +103,7 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingEditOptions(context: MarketplaceConnectionContext, externalId: string): Promise<PrestashopListingEditOptions> {
-        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey, shopId } = requirePrestashopShopConnection(context);
         const product = await PrestashopOffersApiClient.getOfferForEdit(baseUrl, apiKey, shopId, externalId);
         const stockId = getPrestashopBaseStockId(product);
         const warnings: string[] = [];
@@ -120,13 +120,13 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingEditCategories(context: MarketplaceConnectionContext, languageId?: string) {
-        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey, shopId } = requirePrestashopShopConnection(context);
         const { categories } = await PrestashopOffersApiClient.getCategories(baseUrl, apiKey, shopId);
         return mapPrestashopCategoryOptions(categories, languageId);
     }
 
     async getListingEditFeatures(context: MarketplaceConnectionContext, externalId: string) {
-        return loadPrestashopListingEditFeatures(this.ensureConnectionConfiguration(context), externalId);
+        return loadPrestashopListingEditFeatures(requirePrestashopShopConnection(context), externalId);
     }
 
     async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate): Promise<void> {
@@ -134,18 +134,18 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
             || (input.coverImageId && !PrestashopListingIdSchema.safeParse(input.coverImageId).success)) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazano nieprawidłowe pola edycji PrestaShop.');
         }
-        await updatePrestashopListing(this.ensureConnectionConfiguration(context), externalId, input);
+        await updatePrestashopListing(requirePrestashopShopConnection(context), externalId, input);
     }
 
     async updateListingImage(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages> {
         if ('imageId' in change && !PrestashopListingIdSchema.safeParse(change.imageId).success) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nieprawidłowy identyfikator zdjęcia PrestaShop.');
         }
-        return updatePrestashopListingImage(this.ensureConnectionConfiguration(context), externalId, change);
+        return updatePrestashopListingImage(requirePrestashopShopConnection(context), externalId, change);
     }
 
     async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {
-        const { baseUrl, apiKey, shopId } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey, shopId } = requirePrestashopShopConnection(context);
         const query = PrestashopOffersQuerySchema.parse(options);
         const page = await PrestashopOffersApiClient.getOffers(baseUrl, apiKey, shopId, query);
         const nextOffset = query.offset + page.products.length;
@@ -166,19 +166,5 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
             totalCount: null,
             nextOffset: page.products.length === query.limit ? nextOffset : null,
         };
-    }
-
-    private ensureConnectionConfiguration(context: MarketplaceConnectionContext): PrestashopOfferConnection {
-        if (!context.apiKey) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma zapisanego klucza API PrestaShop.');
-        }
-        const parsed = PrestashopConnectionSchema.safeParse({ baseUrl: context.baseUrl, apiKey: context.apiKey });
-        if (!parsed.success) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego adresu API lub klucza API PrestaShop.');
-        }
-        if (!context.externalAccountId || !/^[1-9]\d*$/.test(context.externalAccountId)) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego identyfikatora sklepu PrestaShop. Sprawdź połączenie i odśwież dane konta.');
-        }
-        return { ...parsed.data, shopId: context.externalAccountId };
     }
 }

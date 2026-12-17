@@ -1,12 +1,11 @@
 import { IntegrationEnvironment, MarketplaceIntegrationChannel, MarketplaceIntegrationStatus } from '@prisma/client';
-import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import { encryptSecret } from '../../../../../shared/utils/secretEncryption';
 import type { MarketplaceAccountData, MarketplaceAccountsAdapter, PreparedMarketplaceConfiguration } from '../../types/accounts.types';
 import type { MarketplacePublicationDefaultsUpdate } from '../../types/accounts.request.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { ErliConfigurationSchema } from './erliAccounts.schema';
 import { ErliAccountsApiClient } from './erliAccounts.apiClient';
-import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.schema';
+import { requireErliConnection } from '../../../providers/erli/erliConnection';
 
 export class ErliAccountsAdapter implements MarketplaceAccountsAdapter {
     async prepareConfiguration(input: unknown, integrationId: string): Promise<PreparedMarketplaceConfiguration> {
@@ -24,7 +23,7 @@ export class ErliAccountsAdapter implements MarketplaceAccountsAdapter {
     }
 
     async checkConnection(context: MarketplaceConnectionContext): Promise<MarketplaceAccountData> {
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         const shop = await ErliAccountsApiClient.getShop(baseUrl, apiKey);
 
         return {
@@ -37,19 +36,5 @@ export class ErliAccountsAdapter implements MarketplaceAccountsAdapter {
 
     hasRequiredPublicationDefaults(settings: MarketplacePublicationDefaultsUpdate) {
         return settings.channel === 'ERLI' && settings.defaults.dispatchTime != null;
-    }
-
-    private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {
-        if (!context.apiKey) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma zapisanego tokenu API ERLI.');
-        }
-        if (context.environment !== IntegrationEnvironment.PRODUCTION) {
-            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Środowisko testowe ERLI nie jest jeszcze obsługiwane.');
-        }
-        const parsed = ErliConnectionSchema.safeParse({ baseUrl: context.baseUrl, apiKey: context.apiKey });
-        if (!parsed.success) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego adresu API lub tokenu API ERLI.');
-        }
-        return parsed.data;
     }
 }

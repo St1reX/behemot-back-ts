@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
+import { IdParamsSchema } from '../../shared/schema/commonSchema';
 import {
     CreateProducerSchema,
-    ProducerIdSchema,
     UpdateProducerSchema,
 } from './schemas/producer.schema';
 import { ProducerService } from './producer.service';
@@ -29,7 +29,7 @@ export class ProducerController {
         next: NextFunction,
     ) {
         try {
-            const { id: producerId } = ProducerIdSchema.parse(req.params);
+            const { id: producerId } = IdParamsSchema.parse(req.params);
 
             const result = await ProducerService.getProducer(producerId);
 
@@ -63,7 +63,7 @@ export class ProducerController {
         next: NextFunction,
     ) {
         try {
-            const { id: producerId } = ProducerIdSchema.parse(req.params);
+            const { id: producerId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateProducerSchema.parse(req.body);
 
             const result = await ProducerService.updateProducer(producerId, validatedData);
@@ -81,7 +81,7 @@ export class ProducerController {
         next: NextFunction,
     ) {
         try {
-            const { id: producerId } = ProducerIdSchema.parse(req.params);
+            const { id: producerId } = IdParamsSchema.parse(req.params);
 
             const result = await ProducerService.deleteProducer(producerId);
 

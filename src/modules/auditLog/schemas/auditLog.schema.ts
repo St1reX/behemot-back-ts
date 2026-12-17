@@ -1,6 +1,5 @@
 import { OperationStatus } from '@prisma/client';
 import { z } from 'zod';
-import { IdParamsSchema } from '../../../shared/schema/commonSchema';
 import { ENTITIES } from '../../../shared/constants/entities';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { PaginatedListQuerySchema } from '../../../shared/schema/pagination.schema';
@@ -17,5 +16,4 @@ export const AuditLogQuerySchema = PaginatedListQuerySchema.extend({
     message: 'Początek zakresu nie może być późniejszy niż koniec.', path: ['to'],
 });
 
-export const AuditLogIdSchema = IdParamsSchema;
 export type AuditLogQuery = z.infer<typeof AuditLogQuerySchema>;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IdParamsSchema, UuidSchema } from '../../../shared/schema/commonSchema';
+import { UuidSchema } from '../../../shared/schema/commonSchema';
 import { isProductListingPlaceholder } from '../constants/productListingPlaceholders';
 import { hasListingText, prepareListingHtml } from '../utils/rendering/listingHtml';
 
@@ -27,8 +27,6 @@ export const PreviewProductListingTemplateSchema = z.object({
 });
 
 export type PreviewProductListingTemplateDTO = z.infer<typeof PreviewProductListingTemplateSchema>;
-
-export const ProductListingTemplateIdSchema = IdParamsSchema;
 
 export const CreateProductListingTemplateSchema = z.object({
     name: z.string().trim().min(1).max(100),

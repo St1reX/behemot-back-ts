@@ -1,7 +1,5 @@
 import { z } from 'zod';
-import { IdParamsSchema, UuidSchema } from '../../../shared/schema/commonSchema';
-
-export const ProductFitmentIdSchema = IdParamsSchema;
+import { UuidSchema } from '../../../shared/schema/commonSchema';
 
 export const ProductFitmentFieldsSchema = z.object({
     id: UuidSchema.optional(),

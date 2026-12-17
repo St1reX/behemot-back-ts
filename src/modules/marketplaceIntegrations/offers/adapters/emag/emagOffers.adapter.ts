@@ -1,9 +1,9 @@
-import { IntegrationEnvironment, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
-import { EmagConnectionSchema } from '../../../providers/emag/emagConnection.schema';
+import { requireEmagConnection } from '../../../providers/emag/emagConnection';
 import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingUpdate } from '../../types/offers.request.types';
@@ -27,7 +27,7 @@ const publicBaseUrls = {
 const draftSourceLanguages = { RO: 'pl_PL', BG: 'bg_BG', HU: 'hu_HU' } as const;
 const emagMaxDraftId = 16_777_215;
 
-type EmagConnection = ReturnType<typeof EmagConnectionSchema.parse>;
+type EmagConnection = ReturnType<typeof requireEmagConnection>;
 
 function getEmagDraftId(listingId: string) {
     // Keep the numeric ID stable so we can recover a draft after an interrupted request.
@@ -41,7 +41,7 @@ function normalizeEmagPartNumber(sku: string) {
 
 export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
-        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password } = requireEmagConnection(context);
         const externalId = listing.externalId ?? String(getEmagDraftId(listing.id));
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId).catch((error: unknown) => {
             if (error instanceof AppError && error.statusCode === 404) return null;
@@ -68,7 +68,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
 
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
         if (draft.defaults.channel !== 'EMAG') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia eMAG.');
-        const { baseUrl, market, username, password } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, market, username, password } = requireEmagConnection(context);
         const { vatId, handlingTimeDays } = draft.defaults.defaults;
         if (vatId == null || handlingTimeDays == null) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Ustaw stawkę VAT i czas wysyłki dla konta eMAG.');
@@ -124,7 +124,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingCreationCategories(context: MarketplaceConnectionContext, { cursor = 1, includeBranches }: MarketplaceListingCategoriesQuery) {
-        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password } = requireEmagConnection(context);
         const pageSize = 100;
         const { results } = await EmagOffersApiClient.listCategories(baseUrl, username, password, cursor, pageSize);
         return {
@@ -141,7 +141,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         if (!/^[1-9]\d{0,9}$/.test(categoryId) || Number(categoryId) > 4_294_967_295) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowa kategoria eMAG.');
         }
-        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password } = requireEmagConnection(context);
         const { category, incomplete } = await EmagOffersApiClient.getCategoryForEditing(baseUrl, username, password, categoryId, {
             parameterIds: parameterIds ? new Set(parameterIds) : undefined, includeOptional,
         });
@@ -164,7 +164,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
-        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password } = requireEmagConnection(context);
         const offerStatus = status === 'ACTIVE' ? 1 : 0;
         await EmagOffersApiClient.updateOffer(baseUrl, username, password, externalId, { status: offerStatus });
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
@@ -177,13 +177,13 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPublication> {
-        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password } = requireEmagConnection(context);
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
         return { publicationStatus: mapEmagPublicationStatus(offer.status), operationId: null, retryAfterMs: 0, error: null };
     }
 
     async getListingPreview(context: MarketplaceConnectionContext, externalId: string) {
-        const { baseUrl, username, password } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password } = requireEmagConnection(context);
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
         return mapEmagOfferPreview(offer, offer.sale_price == null ? null : {
             amount: offer.sale_price, currency: offer.currency ?? null, label: 'Cena netto',
@@ -191,21 +191,21 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails> {
-        const connection = this.ensureConnectionConfiguration(context);
+        const connection = requireEmagConnection(context);
         const { baseUrl, username, password } = connection;
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
         return this.loadListingDetails(connection, offer);
     }
 
     async getListingEditOptions(context: MarketplaceConnectionContext, externalId: string) {
-        const connection = this.ensureConnectionConfiguration(context);
+        const connection = requireEmagConnection(context);
         const { baseUrl, username, password } = connection;
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId, AbortSignal.timeout(15_000));
         return loadEmagEditorOptions(connection, offer);
     }
 
     async getListingEditFeatures(context: MarketplaceConnectionContext, externalId: string): Promise<EmagListingEditFeatures> {
-        const { baseUrl, username, password, market } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, username, password, market } = requireEmagConnection(context);
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId, AbortSignal.timeout(15_000));
         const access = getEmagDocumentationOfferData(offer, market);
         if (!access.data) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, access.error);
@@ -221,7 +221,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate) {
-        const connection = this.ensureConnectionConfiguration(context);
+        const connection = requireEmagConnection(context);
         const { baseUrl, username, password, market } = connection;
         let offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
         let category: EmagOfferCategory | null = null;
@@ -298,7 +298,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {
-        const { baseUrl, market, username, password } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, market, username, password } = requireEmagConnection(context);
         const query = EmagOffersQuerySchema.parse(options);
         const page = await EmagOffersApiClient.getOffers(baseUrl, username, password, query);
         const nextOffset = query.offset + page.results.length;
@@ -315,21 +315,5 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             totalCount: null,
             nextOffset: page.results.length === query.limit ? nextOffset : null,
         };
-    }
-
-    private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {
-        if (context.environment !== IntegrationEnvironment.PRODUCTION) {
-            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Środowisko testowe eMAG nie jest jeszcze obsługiwane.');
-        }
-        const parsed = EmagConnectionSchema.safeParse({
-            baseUrl: context.baseUrl,
-            market: context.market,
-            username: context.username,
-            password: context.password,
-        });
-        if (!parsed.success) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja eMAG nie ma poprawnego adresu API, rynku, e-maila lub hasła.');
-        }
-        return parsed.data;
     }
 }

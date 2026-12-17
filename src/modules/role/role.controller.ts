@@ -1,9 +1,9 @@
 import { NextFunction, Request, Response } from 'express';
 import { RoleService } from './role.service';
+import { IdParamsSchema } from '../../shared/schema/commonSchema';
 import {
     CreateRoleSchema,
     UpdateRoleSchema,
-    RoleIdSchema,
     UpdateRolePrivilegesSchema,
 } from './schemas/role.schema';
 import { DeleteRoleResponse, PrivilegeResponse, RoleDetailsResponse, RoleResponse } from './types/role.types';
@@ -37,7 +37,7 @@ export class RoleController {
 
     static async getRole(req: Request, res: Response<RoleDetailsResponse>, next: NextFunction) {
         try {
-            const { id: roleId } = RoleIdSchema.parse(req.params);
+            const { id: roleId } = IdParamsSchema.parse(req.params);
 
             const result = await RoleService.getRole(roleId);
 
@@ -63,7 +63,7 @@ export class RoleController {
 
     static async updateRole(req: Request, res: Response<RoleDetailsResponse>, next: NextFunction) {
         try {
-            const { id: roleId } = RoleIdSchema.parse(req.params);
+            const { id: roleId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateRoleSchema.parse(req.body);
 
             const result = await RoleService.updateRole(roleId, validatedData);
@@ -77,7 +77,7 @@ export class RoleController {
 
     static async deleteRole(req: Request, res: Response<DeleteRoleResponse>, next: NextFunction) {
         try {
-            const { id: roleId } = RoleIdSchema.parse(req.params);
+            const { id: roleId } = IdParamsSchema.parse(req.params);
 
             const result = await RoleService.deleteRole(roleId);
 
@@ -94,7 +94,7 @@ export class RoleController {
         next: NextFunction,
     ) {
         try {
-            const { id: roleId } = RoleIdSchema.parse(req.params);
+            const { id: roleId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateRolePrivilegesSchema.parse(req.body);
 
             const result = await RoleService.grantPrivileges(roleId, validatedData);
@@ -112,7 +112,7 @@ export class RoleController {
         next: NextFunction,
     ) {
         try {
-            const { id: roleId } = RoleIdSchema.parse(req.params);
+            const { id: roleId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateRolePrivilegesSchema.parse(req.body);
 
             const result = await RoleService.revokePrivileges(roleId, validatedData);

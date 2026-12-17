@@ -1,9 +1,9 @@
 import { NextFunction, Request, Response } from 'express';
 import { ProductService } from './product.service';
+import { IdParamsSchema } from '../../shared/schema/commonSchema';
 import {
     CreateProductRequestSchema,
     PreviewProductListingSchema,
-    ProductIdSchema,
     UpdateProductDetailsSchema,
     UpdateProductRequestSchema,
 } from './schemas/product.schema';
@@ -27,7 +27,7 @@ export class ProductController {
 
     static async getProduct(req: Request, res: Response<ProductResponse>, next: NextFunction) {
         try {
-            const { id: productId } = ProductIdSchema.parse(req.params);
+            const { id: productId } = IdParamsSchema.parse(req.params);
 
             const result = await ProductService.getProduct(productId);
 
@@ -70,7 +70,7 @@ export class ProductController {
         const uploadedFiles = parseProductUploads(req);
 
         try {
-            const { id: productId } = ProductIdSchema.parse(req.params);
+            const { id: productId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateProductRequestSchema.parse(req.body);
 
             const result = await ProductService.updateProduct(productId, validatedData, uploadedFiles);
@@ -85,7 +85,7 @@ export class ProductController {
 
     static async updateProductDetails(req: Request, res: Response<ProductResponse>, next: NextFunction) {
         try {
-            const { id: productId } = ProductIdSchema.parse(req.params);
+            const { id: productId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateProductDetailsSchema.parse(req.body);
             const result = await ProductService.updateProductDetails(productId, validatedData);
             res.status(200).json(result);
@@ -100,7 +100,7 @@ export class ProductController {
         next: NextFunction,
     ) {
         try {
-            const { id: productId } = ProductIdSchema.parse(req.params);
+            const { id: productId } = IdParamsSchema.parse(req.params);
 
             const canDeleteExternalListings = req.user?.role.privileges.some(({ name }) => name === `${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`) ?? false;
             const result = await ProductService.deleteProduct(productId, canDeleteExternalListings);

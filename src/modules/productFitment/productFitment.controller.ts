@@ -1,8 +1,8 @@
 import { NextFunction, Request, Response } from 'express';
 import { ProductFitmentService } from './productFitment.service';
+import { IdParamsSchema } from '../../shared/schema/commonSchema';
 import {
     CreateProductFitmentSchema,
-    ProductFitmentIdSchema,
     UpdateProductFitmentSchema,
 } from './schemas/productFitment.schema';
 import {
@@ -32,7 +32,7 @@ export class ProductFitmentController {
         next: NextFunction,
     ) {
         try {
-            const { id: productFitmentId } = ProductFitmentIdSchema.parse(req.params);
+            const { id: productFitmentId } = IdParamsSchema.parse(req.params);
 
             const result = await ProductFitmentService.getProductFitment(productFitmentId);
 
@@ -66,7 +66,7 @@ export class ProductFitmentController {
         next: NextFunction,
     ) {
         try {
-            const { id: productFitmentId } = ProductFitmentIdSchema.parse(req.params);
+            const { id: productFitmentId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateProductFitmentSchema.parse(req.body);
 
             const result = await ProductFitmentService.updateProductFitment(
@@ -87,7 +87,7 @@ export class ProductFitmentController {
         next: NextFunction,
     ) {
         try {
-            const { id: productFitmentId } = ProductFitmentIdSchema.parse(req.params);
+            const { id: productFitmentId } = IdParamsSchema.parse(req.params);
 
             const result = await ProductFitmentService.deleteProductFitment(productFitmentId);
 

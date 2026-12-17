@@ -5,7 +5,7 @@ import type { MarketplaceConnectionContext } from '../../../providers/types/mark
 import type { MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import { AllegroOffersApiClient } from './allegroOffers.apiClient';
 import { AllegroOffersQuerySchema, AllegroPublicationOperationIdSchema } from './allegroOffers.schema';
-import { AllegroAccessTokenProvider } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
+import { AllegroAccessTokenProvider, requireAllegroIntegrationId } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
 import { mapAllegroListingImages, mapAllegroOfferDetails, mapAllegroOfferPreview } from './allegroOffers.mapper';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { loadAllegroEditorOptions } from './editing/allegroOfferEditOptions';
@@ -16,7 +16,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     private static readonly editingOffers = new Set<string>();
 
     async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
-        const integrationId = this.ensureIntegrationId(context.integrationId);
+        const integrationId = requireAllegroIntegrationId(context.integrationId);
         const externalId = await AllegroAccessTokenProvider.withAccessToken(integrationId, async (baseUrl, token) => {
             let id = listing.externalId;
             if (!id) {
@@ -51,7 +51,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
         if (draft.defaults.channel !== 'ALLEGRO') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia Allegro.');
         const { shippingRateId, returnPolicyId, impliedWarrantyId, safetyInformation } = draft.defaults.defaults;
         const reference = `BHM-${draft.id}`;
-        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), async (baseUrl, token) => {
+        return AllegroAccessTokenProvider.withAccessToken(requireAllegroIntegrationId(context.integrationId), async (baseUrl, token) => {
             const result = await AllegroOffersApiClient.getOffersByReference(baseUrl, token, reference);
             const offers = result.offers.filter(({ external }) => external?.id === reference);
             if (offers.length > 1) throw new AppError(ErrorNames.CONFLICT, 409, 'Allegro zwróciło więcej niż jedną ofertę dla tego szkicu.');
@@ -119,14 +119,14 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     getListingCreationCategories(context: MarketplaceConnectionContext, { parentId }: { parentId?: string }) {
-        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), async (baseUrl, token) => {
+        return AllegroAccessTokenProvider.withAccessToken(requireAllegroIntegrationId(context.integrationId), async (baseUrl, token) => {
             const { categories } = await AllegroOffersApiClient.listCategories(baseUrl, token, parentId);
             return { categories, nextCursor: null };
         });
     }
 
     getListingCreationCategoryBranches(context: MarketplaceConnectionContext, parentIds: (string | undefined)[]) {
-        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), (baseUrl, token) =>
+        return AllegroAccessTokenProvider.withAccessToken(requireAllegroIntegrationId(context.integrationId), (baseUrl, token) =>
             Promise.all(parentIds.map(async (parentId) => {
                 const { categories } = await AllegroOffersApiClient.listCategories(baseUrl, token, parentId);
                 return { categories, nextCursor: null };
@@ -134,7 +134,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     getListingCreationParameters(context: MarketplaceConnectionContext, categoryId: string) {
-        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), async (baseUrl, token) => {
+        return AllegroAccessTokenProvider.withAccessToken(requireAllegroIntegrationId(context.integrationId), async (baseUrl, token) => {
             const { parameters: definitions } = await AllegroOffersApiClient.getCategoryParameters(baseUrl, token, categoryId);
             const productIds = new Set(definitions.filter(({ options }) => options.describesProduct).map(({ id }) => id));
             const parameters = mapAllegroEditorParameters(definitions, []).map(({ value: _value, displayValue: _displayValue, ...field }) => ({
@@ -145,17 +145,17 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     getListingShippingRates(context: MarketplaceConnectionContext) {
-        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), AllegroOffersApiClient.listShippingRates);
+        return AllegroAccessTokenProvider.withAccessToken(requireAllegroIntegrationId(context.integrationId), AllegroOffersApiClient.listShippingRates);
     }
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED') {
-        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), (baseUrl, accessToken) =>
+        return AllegroAccessTokenProvider.withAccessToken(requireAllegroIntegrationId(context.integrationId), (baseUrl, accessToken) =>
             AllegroOffersApiClient.setOfferPublication(baseUrl, accessToken, externalId, status),
         );
     }
 
     async getListingPublication(context: MarketplaceConnectionContext, externalId: string, operationId?: string) {
         const allegroOperationId = operationId === undefined ? undefined : AllegroPublicationOperationIdSchema.parse(operationId);
-        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), (baseUrl, accessToken) =>
+        return AllegroAccessTokenProvider.withAccessToken(requireAllegroIntegrationId(context.integrationId), (baseUrl, accessToken) =>
             allegroOperationId === undefined
                 ? AllegroOffersApiClient.getOfferPublication(baseUrl, accessToken, externalId)
                 : AllegroOffersApiClient.getPublicationOperation(baseUrl, accessToken, externalId, allegroOperationId),
@@ -163,13 +163,13 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingPreview(context: MarketplaceConnectionContext, externalId: string) {
-        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), async (baseUrl, token) =>
+        return AllegroAccessTokenProvider.withAccessToken(requireAllegroIntegrationId(context.integrationId), async (baseUrl, token) =>
             mapAllegroOfferPreview(await AllegroOffersApiClient.getOffer(baseUrl, token, externalId)),
         );
     }
 
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string) {
-        const integrationId = this.ensureIntegrationId(context.integrationId);
+        const integrationId = requireAllegroIntegrationId(context.integrationId);
         return AllegroAccessTokenProvider.withAccessToken(integrationId, async (baseUrl, accessToken) => {
             const offer = await AllegroOffersApiClient.getOffer(baseUrl, accessToken, externalId);
             const category = await AllegroOffersApiClient.getCategory(baseUrl, accessToken, offer.category.id);
@@ -178,7 +178,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingEditOptions(context: MarketplaceConnectionContext, externalId: string) {
-        return AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), async (baseUrl, token) => {
+        return AllegroAccessTokenProvider.withAccessToken(requireAllegroIntegrationId(context.integrationId), async (baseUrl, token) => {
             const offer = await AllegroOffersApiClient.getOffer(baseUrl, token, externalId);
             return loadAllegroEditorOptions(baseUrl, token, offer);
         });
@@ -225,7 +225,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
         }
         AllegroOffersAdapter.editingOffers.add(externalId);
         try {
-            return await AllegroAccessTokenProvider.withAccessToken(this.ensureIntegrationId(context.integrationId), async (baseUrl, token) =>
+            return await AllegroAccessTokenProvider.withAccessToken(requireAllegroIntegrationId(context.integrationId), async (baseUrl, token) =>
                 edit(baseUrl, token, await AllegroOffersApiClient.getOffer(baseUrl, token, externalId)));
         } finally {
             AllegroOffersAdapter.editingOffers.delete(externalId);
@@ -233,7 +233,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {
-        const integrationId = this.ensureIntegrationId(context.integrationId);
+        const integrationId = requireAllegroIntegrationId(context.integrationId);
         const query = AllegroOffersQuerySchema.parse(options);
         const page = await AllegroAccessTokenProvider.withAccessToken(integrationId, (baseUrl, accessToken) =>
             AllegroOffersApiClient.getOffers(baseUrl, accessToken, query),
@@ -252,12 +252,5 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
             totalCount: page.totalCount,
             nextOffset: page.count > 0 && nextOffset < page.totalCount ? nextOffset : null,
         };
-    }
-
-    private ensureIntegrationId(integrationId?: string) {
-        if (!integrationId) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Brak identyfikatora integracji Allegro.');
-        }
-        return integrationId;
     }
 }

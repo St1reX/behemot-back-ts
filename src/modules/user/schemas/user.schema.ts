@@ -1,7 +1,5 @@
 import { z } from 'zod';
-import { EmailSchema, IdParamsSchema, PasswordSchema, UsernameSchema, UuidSchema } from '../../../shared/schema/commonSchema';
-
-export const UserIdSchema = IdParamsSchema;
+import { EmailSchema, PasswordSchema, UsernameSchema, UuidSchema } from '../../../shared/schema/commonSchema';
 
 export const UpdateUserSchema = z.object({
     username: z.string().trim().pipe(UsernameSchema),

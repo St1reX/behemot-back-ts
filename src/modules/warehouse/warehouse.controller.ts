@@ -1,8 +1,8 @@
 import { NextFunction, Request, Response } from 'express';
+import { IdParamsSchema } from '../../shared/schema/commonSchema';
 import {
     CreateWarehouseSchema,
     UpdateWarehouseSchema,
-    WarehouseIdSchema,
 } from './schemas/warehouse.schema';
 import { DeleteWarehouseResponse, WarehouseResponse } from './types/warehouse.types';
 import { WarehouseService } from './warehouse.service';
@@ -29,7 +29,7 @@ export class WarehouseController {
         next: NextFunction,
     ) {
         try {
-            const { id: warehouseId } = WarehouseIdSchema.parse(req.params);
+            const { id: warehouseId } = IdParamsSchema.parse(req.params);
 
             const result = await WarehouseService.getWarehouse(warehouseId);
 
@@ -63,7 +63,7 @@ export class WarehouseController {
         next: NextFunction,
     ) {
         try {
-            const { id: warehouseId } = WarehouseIdSchema.parse(req.params);
+            const { id: warehouseId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateWarehouseSchema.parse(req.body);
 
             const result = await WarehouseService.updateWarehouse(warehouseId, validatedData);
@@ -81,7 +81,7 @@ export class WarehouseController {
         next: NextFunction,
     ) {
         try {
-            const { id: warehouseId } = WarehouseIdSchema.parse(req.params);
+            const { id: warehouseId } = IdParamsSchema.parse(req.params);
 
             const result = await WarehouseService.deleteWarehouse(warehouseId);
 

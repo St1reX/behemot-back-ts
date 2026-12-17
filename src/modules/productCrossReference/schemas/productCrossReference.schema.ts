@@ -1,7 +1,5 @@
 import { z } from 'zod';
-import { IdParamsSchema, UuidSchema } from '../../../shared/schema/commonSchema';
-
-export const ProductCrossReferenceIdSchema = IdParamsSchema;
+import { UuidSchema } from '../../../shared/schema/commonSchema';
 
 export const CreateProductCrossReferenceSchema = z.object({
     productId: UuidSchema,

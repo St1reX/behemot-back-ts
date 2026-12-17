@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IdParamsSchema, UuidSchema } from '../../../shared/schema/commonSchema';
+import { UuidSchema } from '../../../shared/schema/commonSchema';
 import { ProductSide } from '@prisma/client';
 import { ProductFitmentFieldsSchema } from '../../productFitment/schemas/productFitment.schema';
 import { MarketplaceListingDraftSettingsSchema } from '../../marketplaceIntegrations/offers/schemas/offersUpdate.schema';
@@ -8,8 +8,6 @@ const decimalSchema = z.number().nonnegative().max(9999.99).multipleOf(0.01);
 const dimensionSchema = decimalSchema.positive();
 const weightSchema = z.number().positive().max(9999.999).multipleOf(0.001);
 const imageUrlSchema = z.string().url().refine((url) => /^https?:\/\//i.test(url), 'Użyj adresu HTTP lub HTTPS.');
-
-export const ProductIdSchema = IdParamsSchema;
 
 export const CreateProductSchema = z.object({
     isManagedByBehemot: z.boolean().optional(),

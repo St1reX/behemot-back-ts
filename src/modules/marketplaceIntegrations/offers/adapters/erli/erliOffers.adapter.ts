@@ -1,8 +1,7 @@
-import { IntegrationEnvironment } from '@prisma/client';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
-import { ErliConnectionSchema } from '../../../providers/erli/erliConnection.schema';
+import { requireErliConnection } from '../../../providers/erli/erliConnection';
 import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
 import type { MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
@@ -18,7 +17,7 @@ const confirmationIntervalMs = 3_000;
 
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         const externalId = listing.externalId ?? `behemot-${listing.id}`;
         const read = () => ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId).catch((error: unknown) => {
             if (error instanceof AppError && error.statusCode === 404) return null;
@@ -48,7 +47,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
 
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
         if (draft.defaults.channel !== 'ERLI') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia ERLI.');
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         const externalId = `behemot-${draft.id}`;
         const existing = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId).catch((error: unknown) => {
             if (error instanceof AppError && error.statusCode === 404) return null;
@@ -108,7 +107,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingCreationCategories(context: MarketplaceConnectionContext, { cursor, includeBranches }: MarketplaceListingCategoriesQuery) {
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         const limit = 50;
         const page = await ErliOffersApiClient.listCategories(baseUrl, apiKey, limit, cursor);
         const lastId = page.at(-1)?.id;
@@ -131,7 +130,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         if (!/^[1-9]\d*$/.test(categoryId) || !Number.isSafeInteger(id)) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowa kategoria ERLI.');
         }
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         const { attributes, dictionaries } = await ErliOffersApiClient.getCategoryAttributes(baseUrl, apiKey, id);
         const dictionaryById = new Map(dictionaries.map((item) => [item.id, item]));
         return {
@@ -144,12 +143,12 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     getListingShippingRates(context: MarketplaceConnectionContext) {
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         return ErliOffersApiClient.listShippingRates(baseUrl, apiKey);
     }
 
     async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         const targetStatus = status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE';
         const current = await this.getListingPublication(context, externalId);
         if (current.publicationStatus === 'ENDED') {
@@ -168,24 +167,24 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPublication> {
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
         return { publicationStatus: mapErliPublicationStatus(offer), operationId: null, retryAfterMs: 0, error: null };
     }
 
     async getListingPreview(context: MarketplaceConnectionContext, externalId: string) {
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         return mapErliOfferPreview(await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId));
     }
 
     async getListingDetails(context: MarketplaceConnectionContext, externalId: string) {
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
         return mapErliOfferDetails(offer);
     }
 
     async getListingEditOptions(context: MarketplaceConnectionContext, externalId: string) {
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
         if (offer.archived || offer.frozen?.externalAttributes) {
             return mapErliListingEditOptions(offer, null, null);
@@ -200,7 +199,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate) {
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         const parameters = input.erli?.parameters;
         const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
         const offerPatch = buildErliOfferPatch(offer, input);
@@ -235,7 +234,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {
-        const { baseUrl, apiKey } = this.ensureConnectionConfiguration(context);
+        const { baseUrl, apiKey } = requireErliConnection(context);
         const query = ErliOffersQuerySchema.parse(options);
         const offers = await ErliOffersApiClient.getOffers(baseUrl, apiKey, query);
 
@@ -261,19 +260,5 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
             totalCount: null,
             nextOffset: hasNextPage ? lastMarketplaceId : null,
         };
-    }
-
-    private ensureConnectionConfiguration(context: MarketplaceConnectionContext) {
-        if (!context.apiKey) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma zapisanego tokenu API ERLI.');
-        }
-        if (context.environment !== IntegrationEnvironment.PRODUCTION) {
-            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Środowisko testowe ERLI nie jest jeszcze obsługiwane.');
-        }
-        const parsed = ErliConnectionSchema.safeParse({ baseUrl: context.baseUrl, apiKey: context.apiKey });
-        if (!parsed.success) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Integracja nie ma poprawnego adresu API lub tokenu API ERLI.');
-        }
-        return parsed.data;
     }
 }
