@@ -13,7 +13,7 @@ import { ProductRepository } from '../../repositories/productRepository';
 import type { ProductListingDraftJobData } from '../../types/product.types';
 
 async function processListingDraft(job: Job<ProductListingDraftJobData>) {
-    const { listingId, productId, fitmentId, settings, includePhotosInDescription, emagTranslations, requestedByUserId } = job.data;
+    const { listingId, productId, fitmentId, settings, emagTranslations, requestedByUserId } = job.data;
     try {
         const product = await ProductRepository.findById(productId);
         const listing = product?.externalListings.find(({ id }) => id === listingId);
@@ -33,6 +33,8 @@ async function processListingDraft(job: Job<ProductListingDraftJobData>) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Tworzenie szkiców tego kanału nie jest dostępne.');
         }
         const defaults = await MarketplaceAccountsService.getPublicationDefaults(integration.id);
+        const includePhotosInDescription = (listing.channel === 'ALLEGRO' || listing.channel === 'ERLI')
+            && (product.includePhotosInDescription ?? job.data.includePhotosInDescription);
         const draft = await adapter.createListingDraft(buildMarketplaceConnectionContext(integration), {
             id: listingId, settings, defaults, title, description, sku: product.sku, ean: product.ean,
             producer: product.producer.name, grossPrice: product.price.toString(), quantity: product.quantity,

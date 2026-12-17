@@ -47,6 +47,7 @@ const docs = createCrudDocs({
   properties: {
     ...fields,
     ean: { ...fields.ean, nullable: true },
+    includePhotosInDescription: { type: 'boolean', nullable: true },
     isLegacy: { type: 'boolean', readOnly: true, description: 'Imported product origin. Retained after panel edits.' },
     contentVersion: { type: 'integer', minimum: 0, readOnly: true },
     quantity: { type: 'integer', minimum: 0, nullable: true },
@@ -70,7 +71,7 @@ const docs = createCrudDocs({
       lastSyncedAt: { ...text, format: 'date-time', nullable: true }, lastError: { ...text, nullable: true },
     }) },
   },
-  description: 'The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Editing a product does not enqueue marketplace updates. A product and its fitments may have multiple external listings on the same integration account and channel. Each external offer identity is unique within its integration account.',
+  description: 'The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Existing vehicle assignments on Behemot-managed non-legacy products must be retained. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Editing a product does not enqueue marketplace updates. A product and its fitments may have multiple external listings on the same integration account and channel. Each external offer identity is unique within its integration account.',
   deleteDescription: 'Archives linked ERLI offers, deactivates linked eMAG offers and permanently deletes linked offers on other marketplaces before soft-deleting the product and its local relations. Confirmed outcomes are saved locally as they happen, including when a later operation fails. A retry rechecks the remaining links. Returns a conflict for imported products (isLegacy), if an offer is still syncing or if the marketplace operation cannot be confirmed. Processing linked offers also requires the integration update privilege.',
 });
 
@@ -101,18 +102,19 @@ docs.schemas.EmagListingTranslations = object({
   RO: translatedListing, HU: translatedListing, BG: translatedListing,
 });
 const listingCreation = object({
-  includePhotosInDescription: { type: 'boolean' },
+  includePhotosInDescription: { type: 'boolean', deprecated: true },
   integrations: { type: 'array', minItems: 1, items: draftSettings },
   emagTranslations: { type: 'array', minItems: 1, items: object({
     carModelId: uuid, carGenerationId: { ...uuid, nullable: true },
     translations: ref('EmagListingTranslations'),
   }) },
 });
-listingCreation.required = ['includePhotosInDescription', 'integrations'];
+listingCreation.required = ['integrations'];
 docs.schemas.ProductCreateInput = {
   ...body,
   properties: {
     ...body.properties,
+    includePhotosInDescription: { type: 'boolean', description: 'Include product photos in Allegro and ERLI listing descriptions.' },
     quantity: { type: 'integer', minimum: 0, maximum: 2147483647 },
     listingCreation,
   },
@@ -163,7 +165,7 @@ docs.paths['/product/preview'] = {
     tags: ['Products'],
     security: [{ cookieAuth: [] }],
     summary: 'Preview an offer for a new product',
-    description: 'Requires PRODUCT:CREATE and PRODUCT_LISTING_TEMPLATE:READ. Renders a saved template with draft catalogue data and one vehicle fitment. No product or offer is created.',
+    description: 'Requires PRODUCT:CREATE or PRODUCT:UPDATE, plus PRODUCT_LISTING_TEMPLATE:READ. Renders a saved template with draft catalogue data and one vehicle fitment. No product or offer is created.',
     requestBody: { required: true, content: json(ref('ProductListingPreviewInput')) },
     responses: { ...errors, 200: response('Rendered listing content.', object({ title: text, summary: text, description: text })) },
   },

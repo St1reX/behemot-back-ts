@@ -317,6 +317,7 @@ model Product {
 
   imagesUrls            String[]
   descriptionImagesUrls String[]
+  includePhotosInDescription Boolean?
   price                 Decimal? @db.Decimal(6, 2)
   quantity              Int?
 

@@ -13,6 +13,7 @@ export interface ProductResponse {
     listingContentError: string | null;
     imagesUrls: string[];
     descriptionImagesUrls: string[];
+    includePhotosInDescription: boolean | null;
     price: Prisma.Decimal | null;
     quantity: number | null;
     customName: string | null;
@@ -101,7 +102,7 @@ export interface ProductListingDraftJobData {
     fitmentId: string;
     requestedByUserId?: string;
     settings: MarketplaceListingDraftSettings;
-    includePhotosInDescription: boolean;
+    includePhotosInDescription?: boolean;
     emagTranslations?: EmagListingTranslations;
     submissionStarted?: boolean;
 }

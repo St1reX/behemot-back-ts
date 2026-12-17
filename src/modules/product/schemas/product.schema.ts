@@ -12,6 +12,7 @@ const imageUrlSchema = z.string().url().refine((url) => /^https?:\/\//i.test(url
 
 export const CreateProductSchema = z.object({
     isManagedByBehemot: z.boolean().optional(),
+    includePhotosInDescription: z.boolean().optional(),
     imagesUrls: z.array(imageUrlSchema),
     descriptionImagesUrls: z.array(imageUrlSchema),
     price: decimalSchema,
@@ -68,12 +69,12 @@ export const PreviewProductListingSchema = CreateProductSchema.pick({
 
 export type PreviewProductListingDTO = z.infer<typeof PreviewProductListingSchema>;
 
-export const UpdateProductSchema = CreateProductSchema.omit({ quantity: true });
+export const UpdateProductSchema = CreateProductSchema.omit({ quantity: true, includePhotosInDescription: true });
 
 export type UpdateProductDTO = z.infer<typeof UpdateProductSchema>;
 
 const ProductListingCreationSchema = z.object({
-    includePhotosInDescription: z.boolean(),
+    includePhotosInDescription: z.boolean().optional(),
     emagTranslations: z.array(PreviewProductListingSchema.pick({ carModelId: true, carGenerationId: true }).extend({
         translations: EmagListingTranslationsSchema,
     }).strict()).min(1).optional(),
@@ -127,7 +128,7 @@ export const UpdateProductDetailsSchema = CreateProductSchema.pick({
 export type UpdateProductDetailsDTO = z.infer<typeof UpdateProductDetailsSchema>;
 
 // Internal import contract; it is deliberately not exposed by product routes.
-export const ImportProductSchema = CreateProductSchema.omit({ isManagedByBehemot: true }).extend({
+export const ImportProductSchema = CreateProductSchema.omit({ isManagedByBehemot: true, includePhotosInDescription: true }).extend({
     price: decimalSchema.nullable().default(null),
     quantity: z.number().int().nonnegative().nullable().default(null),
     side: z.nativeEnum(ProductSide).nullable().default(null),

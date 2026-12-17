@@ -123,6 +123,7 @@ export class ProductService {
         const uploaded = await storeProductImages(files, productData.sku);
         const { product: createdProduct, drafts } = await ProductRepository.create({
             ...productData,
+            includePhotosInDescription: productData.includePhotosInDescription ?? listingCreation?.includePhotosInDescription,
             imagesUrls: [...productData.imagesUrls, ...uploaded.imagesUrls],
             descriptionImagesUrls: [...productData.descriptionImagesUrls, ...uploaded.descriptionImagesUrls],
         }, integrations);
@@ -138,7 +139,7 @@ export class ProductService {
                     )?.translations : undefined;
                     return {
                         listingId: id, productId, fitmentId: productFitmentId, requestedByUserId: actor?.userId,
-                        settings: listingSettings, includePhotosInDescription: listingCreation.includePhotosInDescription,
+                        settings: listingSettings,
                         emagTranslations: translations,
                     };
                 }));

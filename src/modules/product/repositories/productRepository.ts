@@ -14,6 +14,7 @@ const productSelect = {
     contentVersion: true,
     imagesUrls: true,
     descriptionImagesUrls: true,
+    includePhotosInDescription: true,
     price: true,
     quantity: true,
     customName: true,
@@ -217,11 +218,23 @@ export class ProductRepository {
             await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${productId} FOR UPDATE`;
             if (productFitments !== undefined) {
                 const fitments = await validateProductFitments(tx, productFitments);
-                const existing = await tx.productFitment.findMany({ where: { productId, deletedAt: null }, select: { id: true } });
+                const existing = await tx.productFitment.findMany({
+                    where: { productId, deletedAt: null },
+                    select: { id: true, carBrandId: true, carModelId: true, carGenerationId: true },
+                });
                 if (fitments.some((fitment) => fitment.id && !existing.some((item) => item.id === fitment.id))) {
                     throw new AppError(ErrorNames.CONFLICT, 409, 'Dopasowanie nie należy do produktu lub zostało usunięte. Odśwież dane.');
                 }
                 const removedIds = existing.filter((item) => !fitments.some((fitment) => fitment.id === item.id)).map((item) => item.id);
+                const replaced = existing.some((item) => fitments.some((fitment) => fitment.id === item.id && (
+                    fitment.carBrandId !== item.carBrandId || fitment.carModelId !== item.carModelId || fitment.carGenerationId !== item.carGenerationId
+                )));
+                if (removedIds.length > 0 || replaced) {
+                    const product = await tx.product.findUniqueOrThrow({ where: { id: productId }, select: { isLegacy: true, isManagedByBehemot: true } });
+                    if (product.isManagedByBehemot && !product.isLegacy) {
+                        throw new AppError(ErrorNames.CONFLICT, 409, 'W edycji produktu zarządzanego przez Behemota można tylko dodawać dopasowania. Odśwież dane.');
+                    }
+                }
                 const linked = await tx.productExternalListingFitment.count({ where: {
                     productFitmentId: { in: removedIds }, deletedAt: null, externalListing: { deletedAt: null },
                 } });
