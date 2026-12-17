@@ -14,7 +14,7 @@ export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
     createListingDraft?(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult>;
     prepareListingDeletion?(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion>;
-    getListingDetails?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingDetails>;
+    getListingDetails?(context: MarketplaceConnectionContext, externalId: string, translate?: boolean): Promise<MarketplaceListingDetails>;
     getListingPreview?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPreview>;
     getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string):
         Promise<PrestashopListingEditOptions | AllegroListingEditOptions | ErliListingEditOptions | EmagListingEditOptions>;

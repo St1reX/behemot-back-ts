@@ -6,6 +6,10 @@ export const MarketplaceListingParamsSchema = z.object({
     listingId: UuidSchema,
 });
 
+export const MarketplaceListingDetailsQuerySchema = z.object({
+    translate: z.literal('true').transform(() => true).optional(),
+});
+
 export const MarketplaceListingsMergeParamsSchema = z.object({ id: UuidSchema, productId: UuidSchema });
 
 export const MarketplaceListingsMergeSchema = z.object({

@@ -7,7 +7,7 @@ import { deleteUploadedFiles, toUploadedFile } from '../../../config/multer';
 import { IdParamsSchema } from '../../../shared/schema/commonSchema';
 import {
     MarketplaceListingCategoriesQuerySchema, MarketplaceListingCategorySearchQuerySchema, MarketplaceListingCreationCategoriesQuerySchema, MarketplaceListingCreationCategoryParamsSchema,
-    MarketplaceListingCreationParametersQuerySchema, MarketplaceListingImageParamsSchema, MarketplaceListingParamsSchema, MarketplaceListingPublicationSchema,
+    MarketplaceListingCreationParametersQuerySchema, MarketplaceListingDetailsQuerySchema, MarketplaceListingImageParamsSchema, MarketplaceListingParamsSchema, MarketplaceListingPublicationSchema,
     MarketplaceListingsMergeParamsSchema, MarketplaceListingsMergeSchema, MarketplacePublicationQuerySchema,
 } from './schemas/offers.schema';
 import { MarketplaceListingUpdateSchema } from './schemas/offersUpdate.schema';
@@ -122,7 +122,8 @@ export class MarketplaceOffersController {
     static async getListingDetails(req: Request, res: Response, next: NextFunction) {
         try {
             const { id, listingId } = MarketplaceListingParamsSchema.parse(req.params);
-            const details = await MarketplaceOffersService.getListingDetails(id, listingId);
+            const { translate } = MarketplaceListingDetailsQuerySchema.parse(req.query);
+            const details = await MarketplaceOffersService.getListingDetails(id, listingId, translate);
             res.setHeader('Cache-Control', 'no-store');
             res.status(200).json(details);
         } catch (error) {

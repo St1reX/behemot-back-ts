@@ -74,6 +74,7 @@ const erliChangesSchema = z.object({
 
 const emagChangesSchema = z.object({
     version: z.string().regex(/^[a-f0-9]{64}$/),
+    contentInPolish: z.boolean().optional(),
     title: z.string().trim().min(1).max(255).optional(),
     description: z.string().trim().min(1).max(1_000_000).optional(),
     gallery: z.array(z.string().trim().url().max(1024).refine((value) => /^https?:\/\//i.test(value))).min(1).max(100).optional(),

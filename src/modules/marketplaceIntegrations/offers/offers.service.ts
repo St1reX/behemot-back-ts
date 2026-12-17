@@ -163,12 +163,12 @@ export class MarketplaceOffersService {
         return { ...preview, images: preview.images.slice(0, 1) };
     }
 
-    static async getListingDetails(integrationId: string, listingId: string) {
+    static async getListingDetails(integrationId: string, listingId: string, translate?: boolean) {
         const { externalId, integration, adapter } = await this.loadLinkedOffer(integrationId, listingId);
         if (!adapter.getListingDetails) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Podgląd ofert tego kanału nie jest jeszcze obsługiwany.');
         }
-        return adapter.getListingDetails(buildMarketplaceConnectionContext(integration), externalId);
+        return adapter.getListingDetails(buildMarketplaceConnectionContext(integration), externalId, translate);
     }
 
     static async getListingEditOptions(integrationId: string, listingId: string) {

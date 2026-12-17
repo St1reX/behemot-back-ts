@@ -187,7 +187,9 @@ module.exports = {
                     description: text,
                     images: { ...textArray, nullable: true, description: 'Public image URLs with the main image first.' },
                     canLoadParameters: { type: 'boolean', description: 'Parameters are available via edit-options/features.' },
+                    contentInPolish: { type: 'boolean', description: 'Title and description are available in Polish.' },
                 }),
+                required: ['version', 'title', 'description', 'images', 'canLoadParameters'],
                 nullable: true,
             },
             warnings: textArray,
@@ -198,6 +200,7 @@ module.exports = {
             parameters: { type: 'array', items: object({
                 id: numericId, tag: nullableText, name: text, required: { type: 'boolean' }, editable: { type: 'boolean' },
                 values: textArray, dictionary: textArray, allowCustomValues: { type: 'boolean' },
+                valueLabels: { type: 'object', additionalProperties: text, description: 'Polish display labels keyed by the original eMAG values.' },
                 multiple: { type: 'boolean' }, numeric: { type: 'boolean' },
             }) },
             warnings: textArray,
@@ -345,7 +348,10 @@ module.exports = {
                 tags: ['MarketplaceIntegrations'], summary: 'Read linked marketplace offer details',
                 description: 'Requires INTEGRATION:READ and PRODUCT:READ. listingId is the local ProductExternalListing UUID belonging to this integration and an active local product. Reads the saved remote offer ID through the account adapter, without storing offer content or modifying products and listings. Allegro reads its product offer and category using OAuth. ERLI reads GET /products/{externalId} on the base market, converts integer prices from minor currency units, and displays categories, attributes and purchase restrictions. PrestaShop reads GET /products/{id}?output_format=JSON&id_shop={shopId}, uses the first non-empty name translation consistently across localized fields, and enriches it with category, base-product stock and feature dictionaries. The base stock ID comes from shop-scoped product associations. Additional GET permissions are required for categories, stock_availables, product_features and product_feature_values. Enrichment errors become preview warnings. Product image URLs use the public img/p directory; API keys are never sent to the browser. The PrestaShop preview shows the base price including 23% VAT in the shop currency. No currency code is invented. Returns a common read-only preview with sanitized descriptions, images, parameters and additional information. eMAG reads POST /product_offer/read with the saved seller offer id as a top-level filter and verifies that exactly the requested offer is returned. POST /category/read supplies category and characteristic names. Category enrichment failures become warnings. The preview shows seller-owned content, which may differ from the public eMAG catalogue. POST /vat/read supplies market-specific fractional rates matched by vat_id. Gross price is calculated from sale_price with decimal arithmetic and rounded half-up to two decimals, in the returned currency. VAT is not inferred from country or currency; an unknown or unavailable rate leaves the gross price unavailable with an explicit warning. Category and VAT enrichment run concurrently within the existing detail timeout. Missing description or images mean seller content was not returned by the API, not that the public catalogue has no content. estimated_stock is preferred over general_stock, without guessing stock when both are absent. Images are ordered by display_type and deduplicated by URL. Existing eMAG read retries apply; the frontend detail request timeout is 120 seconds to cover both bounded retry sequences. Cache-Control: no-store.',
                 security: [{ cookieAuth: [] }],
-                parameters: ['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
+                parameters: [
+                    ...['id', 'listingId'].map((name) => ({ name, in: 'path', required: true, schema: uuid })),
+                    { name: 'translate', in: 'query', schema: { type: 'string', enum: ['true'] }, description: 'Show a machine-translated eMAG offer in Polish.' },
+                ],
                 responses: {
                     200: { description: 'Current offer preview.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceListingDetails' } } } },
                     400: { description: 'Integration is disabled or offer details are not supported by this channel.' },
@@ -421,6 +427,7 @@ module.exports = {
                             description: 'Use the documentation version from edit-options and send changed fields only. When handling time cannot be read from eMAG, the save uses same-day dispatch (0 days) for warehouse 1.',
                             properties: {
                                 version,
+                                contentInPolish: { type: 'boolean', description: 'Translate changed Polish title or description to the account market language before saving.' },
                                 title: { ...text, minLength: 1, maxLength: 255 },
                                 description: { ...text, minLength: 1, maxLength: 1000000, description: 'HTML product description.' },
                                 gallery: {

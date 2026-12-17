@@ -3,6 +3,7 @@ import { AppError, ErrorNames } from '../../../../../../errors/errorHandler';
 import { hasListingText, sanitizeListingHtml } from '../../../../../productListingTemplate/utils/rendering/listingHtml';
 import type { EmagDocumentationUpdate } from '../../../types/offers.request.types';
 import type { EmagListingEditOptions, EmagListingParameter } from '../../../types/offers.response.types';
+import { emagMarketLanguages, translateEmagContent } from '../emagOfferTranslations';
 import { emagWarehouseId, type EmagOfferCategory, type EmagOfferDetails, type EmagOfferPatch, type EmagProductSave } from '../emagOffers.schema';
 import { getEmagCurrencyType, getEmagOfferStock, type EmagMarket } from './emagOfferUpdate';
 
@@ -83,10 +84,10 @@ export function getEmagDocumentationOptions(offer: EmagOfferDetails): NonNullabl
     };
 }
 
-export function buildEmagProductSave(
+export async function buildEmagProductSave(
     offer: EmagOfferDetails, category: EmagOfferCategory | null, input: EmagDocumentationUpdate, sales: EmagOfferPatch, market: EmagMarket,
     incompleteDictionary = false,
-): EmagProductSave | null {
+): Promise<EmagProductSave | null> {
     const current = getEmagDocumentationOfferData(offer, market);
     if (!current.data) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, current.error);
     const options = getEmagDocumentationOptions(offer);
@@ -94,8 +95,27 @@ export function buildEmagProductSave(
         throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Dokumentacja produktu zmieniła się w eMAG. Otwórz edytor ponownie.');
     }
 
-    const { title, description, gallery, parameters } = input;
+    const { contentInPolish, gallery, parameters } = input;
+    let { title, description } = input;
     const documentation: Partial<EmagProductSave> = {};
+    if (contentInPolish && (title !== undefined || description !== undefined)) {
+        const marketLanguage = emagMarketLanguages[market];
+        const target = marketLanguage.slice(0, 2);
+        const source = (offer.source_language ?? marketLanguage).slice(0, 2);
+        const [edited, existing] = await Promise.all([
+            translateEmagContent({ title, description }, 'pl', target),
+            translateEmagContent({
+                title: source !== target && title === undefined ? options.title || undefined : undefined,
+                description: source !== target && description === undefined ? options.description || undefined : undefined,
+            }, source, target),
+        ]);
+        title = edited.title ?? existing.title;
+        description = edited.description ?? existing.description;
+        if (offer.source_language !== marketLanguage) documentation.source_language = marketLanguage;
+    }
+    if ((title?.length ?? 0) > 255 || (description?.length ?? 0) > 1_000_000) {
+        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Po tłumaczeniu tytuł eMAG może mieć najwyżej 255 znaków, a opis 1 000 000 znaków.');
+    }
     if (title !== undefined && title !== options.title) documentation.name = title;
     if (description !== undefined) {
         const html = sanitizeListingHtml(description, true, ['h1']);

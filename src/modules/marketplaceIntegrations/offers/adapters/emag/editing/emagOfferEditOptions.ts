@@ -3,6 +3,7 @@ import type { EmagConnectionSchema } from '../../../../providers/emag/emagConnec
 import type { EmagListingEditOptions } from '../../../types/offers.response.types';
 import { EmagOffersApiClient } from '../emagOffers.apiClient';
 import type { EmagOfferDetails } from '../emagOffers.schema';
+import { emagMarketLanguages, translateEmagContent } from '../emagOfferTranslations';
 import { getEmagDocumentationOfferData, getEmagDocumentationOptions } from './emagOfferDocumentation';
 import { getEmagOfferEditOptions } from './emagOfferUpdate';
 
@@ -46,5 +47,15 @@ export async function loadEmagEditorOptions(
     if (!documentation.canLoadParameters) {
         options.warnings.push('eMAG nie udostępnił definicji kategorii lub aktualnych wartości potrzebnych do edycji parametrów.');
     }
-    return { ...options, documentation };
+    try {
+        const source = (offer.source_language ?? emagMarketLanguages[market]).slice(0, 2);
+        const { title, description } = await translateEmagContent(documentation, source, 'pl', AbortSignal.timeout(30_000));
+        return { ...options, documentation: {
+            ...documentation, title: title ?? documentation.title, description: description ?? documentation.description, contentInPolish: true,
+        } };
+    } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+        options.warnings.push('Nie udało się przetłumaczyć tytułu i opisu. Edytor pokazuje treść w języku oferty.');
+        return { ...options, documentation };
+    }
 }

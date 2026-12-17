@@ -227,6 +227,9 @@ export class ProductService {
 
     private static async deleteProductWithListings(productId: string, canDeleteExternalListings: boolean): Promise<DeleteProductResponse> {
         const existingProduct = await this.getProduct(productId);
+        if (existingProduct.isLegacy) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Nie można usunąć produktu zaimportowanego z innego systemu.');
+        }
         const listings = existingProduct.externalListings;
         if (listings.length && !canDeleteExternalListings) {
             throw new AppError(ErrorNames.FORBIDDEN, 403, 'Usunięcie powiązanych ofert wymaga uprawnień do edycji integracji.');
