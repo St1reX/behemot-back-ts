@@ -196,7 +196,7 @@
             "schema": {
               "type": "string",
               "enum": [
-                "AUDIT_LOG",
+                "INTEGRATION",
                 "USER",
                 "REGISTRATION_TOKEN",
                 "ROLE",

@@ -2049,119 +2049,6 @@
             "name": "marketplace-integrations",
             "item": [
                 {
-                    "name": "GET /marketplace-integrations/allegro/configuration",
-                    "request": {
-                        "method": "GET",
-                        "header": [],
-                        "url": {
-                            "raw": "{{baseUrl}}/marketplace-integrations/allegro/configuration",
-                            "host": [
-                                "{{baseUrl}}"
-                            ],
-                            "path": [
-                                "marketplace-integrations",
-                                "allegro",
-                                "configuration"
-                            ],
-                            "variable": []
-                        },
-                        "auth": {
-                            "type": "noauth"
-                        }
-                    },
-                    "response": [],
-                    "event": [
-                        {
-                            "listen": "test",
-                            "script": {
-                                "type": "text/javascript",
-                                "exec": [
-                                    "pm.test('Response status is successful', function () {",
-                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
-                                    "});"
-                                ]
-                            }
-                        }
-                    ]
-                },
-                {
-                    "name": "POST /marketplace-integrations/allegro/authorize",
-                    "request": {
-                        "method": "POST",
-                        "header": [],
-                        "url": {
-                            "raw": "{{baseUrl}}/marketplace-integrations/allegro/authorize",
-                            "host": [
-                                "{{baseUrl}}"
-                            ],
-                            "path": [
-                                "marketplace-integrations",
-                                "allegro",
-                                "authorize"
-                            ],
-                            "variable": []
-                        },
-                        "auth": {
-                            "type": "noauth"
-                        }
-                    },
-                    "response": [],
-                    "event": [
-                        {
-                            "listen": "test",
-                            "script": {
-                                "type": "text/javascript",
-                                "exec": [
-                                    "pm.test('Response status is successful', function () {",
-                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
-                                    "});"
-                                ]
-                            }
-                        }
-                    ]
-                },
-                {
-                    "name": "GET /marketplace-integrations/allegro/callback",
-                    "request": {
-                        "method": "GET",
-                        "header": [],
-                        "url": {
-                            "raw": "{{baseUrl}}/marketplace-integrations/allegro/callback",
-                            "host": [
-                                "{{baseUrl}}"
-                            ],
-                            "path": [
-                                "marketplace-integrations",
-                                "allegro",
-                                "callback"
-                            ],
-                            "variable": []
-                        },
-                        "auth": {
-                            "type": "noauth"
-                        }
-                    },
-                    "response": [],
-                    "event": [
-                        {
-                            "listen": "test",
-                            "script": {
-                                "type": "text/javascript",
-                                "exec": [
-                                    "pm.test('Response status is successful', function () {",
-                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
-                                    "});"
-                                ]
-                            }
-                        }
-                    ]
-                }
-            ]
-        },
-        {
-            "name": "marketplace-integrations",
-            "item": [
-                {
                     "name": "GET /marketplace-integrations",
                     "request": {
                         "method": "GET",
@@ -2175,6 +2062,129 @@
                                 "marketplace-integrations"
                             ],
                             "variable": []
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/:id/publication-defaults",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/publication-defaults",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "publication-defaults"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "PATCH /marketplace-integrations/:id/publication-defaults",
+                    "request": {
+                        "method": "PATCH",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/publication-defaults",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "publication-defaults"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/:id/publication-options",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/publication-options",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "publication-options"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                }
+                            ]
                         },
                         "auth": {
                             "type": "noauth"
@@ -2293,6 +2303,854 @@
                             "variable": [
                                 {
                                     "key": "id",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/allegro/configuration",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/allegro/configuration",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "allegro",
+                                "configuration"
+                            ],
+                            "variable": []
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /marketplace-integrations/allegro/authorize",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/allegro/authorize",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "allegro",
+                                "authorize"
+                            ],
+                            "variable": []
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/allegro/callback",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/allegro/callback",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "allegro",
+                                "callback"
+                            ],
+                            "variable": []
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /marketplace-integrations/:id/listings/synchronize",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listings/synchronize",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listings",
+                                "synchronize"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/:id/listing-options/categories",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listing-options/categories",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listing-options",
+                                "categories"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/:id/listing-options/categories/search",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listing-options/categories/search",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listing-options",
+                                "categories",
+                                "search"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/:id/listing-options/categories/:categoryId/parameters",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listing-options/categories/{{categoryId}}/parameters",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listing-options",
+                                "categories",
+                                "{{categoryId}}",
+                                "parameters"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "categoryId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/:id/listing-options/shipping-rates",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listing-options/shipping-rates",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listing-options",
+                                "shipping-rates"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /marketplace-integrations/:id/products/:productId/listings/merge",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/products/{{productId}}/listings/merge",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "products",
+                                "{{productId}}",
+                                "listings",
+                                "merge"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "productId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/:id/listings/:listingId/publication",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listings/{{listingId}}/publication",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listings",
+                                "{{listingId}}",
+                                "publication"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "listingId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "PATCH /marketplace-integrations/:id/listings/:listingId/publication",
+                    "request": {
+                        "method": "PATCH",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listings/{{listingId}}/publication",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listings",
+                                "{{listingId}}",
+                                "publication"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "listingId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/:id/listings/:listingId/preview",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listings/{{listingId}}/preview",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listings",
+                                "{{listingId}}",
+                                "preview"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "listingId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/:id/listings/:listingId",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listings/{{listingId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listings",
+                                "{{listingId}}"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "listingId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/:id/listings/:listingId/edit-options",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listings/{{listingId}}/edit-options",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listings",
+                                "{{listingId}}",
+                                "edit-options"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "listingId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/:id/listings/:listingId/edit-options/categories",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listings/{{listingId}}/edit-options/categories",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listings",
+                                "{{listingId}}",
+                                "edit-options",
+                                "categories"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "listingId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /marketplace-integrations/:id/listings/:listingId/edit-options/features",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listings/{{listingId}}/edit-options/features",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listings",
+                                "{{listingId}}",
+                                "edit-options",
+                                "features"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "listingId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "PATCH /marketplace-integrations/:id/listings/:listingId",
+                    "request": {
+                        "method": "PATCH",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listings/{{listingId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listings",
+                                "{{listingId}}"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "listingId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /marketplace-integrations/:id/listings/:listingId/images",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listings/{{listingId}}/images",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listings",
+                                "{{listingId}}",
+                                "images"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "listingId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "DELETE /marketplace-integrations/:id/listings/:listingId/images/:imageId",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/marketplace-integrations/{{id}}/listings/{{listingId}}/images/{{imageId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "marketplace-integrations",
+                                "{{id}}",
+                                "listings",
+                                "{{listingId}}",
+                                "images",
+                                "{{imageId}}"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "id",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "listingId",
+                                    "value": ""
+                                },
+                                {
+                                    "key": "imageId",
                                     "value": ""
                                 }
                             ]
@@ -3384,6 +4242,55 @@
                     ]
                 },
                 {
+                    "name": "POST /product/preview",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/product/preview",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "product",
+                                "preview"
+                            ],
+                            "variable": []
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"imagesUrls\": [\n        \"https://example.com/product.jpg\"\n    ],\n    \"descriptionImagesUrls\": [],\n    \"price\": 34.99,\n    \"quantity\": 24,\n    \"customName\": \"Boll beige polyurethane adhesive and sealant 310 ml\",\n    \"internalNote\": \"Example shop product without vehicle fitment\",\n    \"side\": \"NONE\",\n    \"weight\": 0.45,\n    \"length\": 23.5,\n    \"width\": 5,\n    \"height\": 5,\n    \"sku\": \"BOLL-SEALANT-BEIGE-310\",\n    \"ean\": \"5907588405797\",\n    \"oem\": [\n        \"BOLL-007006\"\n    ],\n    \"warehouseLocation\": \"A-01-02\",\n    \"warehouseId\": \"{{warehouseId}}\",\n    \"listingTemplateId\": \"{{productListingTemplateId}}\",\n    \"departmentId\": \"{{departmentId}}\",\n    \"producerId\": \"{{producerId}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
                     "name": "POST /product",
                     "request": {
                         "method": "POST",
@@ -3440,6 +4347,60 @@
                     "name": "PUT /product/:id",
                     "request": {
                         "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/product/{{productId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "product",
+                                "{{productId}}"
+                            ],
+                            "variable": [
+                                {
+                                    "key": "productId",
+                                    "value": ""
+                                }
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"imagesUrls\": [\n        \"https://example.com/product.jpg\"\n    ],\n    \"descriptionImagesUrls\": [],\n    \"price\": 34.99,\n    \"quantity\": 24,\n    \"customName\": \"Boll beige polyurethane adhesive and sealant 310 ml\",\n    \"internalNote\": \"Example shop product without vehicle fitment\",\n    \"side\": \"NONE\",\n    \"weight\": 0.45,\n    \"length\": 23.5,\n    \"width\": 5,\n    \"height\": 5,\n    \"sku\": \"BOLL-SEALANT-BEIGE-310\",\n    \"ean\": \"5907588405797\",\n    \"oem\": [\n        \"BOLL-007006\"\n    ],\n    \"warehouseLocation\": \"A-01-02\",\n    \"warehouseId\": \"{{warehouseId}}\",\n    \"listingTemplateId\": \"{{productListingTemplateId}}\",\n    \"departmentId\": \"{{departmentId}}\",\n    \"producerId\": \"{{producerId}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Response status is successful', function () {",
+                                    "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "PATCH /product/:id",
+                    "request": {
+                        "method": "PATCH",
                         "header": [
                             {
                                 "key": "Content-Type",

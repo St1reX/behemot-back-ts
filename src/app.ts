@@ -9,7 +9,7 @@ import { limiter } from './middlewares/security/rateLimiter';
 import { requestId } from './middlewares/context/requestId';
 import { trafficLogger } from './middlewares/logging/trafficLogger';
 import { helmetConfig } from './middlewares/security/helmet';
-import { loadRoutes } from './shared/utils/loadRoutes';
+import { loadRoutes } from './shared/utils/routes/loadRoutes';
 import { frontendUrl, isDevelopment } from './config/env';
 import swaggerUi from 'swagger-ui-express';
 import swaggerFile from './swagger/swagger_output.json';

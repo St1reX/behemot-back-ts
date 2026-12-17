@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { apiPort, apiUrl } from '../config/env';
+import { getRouteModule, toKebabCase } from '../shared/utils/routes/routePath';
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
 
@@ -260,13 +261,6 @@ function findProjectRoot(startPath: string): string {
     return currentPath;
 }
 
-function toKebabCase(value: string): string {
-    return value
-        .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-        .replace(/[\s_]+/g, '-')
-        .toLowerCase();
-}
-
 function getRouteFiles(directory: string): string[] {
     return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
         const entryPath = path.join(directory, entry.name);
@@ -420,12 +414,12 @@ function buildRequestItem(moduleName: string, method: HttpMethod, apiPath: strin
 
 function buildCollection(modulesPath: string): PostmanCollection {
     const routeFiles = getRouteFiles(modulesPath).sort();
+    const folders = new Map<string, PostmanItem[]>();
 
-    const folders = routeFiles.map((routeFile) => {
-        const moduleName = path.basename(path.dirname(routeFile));
-        const modulePath = path.relative(modulesPath, path.dirname(routeFile)).split(path.sep).map(toKebabCase).join('/');
+    for (const routeFile of routeFiles) {
+        const { name: moduleName, mountPath: modulePath } = getRouteModule(modulesPath, routeFile);
         const fileContent = fs.readFileSync(routeFile, 'utf8');
-        const routes: PostmanItem[] = [];
+        const routes = folders.get(modulePath) ?? [];
         let match: RegExpExecArray | null;
 
         routeRegex.lastIndex = 0;
@@ -438,13 +432,10 @@ function buildCollection(modulesPath: string): PostmanCollection {
             routes.push(buildRequestItem(moduleName, method, apiPath));
         }
 
-        return {
-            name: modulePath,
-            item: routes,
-        };
-    });
+        if (routes.length) folders.set(modulePath, routes);
+    }
 
-    folders.push({ name: 'operations', item: [buildRequestItem('operations', 'GET', '/metrics')] });
+    folders.set('operations', [buildRequestItem('operations', 'GET', '/metrics')]);
 
     return {
         info: {
@@ -452,7 +443,7 @@ function buildCollection(modulesPath: string): PostmanCollection {
             schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
             description: 'Log in using POST /auth/login. Postman must retain and send the behemot-api-sid session cookie using its cookie jar. The API does not accept Bearer tokens. Set resource ID variables before using dependent requests. Product listing placeholders such as {{customName}} are literal template syntax; leave those Postman variables undefined.',
         },
-        item: folders.filter((folder) => folder.item.length > 0),
+        item: [...folders].map(([name, item]): PostmanFolder => ({ name, item })),
         variable: collectionVariables,
     };
 }

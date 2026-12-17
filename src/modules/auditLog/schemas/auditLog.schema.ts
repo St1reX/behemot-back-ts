@@ -1,12 +1,14 @@
 import { OperationStatus } from '@prisma/client';
 import { z } from 'zod';
 import { IdParamsSchema } from '../../../shared/schema/commonSchema';
-import { ENTITIES, Entity } from '../../../shared/constants/entities';
+import { ENTITIES } from '../../../shared/constants/entities';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { PaginatedListQuerySchema } from '../../../shared/schema/pagination.schema';
 
 export const AuditLogQuerySchema = PaginatedListQuerySchema.extend({
-    entityName: z.enum(Object.values(ENTITIES) as [Entity, ...Entity[]]).optional(),
+    entityName: z.nativeEnum(ENTITIES)
+        .refine((entity) => entity !== ENTITIES.AUDIT_LOG, 'Wybierz obszar objęty audytem.')
+        .optional(),
     action: z.nativeEnum(ACTIONS).optional(),
     operationStatus: z.nativeEnum(OperationStatus).optional(),
     from: z.string().datetime({ offset: true }).optional(),

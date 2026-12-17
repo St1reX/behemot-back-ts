@@ -1,11 +1,11 @@
-import { toKebabCase } from './stringUtils';
+import { getRouteModule } from './routePath';
 import path from 'path';
 import fg from 'fast-glob';
 import type { Express } from 'express';
-import { appWinston } from '../../config/logger/appWinston';
+import { appWinston } from '../../../config/logger/appWinston';
 
 export async function loadRoutes(app: Express) {
-    const modulesPath = path.resolve(__dirname, '../../modules');
+    const modulesPath = path.resolve(__dirname, '../../../modules');
     const routeFiles = await fg('**/**.routes.{ts,js}', {
         cwd: modulesPath,
         absolute: true,
@@ -16,16 +16,11 @@ export async function loadRoutes(app: Express) {
             const moduleRoutes = await import(path.resolve(file));
 
             if (moduleRoutes.default) {
-                let routePath = path
-                    .relative(modulesPath, path.dirname(file))
-                    .split(path.sep)
-                    .filter((segment) => segment !== 'routes')
-                    .join('/');
                 const router = moduleRoutes.default;
 
                 if (!router.stack || router.stack.length === 0) continue;
 
-                routePath = toKebabCase(routePath);
+                const { mountPath: routePath } = getRouteModule(modulesPath, file);
 
                 app.use(`/${routePath}`, router);
 

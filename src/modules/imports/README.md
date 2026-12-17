@@ -61,7 +61,7 @@ Globalny frontendowy helper `api/streams/readNdjsonStream.ts` składa fragmenty 
 
 ## Synchronizacja Optimy
 
-Osobny kafelek Optimy w panelu uruchamia aktualizację danych istniejących produktów. Frontend używa `requireRole(['admin', 'superadmin'])`; backend sprawdza uprawnienia. Import nie tworzy produktów. Pobiera aktywne SKU z MySQL Bolmy i ogranicza je do istniejących, aktywnych produktów legacy o `contentVersion = IMPORTED` w Behemocie. Następnie odczytuje aktywne towary Optimy partiami po 500 SKU, dopasowując po przyciętym `Twr_Kod`. Nie stosuje alternatywnego dopasowania po numerze katalogowym i nie wybiera przypadkowego wpisu przy duplikatach towaru lub ceny.
+Osobny kafelek Optimy w panelu uruchamia aktualizację danych istniejących produktów. Przycisk importu i endpoint wymagają `INTEGRATION:READ`, `INTEGRATION:UPDATE` i `PRODUCT:UPDATE`. Import nie tworzy produktów. Pobiera aktywne SKU z MySQL Bolmy i ogranicza je do istniejących, aktywnych produktów legacy o `contentVersion = IMPORTED` w Behemocie. Następnie odczytuje aktywne towary Optimy partiami po 500 SKU, dopasowując po przyciętym `Twr_Kod`. Nie stosuje alternatywnego dopasowania po numerze katalogowym i nie wybiera przypadkowego wpisu przy duplikatach towaru lub ceny.
 
 Mapowanie w `mapper/optimaProduct.mapper.ts`:
 
