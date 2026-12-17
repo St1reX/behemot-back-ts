@@ -49,7 +49,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
 
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
         if (draft.defaults.channel !== 'ALLEGRO') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia Allegro.');
-        const { shippingRateId, returnPolicyId, impliedWarrantyId, safetyInformation } = draft.defaults.defaults;
+        const { shippingRateId, returnPolicyId, impliedWarrantyId, responsibleProducerId, safetyInformation } = draft.defaults.defaults;
         const reference = `BHM-${draft.id}`;
         return AllegroAccessTokenProvider.withAccessToken(requireAllegroIntegrationId(context.integrationId), async (baseUrl, token) => {
             const result = await AllegroOffersApiClient.getOffersByReference(baseUrl, token, reference);
@@ -97,6 +97,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
                 name: draft.title, category, images, description: { sections },
                 productSet: [{
                     product: { name: draft.title, category, images, parameters: fields.filter(({ id }) => productParameterIds.has(id)) },
+                    ...(responsibleProducerId ? { responsibleProducer: { type: 'ID', id: responsibleProducerId } } : {}),
                     ...(safetyInformation ? { safetyInformation: { type: 'TEXT', description: safetyInformation } } : {}),
                 }],
                 parameters: fields.filter(({ id }) => !productParameterIds.has(id)),

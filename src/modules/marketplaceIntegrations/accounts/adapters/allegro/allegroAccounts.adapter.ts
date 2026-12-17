@@ -50,12 +50,13 @@ export class AllegroAccountsAdapter implements MarketplaceAccountsAdapter {
 
     async validatePublicationDefaults(input: MarketplacePublicationDefaultsUpdate, loadContext: () => Promise<MarketplaceConnectionContext>) {
         if (input.channel !== 'ALLEGRO') return;
-        const { returnPolicyId, impliedWarrantyId } = input.defaults;
-        if (returnPolicyId == null && impliedWarrantyId == null) return;
+        const { returnPolicyId, impliedWarrantyId, responsibleProducerId } = input.defaults;
+        if (returnPolicyId == null && impliedWarrantyId == null && responsibleProducerId == null) return;
 
         const options = await this.getPublicationOptions(await loadContext());
         if ((returnPolicyId != null && !options.returnPolicies.some(({ id }) => id === returnPolicyId))
-            || (impliedWarrantyId != null && !options.impliedWarranties.some(({ id }) => id === impliedWarrantyId))) {
+            || (impliedWarrantyId != null && !options.impliedWarranties.some(({ id }) => id === impliedWarrantyId))
+            || (responsibleProducerId != null && !options.responsibleProducers.some(({ id }) => id === responsibleProducerId))) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Wybrane ustawienia nie są dostępne na tym koncie Allegro. Odśwież listy i wybierz ponownie.');
         }
     }

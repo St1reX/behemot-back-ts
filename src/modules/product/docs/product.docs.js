@@ -30,7 +30,7 @@ const body = object({
   internalNote: { ...text, nullable: true },
   side: { ...text, enum: ['LEFT', 'RIGHT', 'BOTH', 'NONE'] },
   weight, length: dimension, width: dimension, height: { ...dimension, nullable: true },
-  sku: { ...text, minLength: 1 }, ean: { ...text, minLength: 1, nullable: true },
+  sku: { ...text, minLength: 1 }, ean: { ...text, minLength: 1 },
   oem: { type: 'array', items: { ...text, minLength: 1 } },
   warehouseLocation: { ...text, minLength: 1 },
   warehouseId: uuid, listingTemplateId: uuid, departmentId: uuid, producerId: uuid,
@@ -46,6 +46,7 @@ const docs = createCrudDocs({
   path: '/product', name: 'Product', tag: 'Products', entity: 'PRODUCT', body,
   properties: {
     ...fields,
+    ean: { ...fields.ean, nullable: true },
     isLegacy: { type: 'boolean', readOnly: true, description: 'Imported product origin. Retained after panel edits.' },
     contentVersion: { type: 'integer', minimum: 0, readOnly: true },
     quantity: { type: 'integer', minimum: 0, nullable: true },
@@ -134,21 +135,21 @@ docs.schemas.ProductDetailsUpdate = {
   minProperties: 1,
   additionalProperties: false,
   properties: Object.fromEntries(detailsFields.map((field) => [
-    field, { ...body.properties[field], ...(field === 'oem' ? {} : { nullable: true }) },
+    field, { ...body.properties[field], ...(['ean', 'oem'].includes(field) ? {} : { nullable: true }) },
   ])),
 };
 docs.paths['/product/{id}'].patch = {
   tags: ['Products'],
   security: [{ cookieAuth: [] }],
   summary: 'Update catalogue details (PRODUCT:UPDATE)',
-  description: 'Saves only supplied catalogue fields, including for incomplete imported products. Omitted values are kept. Saving does not update marketplace offers.',
+  description: 'Saves only supplied catalogue fields. Supply an EAN if the product has no EAN yet. Omitted values are kept. Saving does not update marketplace offers.',
   parameters: [idParameter()],
   requestBody: { required: true, content: json(ref('ProductDetailsUpdate')) },
   responses: { ...errors, 200: response('Product updated.', ref('Product')) },
 };
 
 const previewFields = [
-  'customName', 'sku', 'oem', 'price', 'side', 'weight', 'length', 'width',
+  'customName', 'sku', 'ean', 'oem', 'price', 'side', 'weight', 'length', 'width',
   'height', 'warehouseLocation', 'departmentId', 'producerId', 'listingTemplateId',
 ];
 docs.schemas.ProductListingPreviewInput = object({
@@ -157,7 +158,6 @@ docs.schemas.ProductListingPreviewInput = object({
   carModelId: uuid,
   carGenerationId: { ...uuid, nullable: true },
 });
-docs.schemas.ProductListingPreviewInput.properties.ean = { ...body.properties.ean, default: null };
 docs.paths['/product/preview'] = {
   post: {
     tags: ['Products'],

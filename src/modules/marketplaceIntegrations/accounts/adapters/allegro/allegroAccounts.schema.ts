@@ -25,4 +25,5 @@ const publicationOptions = z.array(z.object({ id: UuidSchema, name: z.string().m
 
 export const AllegroReturnPoliciesSchema = z.object({ returnPolicies: publicationOptions });
 export const AllegroImpliedWarrantiesSchema = z.object({ impliedWarranties: publicationOptions });
+export const AllegroResponsibleProducersSchema = z.object({ responsibleProducers: publicationOptions });
 

@@ -26,7 +26,7 @@ export const CreateProductSchema = z.object({
     width: dimensionSchema,
     height: dimensionSchema.nullable(),
     sku: z.string().trim().min(1),
-    ean: z.string().min(1).nullable(),
+    ean: z.string({ message: 'Uzupełnij kod EAN.' }).trim().min(1, 'Uzupełnij kod EAN.'),
     oem: z.array(z.string().min(1)),
     warehouseLocation: z.string().min(1),
     warehouseId: UuidSchema,
@@ -47,6 +47,7 @@ export type CreateProductDTO = z.infer<typeof CreateProductSchema>;
 
 export const PreviewProductListingSchema = CreateProductSchema.pick({
     sku: true,
+    ean: true,
     price: true,
     side: true,
     weight: true,
@@ -59,7 +60,6 @@ export const PreviewProductListingSchema = CreateProductSchema.pick({
     oem: true,
 }).extend({
     customName: z.string().trim().min(1).max(255),
-    ean: z.string().trim().min(1).nullable().default(null),
     height: dimensionSchema,
     quantity: z.number().int().nonnegative().max(2147483647),
     carModelId: UuidSchema,
@@ -145,7 +145,7 @@ export const ImportProductSchema = CreateProductSchema.omit({ isManagedByBehemot
     oem: z.array(z.string().min(1)).default([]),
     customName: z.string().min(1).max(255).nullable().default(null),
     internalNote: z.string().nullable().default(null),
-    ean: z.string().min(1).nullable().default(null),
+    ean: CreateProductSchema.shape.ean.nullable().default(null),
 });
 
 export type ImportProductDTO = z.infer<typeof ImportProductSchema>;

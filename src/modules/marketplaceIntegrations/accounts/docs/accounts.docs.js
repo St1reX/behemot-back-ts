@@ -9,6 +9,7 @@ const days = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, nu
 const publicationDefaultFields = {
     ALLEGRO: {
         shippingRateId: nullableUuid, returnPolicyId: nullableUuid, impliedWarrantyId: nullableUuid,
+        responsibleProducerId: { ...nullableUuid, description: 'GPSR producer from the connected Allegro account, applied to new drafts.' },
         safetyInformation: { ...nullableText, minLength: 1, maxLength: 5000 },
     },
     EMAG: { vatId: { ...nullableText, pattern: '^\\d{1,15}$' }, handlingTimeDays: { ...days, maximum: 255 } },
@@ -23,9 +24,9 @@ const publicationDefaultsAccess = {
     tags: ['MarketplaceIntegrations'], security: [{ cookieAuth: [] }],
     parameters: [{ name: 'id', in: 'path', required: true, schema: uuid }],
 };
-const allegroPolicyOptions = { type: 'array', items: object({ id: uuid, name: text }) };
+const allegroOptions = { type: 'array', items: object({ id: uuid, name: text }) };
 const publicationOptionsByChannel = {
-    ALLEGRO: object({ returnPolicies: allegroPolicyOptions, impliedWarranties: allegroPolicyOptions }),
+    ALLEGRO: object({ returnPolicies: allegroOptions, impliedWarranties: allegroOptions, responsibleProducers: allegroOptions }),
     EMAG: { type: 'array', items: object({
         id: { ...text, pattern: '^\\d+$' },
         rate: { ...text, description: 'Fractional VAT rate, for example 0.20 for 20%.' },
@@ -125,7 +126,7 @@ module.exports = {
         '/marketplace-integrations/{id}/publication-options': {
             get: {
                 ...publicationDefaultsAccess, summary: 'List available options for publication defaults',
-                description: 'Requires INTEGRATION:READ. The account determines the channel. Allegro lists return policies and implied warranties (requires OAuth scope allegro:api:sale:settings:read). eMAG lists market VAT rates. PrestaShop lists active tax rule groups (requires Webservice GET access to tax_rule_groups). ERLI has no remote options.',
+                description: 'Requires INTEGRATION:READ. The account determines the channel. Allegro lists GPSR producers, return policies and implied warranties (policies and warranties require OAuth scope allegro:api:sale:settings:read). eMAG lists market VAT rates. PrestaShop lists active tax rule groups (requires Webservice GET access to tax_rule_groups). ERLI has no remote options.',
                 responses: {
                     200: { description: 'Available options for the account.', content: {
                         'application/json': { schema: { $ref: '#/components/schemas/MarketplacePublicationOptions' } },
@@ -197,7 +198,7 @@ module.exports = {
             },
             patch: {
                 ...publicationDefaultsAccess, summary: 'Update account publication defaults',
-                description: 'Requires INTEGRATION:READ and INTEGRATION:UPDATE. Send only changed fields. A null value clears a default. Changes are saved for this account and do not update marketplace offers. An Allegro returnPolicyId or impliedWarrantyId must identify a policy on the connected account. A PrestaShop taxRulesGroupId must identify an active group in the connected shop. An eMAG vatId must identify a rate available for the connected market.',
+                description: 'Requires INTEGRATION:READ and INTEGRATION:UPDATE. Send only changed fields. A null value clears a default. Changes are saved for this account and do not update marketplace offers. Allegro returnPolicyId, impliedWarrantyId and responsibleProducerId must identify corresponding entries on the connected account. A PrestaShop taxRulesGroupId must identify an active group in the connected shop. An eMAG vatId must identify a rate available for the connected market.',
                 requestBody: { required: true, content: publicationDefaultsContent },
                 responses: {
                     200: { description: 'Updated account publication defaults.', content: publicationDefaultsContent },

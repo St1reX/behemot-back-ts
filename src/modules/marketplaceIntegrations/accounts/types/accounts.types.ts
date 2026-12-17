@@ -26,7 +26,11 @@ export interface MarketplaceAccountsAdapter {
     prepareConfiguration(input: unknown, integrationId: string): Promise<PreparedMarketplaceConfiguration>;
     checkConnection(context: MarketplaceConnectionContext): Promise<MarketplaceAccountData>;
     getPublicationOptions?(context: MarketplaceConnectionContext): Promise<
-        { returnPolicies: { id: string; name: string }[]; impliedWarranties: { id: string; name: string }[] }
+        {
+            returnPolicies: { id: string; name: string }[];
+            impliedWarranties: { id: string; name: string }[];
+            responsibleProducers: { id: string; name: string }[];
+        }
         | { id: string; rate: string }[]
         | { id: string; name: string }[]
     >;

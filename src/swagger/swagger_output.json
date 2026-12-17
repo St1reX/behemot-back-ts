@@ -6389,7 +6389,7 @@
           }
         ],
         "summary": "Update account publication defaults",
-        "description": "Requires INTEGRATION:READ and INTEGRATION:UPDATE. Send only changed fields. A null value clears a default. Changes are saved for this account and do not update marketplace offers. An Allegro returnPolicyId or impliedWarrantyId must identify a policy on the connected account. A PrestaShop taxRulesGroupId must identify an active group in the connected shop. An eMAG vatId must identify a rate available for the connected market.",
+        "description": "Requires INTEGRATION:READ and INTEGRATION:UPDATE. Send only changed fields. A null value clears a default. Changes are saved for this account and do not update marketplace offers. Allegro returnPolicyId, impliedWarrantyId and responsibleProducerId must identify corresponding entries on the connected account. A PrestaShop taxRulesGroupId must identify an active group in the connected shop. An eMAG vatId must identify a rate available for the connected market.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6546,7 +6546,7 @@
           }
         ],
         "summary": "List available options for publication defaults",
-        "description": "Requires INTEGRATION:READ. The account determines the channel. Allegro lists return policies and implied warranties (requires OAuth scope allegro:api:sale:settings:read). eMAG lists market VAT rates. PrestaShop lists active tax rule groups (requires Webservice GET access to tax_rule_groups). ERLI has no remote options.",
+        "description": "Requires INTEGRATION:READ. The account determines the channel. Allegro lists GPSR producers, return policies and implied warranties (policies and warranties require OAuth scope allegro:api:sale:settings:read). eMAG lists market VAT rates. PrestaShop lists active tax rule groups (requires Webservice GET access to tax_rule_groups). ERLI has no remote options.",
         "responses": {
           "200": {
             "description": "Available options for the account.",
@@ -8534,7 +8534,7 @@
           }
         ],
         "summary": "Update catalogue details (PRODUCT:UPDATE)",
-        "description": "Saves only supplied catalogue fields, including for incomplete imported products. Omitted values are kept. Saving does not update marketplace offers.",
+        "description": "Saves only supplied catalogue fields. Supply an EAN if the product has no EAN yet. Omitted values are kept. Saving does not update marketplace offers.",
         "parameters": [
           {
             "name": "id",
@@ -17987,6 +17987,12 @@
                     "nullable": true,
                     "minLength": 1,
                     "maxLength": 5000
+                  },
+                  "responsibleProducerId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true,
+                    "description": "GPSR producer from the connected Allegro account, applied to new drafts."
                   }
                 }
               }
@@ -18166,11 +18172,31 @@
                         "name"
                       ]
                     }
+                  },
+                  "responsibleProducers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    }
                   }
                 },
                 "required": [
                   "returnPolicies",
-                  "impliedWarranties"
+                  "impliedWarranties",
+                  "responsibleProducers"
                 ]
               }
             },
@@ -20702,10 +20728,6 @@
                   "minLength": {
                     "type": "number",
                     "example": 1
-                  },
-                  "nullable": {
-                    "type": "boolean",
-                    "example": true
                   }
                 }
               },
@@ -21024,8 +21046,7 @@
           },
           "ean": {
             "type": "string",
-            "minLength": 1,
-            "nullable": true
+            "minLength": 1
           },
           "oem": {
             "type": "array",
@@ -23491,8 +23512,7 @@
           },
           "ean": {
             "type": "string",
-            "minLength": 1,
-            "nullable": true
+            "minLength": 1
           },
           "oem": {
             "type": "array",
@@ -23590,6 +23610,11 @@
             "minLength": 1,
             "nullable": false
           },
+          "ean": {
+            "type": "string",
+            "minLength": 1,
+            "nullable": false
+          },
           "oem": {
             "type": "array",
             "items": {
@@ -23680,17 +23705,12 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
-          },
-          "ean": {
-            "type": "string",
-            "minLength": 1,
-            "nullable": true,
-            "default": null
           }
         },
         "required": [
           "customName",
           "sku",
+          "ean",
           "oem",
           "price",
           "side",

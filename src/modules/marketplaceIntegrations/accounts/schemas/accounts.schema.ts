@@ -35,6 +35,7 @@ export const MarketplacePublicationDefaultsSchema = z.discriminatedUnion('channe
         shippingRateId: UuidSchema.nullish(),
         returnPolicyId: UuidSchema.nullish(),
         impliedWarrantyId: UuidSchema.nullish(),
+        responsibleProducerId: UuidSchema.nullish(),
         safetyInformation: z.string().trim().min(1).max(5000).nullish(),
     }).strict() }).strict(),
     z.object({ channel: z.literal(MarketplaceIntegrationChannel.EMAG), defaults: EmagPublicationDefaultsSchema }).strict(),

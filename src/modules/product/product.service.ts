@@ -186,6 +186,9 @@ export class ProductService {
 
     static async updateProductDetails(productId: string, productData: UpdateProductDetailsDTO): Promise<ProductResponse> {
         const existingProduct = await this.getProduct(productId);
+        if (!(productData.ean ?? existingProduct.ean)?.trim()) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Uzupełnij kod EAN.');
+        }
         await this.ensureProductRelationsExist({
             ...productData,
             listingTemplateId: productData.departmentId === undefined ? undefined : existingProduct.listingTemplate?.id,
