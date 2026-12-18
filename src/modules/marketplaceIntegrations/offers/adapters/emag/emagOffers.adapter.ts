@@ -87,7 +87,8 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         });
         const existing = await read();
         if (existing) {
-            if (!draft.submissionStarted || existing.part_number !== partNumber) {
+            const submittedPartNumber = draft.submittedSku === undefined ? partNumber : normalizeEmagPartNumber(draft.submittedSku);
+            if (!draft.submissionStarted || existing.part_number !== submittedPartNumber) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Identyfikator szkicu jest już zajęty przez inny produkt eMAG.');
             }
             return { externalId, externalUrl: null, publicationStatus: mapEmagPublicationStatus(existing.status),

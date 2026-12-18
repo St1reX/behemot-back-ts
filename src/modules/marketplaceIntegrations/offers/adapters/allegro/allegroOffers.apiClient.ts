@@ -30,8 +30,9 @@ export class AllegroOffersApiClient {
         }, { method: 'DELETE', acceptLanguage: 'pl-PL' });
     }
 
-    static createDraft(baseUrl: string, accessToken: string, body: object) {
+    static createDraft(baseUrl: string, accessToken: string, body: object, onRejected: () => Promise<void>) {
         return requestAllegro(baseUrl, accessToken, 'sale/product-offers', async (response) => {
+            if ([400, 401, 403, 404, 422, 429].includes(response.status)) await onRejected();
             if (response.status === 202) {
                 await response.body?.cancel().catch(() => undefined);
                 throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'Allegro nadal przygotowuje szkic.');

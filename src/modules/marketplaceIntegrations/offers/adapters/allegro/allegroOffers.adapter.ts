@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import sanitizeHtml from 'sanitize-html';
 import type { UploadedFile } from '../../../../../types/upload.types';
@@ -17,7 +18,12 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
 
     async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
         const integrationId = requireAllegroIntegrationId(context.integrationId);
-        const externalId = await AllegroAccessTokenProvider.withAccessToken(integrationId, async (baseUrl, token) => {
+        const readPublication = (baseUrl: string, token: string, id: string) =>
+            AllegroOffersApiClient.getOfferPublication(baseUrl, token, id).catch((error: unknown) => {
+                if (error instanceof AppError && error.statusCode === 404) return null;
+                throw error;
+            });
+        const offer = await AllegroAccessTokenProvider.withAccessToken(integrationId, async (baseUrl, token) => {
             let id = listing.externalId;
             if (!id) {
                 const reference = `BHM-${listing.id}`;
@@ -28,23 +34,50 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
             }
             if (!id) return null;
 
-            const current = await AllegroOffersApiClient.getOfferPublication(baseUrl, token, id).catch((error: unknown) => {
-                if (error instanceof AppError && error.statusCode === 404) return null;
-                throw error;
-            });
-            if (!current) return null;
-            if (current.operationId || current.publicationStatus !== 'INACTIVE') {
-                throw new AppError(ErrorNames.CONFLICT, 409, 'Allegro pozwala trwale usunąć tylko szkice ofert w stanie INACTIVE.');
-            }
-            return id;
+            const current = await readPublication(baseUrl, token, id);
+            return current ? { id, current } : null;
         });
-        if (externalId === null) return { kind: 'deleted' };
+        if (!offer) return { kind: 'deleted' };
+        if (!offer.current.operationId && offer.current.publicationStatus === 'ENDED') {
+            return { kind: 'publication', publicationStatus: 'ENDED' };
+        }
 
-        return async () => {
-            await AllegroAccessTokenProvider.withAccessToken(integrationId,
-                (baseUrl, token) => AllegroOffersApiClient.deleteDraft(baseUrl, token, externalId));
-            return { kind: 'deleted' };
-        };
+        return () => AllegroAccessTokenProvider.withAccessToken(integrationId, async (baseUrl, token) => {
+            const { id } = offer;
+            let current = await readPublication(baseUrl, token, id);
+            const deadline = Date.now() + 40_000;
+            while (current?.operationId) {
+                if (Date.now() + current.retryAfterMs >= deadline) {
+                    throw new AppError(ErrorNames.CONFLICT, 409, 'Allegro nadal zmienia status oferty. Ponów usuwanie po zakończeniu operacji.');
+                }
+                await delay(current.retryAfterMs);
+                current = await AllegroOffersApiClient.getPublicationOperation(baseUrl, token, id, current.operationId);
+            }
+            if (!current) return { kind: 'deleted' };
+            if (current.publicationStatus === 'INACTIVE') {
+                try {
+                    await AllegroOffersApiClient.deleteDraft(baseUrl, token, id);
+                    return { kind: 'deleted' };
+                } catch (error) {
+                    if (!(error instanceof AppError) || ![409, 422].includes(error.statusCode)) throw error;
+                    current = await readPublication(baseUrl, token, id);
+                    if (!current) return { kind: 'deleted' };
+                    if (current.operationId || current.publicationStatus === 'INACTIVE') throw error;
+                }
+            }
+            if (current.publicationStatus === 'ENDED') return { kind: 'publication', publicationStatus: 'ENDED' };
+            if (current.publicationStatus !== 'ACTIVE' && current.publicationStatus !== 'ACTIVATING') {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Allegro nie potwierdziło aktualnego statusu oferty. Ponów usuwanie.');
+            }
+
+            await AllegroOffersApiClient.updateOffer(baseUrl, token, id, { publication: { status: 'ENDED' } });
+            const confirmed = await readPublication(baseUrl, token, id);
+            if (!confirmed) return { kind: 'deleted' };
+            if (confirmed.operationId || confirmed.publicationStatus !== 'ENDED') {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Allegro nie potwierdziło zakończenia oferty. Ponów usuwanie.');
+            }
+            return { kind: 'publication', publicationStatus: 'ENDED' };
+        });
     }
 
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
@@ -63,7 +96,10 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
                 return { externalId: id, externalUrl: `https://allegro.pl/oferta/${id}`, publicationStatus,
                     error: publicationStatus === 'INACTIVE' ? current.error ?? undefined : 'Oferta Allegro ma inny stan niż szkic.' };
             }
-            if (draft.submissionStarted) throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'Allegro nie potwierdziło jeszcze utworzenia szkicu.');
+            if (draft.submissionStarted && !draft.confirmMissingAllegroDraft) {
+                throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503,
+                    `Allegro nie potwierdziło utworzenia szkicu. Sprawdź sygnaturę ${reference} w panelu Allegro przed ponowieniem.`);
+            }
 
             const { categoryId, parameters } = draft.settings;
             const category = { id: categoryId };
@@ -109,10 +145,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
                     ...(returnPolicyId ? { returnPolicy: { id: returnPolicyId } } : {}),
                     ...(impliedWarrantyId ? { impliedWarranty: { id: impliedWarrantyId } } : {}),
                 } } : {}),
-            }).catch(async (error: unknown) => {
-                if (error instanceof AppError && error.statusCode === 429) await draft.setSubmissionStarted(false);
-                throw error;
-            });
+            }, () => draft.setSubmissionStarted(false));
             const error = offer.validation?.errors?.map(({ userMessage, code }) => userMessage || code).join('\n');
             return { externalId: offer.id, externalUrl: `https://allegro.pl/oferta/${offer.id}`, publicationStatus: offer.publication.status,
                 error: offer.publication.status === 'INACTIVE' ? error || undefined : 'Oferta Allegro ma inny stan niż szkic.' };

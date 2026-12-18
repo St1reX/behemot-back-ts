@@ -83,6 +83,21 @@ const ProductListingCreationSchema = z.object({
 
 export type ProductListingCreationDTO = z.infer<typeof ProductListingCreationSchema>;
 
+export const ProductListingParamsSchema = z.object({ id: UuidSchema, listingId: UuidSchema });
+export const RetryProductListingSchema = z.object({
+    confirmMissingAllegroDraft: z.boolean().optional(),
+}).strict();
+export type RetryProductListingDTO = z.infer<typeof RetryProductListingSchema>;
+
+export const ProductListingDraftSnapshotSchema = z.object({
+    draftCreation: z.object({
+        attemptId: UuidSchema,
+        settings: MarketplaceListingDraftSettingsSchema,
+        submissionStarted: z.boolean(),
+        submittedSku: z.string().optional(),
+    }),
+});
+
 // JSON requests already contain the product; multipart carries it in the data field.
 function parseProductBody(body: unknown, context: z.RefinementCtx) {
     if (!body || typeof body !== 'object' || !('data' in body)) return body;

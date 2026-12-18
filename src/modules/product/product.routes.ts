@@ -10,6 +10,7 @@ import { productUpload } from './uploads/product.upload';
 const router = Router();
 
 const canCreateProduct = requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`);
+const canReadProduct = requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.READ}`);
 const canUpdateProduct = requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.UPDATE}`);
 const canPreviewProductListing = requirePrivilege([`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`, `${ENTITIES.PRODUCT}:${ACTIONS.UPDATE}`]);
 const canReadListingTemplates = requirePrivilege(`${ENTITIES.PRODUCT_LISTING_TEMPLATE}:${ACTIONS.READ}`);
@@ -17,13 +18,16 @@ const canUpdateIntegrations = requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTION
 
 router.use(requireAuth);
 
-router.get('/', requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.READ}`), ProductController.getProducts);
+router.get('/', canReadProduct, ProductController.getProducts);
 router.get('/bolma-categories', canCreateProduct, canUpdateIntegrations, ProductController.getBolmaCategories);
 router.get(
     '/:id',
-    requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.READ}`),
+    canReadProduct,
     ProductController.getProduct,
 );
+router.get('/:id/listing-errors', canReadProduct, ProductController.getListingErrors);
+router.get('/:id/listings/:listingId/draft-settings', canReadProduct, canUpdateProduct, canUpdateIntegrations, ProductController.getListingDraftSettings);
+router.post('/:id/listings/:listingId/retry', canReadProduct, canUpdateProduct, canUpdateIntegrations, ProductController.retryListingDraft);
 router.post(
     '/preview',
     canPreviewProductListing,

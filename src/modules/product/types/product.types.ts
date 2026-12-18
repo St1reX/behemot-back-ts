@@ -99,13 +99,15 @@ export interface ProductListingSyncJobData {
 
 export interface ProductListingDraftJobData {
     listingId: string;
+    attemptId?: string;
     productId: string;
     fitmentId: string;
     requestedByUserId?: string;
     settings: MarketplaceListingDraftSettings;
     includePhotosInDescription?: boolean;
-    emagTranslations?: EmagListingTranslations;
+    emagTranslations?: Partial<EmagListingTranslations>;
     submissionStarted?: boolean;
+    confirmMissingAllegroDraft?: boolean;
 }
 
 export interface ProductListingSyncJobResult {

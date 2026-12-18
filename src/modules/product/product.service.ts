@@ -13,6 +13,7 @@ import { CarGenerationRepository } from '../carGeneration/repositories/carGenera
 import { CarModelRepository } from '../carModel/repositories/carModelRepository';
 import { MarketplaceAccountsService } from '../marketplaceIntegrations/accounts/accounts.service';
 import type { EmagListingTranslations } from '../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
+import type { MarketplaceListingDraftSettings } from '../marketplaceIntegrations/offers/types/offers.request.types';
 import type { MarketplaceListingDeletionResult } from '../marketplaceIntegrations/offers/types/offers.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../marketplaceIntegrations/providers/marketplaceConnection';
 import { productListingPlaceholders } from '../productListingTemplate/constants/productListingPlaceholders';
@@ -20,9 +21,9 @@ import { mapProductListingContent } from '../productListingTemplate/mappers/prod
 import type { ProductListingTemplatePreviewResponse } from '../productListingTemplate/types/productListingTemplate.types';
 import { mapProductResponse } from './mappers/productMapper';
 import { ProductRepository } from './repositories/productRepository';
-import { CreateProductDTO, PreviewProductListingDTO, ProductListingCreationDTO, UpdateProductDetailsDTO, UpdateProductDTO } from './schemas/product.schema';
-import { enqueueProductListingDrafts } from './jobs/listingCreation/productListingCreation.queue';
-import { DeleteProductResponse, ProductResponse } from './types/product.types';
+import { CreateProductDTO, PreviewProductListingDTO, ProductListingCreationDTO, ProductListingDraftSnapshotSchema, RetryProductListingDTO, UpdateProductDetailsDTO, UpdateProductDTO } from './schemas/product.schema';
+import { enqueueProductListingDrafts, getInitialProductListingDraftJobData, getProductListingDraftJobState } from './jobs/listingCreation/productListingCreation.queue';
+import { DeleteProductResponse, ProductResponse, type ProductListingDraftJobData } from './types/product.types';
 import { storeProductImages } from './uploads/product.upload';
 
 export class ProductService {
@@ -41,6 +42,112 @@ export class ProductService {
         }
 
         return mapProductResponse(product);
+    }
+
+    static async getListingErrors(productId: string) {
+        const product = await this.getProduct(productId);
+        const listings = product.externalListings.filter(({ lastError }) => lastError);
+        const originals = [...new Set(listings.flatMap(({ lastError }) => lastError ? [lastError] : []))];
+        const translations = new Map<string, string | null>();
+        for (let offset = 0; offset < originals.length; offset += 4) {
+            await Promise.all(originals.slice(offset, offset + 4).map(async (message) => {
+                const polish = /[ąęłńśźż]/iu.test(message) || /^(nie|sprawdź|uzupełnij|wybierz|oferta|produkt|konto)\b/i.test(message);
+                const translated = polish ? message : await translateWithLibreTranslate(message, 'auto', 'pl', 'text', AbortSignal.timeout(6000))
+                    .catch(() => null);
+                translations.set(message, translated);
+            }));
+        }
+        return Object.fromEntries(listings.map(({ id, lastError }) => [id, {
+            original: lastError, polish: lastError ? translations.get(lastError) ?? null : null,
+        }]));
+    }
+
+    static async getListingDraftSettings(productId: string, listingId: string) {
+        const listing = await this.getManagedListingForRetry(productId, listingId);
+        const draft = await this.readListingDraftSettings(productId, listingId);
+        return {
+            hasSettings: draft.settings?.integrationId === listing.integrationId,
+            allegroReference: listing.channel === 'ALLEGRO' && draft.submissionStarted ? `BHM-${listing.id}` : null,
+        };
+    }
+
+    static async retryListingDraft(productId: string, listingId: string, input: RetryProductListingDTO, userId?: string) {
+        const listing = await this.getManagedListingForRetry(productId, listingId);
+        let draft = await this.readListingDraftSettings(productId, listingId);
+        if (listing.syncStatus === 'PENDING') {
+            const jobState = await getProductListingDraftJobState(draft.attemptId).catch(() => {
+                throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'Nie udało się sprawdzić zlecenia w kolejce. Spróbuj ponownie później.');
+            });
+            if (!['completed', 'failed', 'unknown'].includes(jobState)
+                || (jobState === 'unknown' && Date.now() - draft.updatedAt.getTime() < 30_000)) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic jest jeszcze w przygotowaniu. Poczekaj na wynik zlecenia.');
+            }
+            const abandoned = await ProductRepository.markAbandonedListingDraft(listingId, draft.attemptId, draft.updatedAt);
+            if (!abandoned.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic się zmienił. Odśwież produkt.');
+            draft = await this.readListingDraftSettings(productId, listingId);
+        }
+        const settings = draft.settings;
+        if (!settings || settings.integrationId !== listing.integrationId) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Brakuje zapisanych ustawień szkicu. Poproś administratora o pomoc.');
+        }
+        const [integration] = await ProductRepository.findDraftIntegrations([settings.integrationId]);
+        if (!integration) throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Konto jest wyłączone lub nie obsługuje tworzenia szkiców.');
+        this.validateListingDraftSettings(integration, settings);
+        const reserved = await ProductRepository.reserveListingDraftRetry(productId, settings, {
+            listingId, submissionStarted: draft.submissionStarted, submittedSku: draft.submittedSku, updatedAt: draft.updatedAt,
+        });
+        await this.enqueueReservedListingDrafts([{
+            ...reserved, productId, settings, requestedByUserId: userId, submissionStarted: draft.submissionStarted,
+            confirmMissingAllegroDraft: listing.channel === 'ALLEGRO' && input.confirmMissingAllegroDraft,
+        }]);
+        return this.getProduct(productId);
+    }
+
+    private static async getManagedListingForRetry(productId: string, listingId: string) {
+        const product = await this.getProduct(productId);
+        const listing = product.externalListings.find(({ id }) => id === listingId);
+        if (!listing) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono oferty dla tego produktu.');
+        const canRetry = !listing.externalId && (listing.syncStatus === 'FAILED' || listing.syncStatus === 'PENDING');
+        if (product.isLegacy || !product.isManagedByBehemot || !canRetry || listing.channel === 'PRESTASHOP') {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Ta oferta nie jest dostępna do ponowienia.');
+        }
+        return listing;
+    }
+
+    private static async readListingDraftSettings(productId: string, listingId: string) {
+        const listing = await ProductRepository.findListingDraftSnapshot(productId, listingId);
+        if (!listing) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic się zmienił. Odśwież produkt.');
+        const snapshot = ProductListingDraftSnapshotSchema.safeParse(listing.marketplaceSnapshot);
+        if (snapshot.success) return { ...snapshot.data.draftCreation, updatedAt: listing.updatedAt };
+        const previous = await getInitialProductListingDraftJobData(listingId).catch(() => undefined);
+        return {
+            settings: previous?.settings ?? null, submissionStarted: previous ? Boolean(previous.submissionStarted) : true,
+            attemptId: listingId, submittedSku: undefined, updatedAt: listing.updatedAt,
+        };
+    }
+
+    private static validateListingDraftSettings(
+        { channel, name, publicationDefaults }: Awaited<ReturnType<typeof ProductRepository.findDraftIntegrations>>[number],
+        settings: MarketplaceListingDraftSettings,
+    ) {
+        const requirements = MarketplaceAccountsService.getListingRequirements(channel, publicationDefaults);
+        if (requirements.publicationDefaultsConfigured === false) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Uzupełnij domyślne ustawienia publikacji dla konta „${name}”.`);
+        }
+        if (requirements.requiresListingShippingRate && !settings.shippingRateId) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Wybierz cennik dostawy dla konta „${name}”.`);
+        }
+    }
+
+    private static async enqueueReservedListingDrafts(drafts: ProductListingDraftJobData[]) {
+        try {
+            await enqueueProductListingDrafts(drafts);
+            return true;
+        } catch (error) {
+            appWinston.error('Nie udało się dodać szkiców produktu do kolejki.', error);
+            await ProductRepository.failListingDrafts(drafts, 'Nie udało się dodać szkicu do kolejki.');
+            return false;
+        }
     }
 
     static async previewProductListing(product: PreviewProductListingDTO): Promise<ProductListingTemplatePreviewResponse> {
@@ -115,15 +222,12 @@ export class ProductService {
                 )))) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przygotuj tłumaczenia eMAG dla wszystkich dopasowań produktu.');
         }
-        for (const { id, channel, name, publicationDefaults } of integrations) {
-            const requirements = MarketplaceAccountsService.getListingRequirements(channel, publicationDefaults);
-            if (requirements.publicationDefaultsConfigured === false) {
-                throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Uzupełnij domyślne ustawienia publikacji dla konta „${name}”.`);
-            }
-            if (requirements.requiresListingShippingRate && !settings.get(id)?.shippingRateId) {
-                throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Wybierz cennik dostawy dla konta „${name}”.`);
-            }
-        }
+        const draftIntegrations = integrations.map((integration) => {
+            const listingSettings = settings.get(integration.id);
+            if (!listingSettings) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Podaj ustawienia dla wszystkich wybranych kont.');
+            this.validateListingDraftSettings(integration, listingSettings);
+            return { ...integration, settings: listingSettings };
+        });
         await this.ensureProductRelationsExist(productData);
         await this.ensureProductDataIsAvailable(productData);
 
@@ -135,14 +239,12 @@ export class ProductService {
             descriptionImagesUrls: [...productData.descriptionImagesUrls, ...uploaded.descriptionImagesUrls],
         };
         const { product: createdProduct, drafts } = bolmaPublication
-            ? await this.createProductWithBolma(data, integrations, bolmaPublication)
-            : await ProductRepository.create(data, integrations);
+            ? await this.createProductWithBolma(data, draftIntegrations, bolmaPublication)
+            : await ProductRepository.create(data, draftIntegrations);
         let createdProductResponse = mapProductResponse(createdProduct);
         if (listingCreation && drafts.length) {
             try {
-                await enqueueProductListingDrafts(drafts.map(({ id, productId, productFitmentId, integrationId, channel }) => {
-                    const listingSettings = settings.get(integrationId);
-                    if (!listingSettings) throw new Error('Nie znaleziono ustawień szkicu produktu.');
+                const queued = await this.enqueueReservedListingDrafts(drafts.map(({ id, productId, productFitmentId, settings: listingSettings, channel }) => {
                     const fitment = createdProduct.productFitments.find(({ id }) => id === productFitmentId);
                     const translations = channel === 'EMAG' && fitment ? emagTranslations?.find(({ carModelId, carGenerationId }) =>
                         carModelId === fitment.carModel?.id && carGenerationId === (fitment.carGeneration?.id ?? null),
@@ -153,14 +255,9 @@ export class ProductService {
                         emagTranslations: translations,
                     };
                 }));
-            } catch (error) {
-                appWinston.error(`Nie udało się dodać szkiców produktu ${createdProduct.id} do kolejki.`, error);
-                try {
-                    await ProductRepository.failListingDrafts(drafts.map(({ id }) => id), 'Nie udało się dodać szkicu do kolejki.');
-                    createdProductResponse = await this.getProduct(createdProduct.id);
-                } catch (statusError) {
-                    appWinston.error(`Nie udało się odczytać statusów szkiców produktu ${createdProduct.id}.`, statusError);
-                }
+                if (!queued) createdProductResponse = await this.getProduct(createdProduct.id);
+            } catch (statusError) {
+                appWinston.error(`Nie udało się odczytać statusów szkiców produktu ${createdProduct.id}.`, statusError);
             }
         }
 

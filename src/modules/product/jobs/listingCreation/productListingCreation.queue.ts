@@ -7,7 +7,7 @@ import type { ProductListingDraftJobData } from '../../types/product.types';
 
 let queue: Queue<ProductListingDraftJobData> | undefined;
 
-export async function enqueueProductListingDrafts(drafts: ProductListingDraftJobData[]) {
+async function getListingCreationQueue() {
     if (!queue) {
         queue = new Queue<ProductListingDraftJobData>(BULLMQ_QUEUE_NAMES.PRODUCT_LISTING_CREATION, {
             connection: { ...createBullmqQueueRedisConnectionOptions(), enableOfflineQueue: false, commandTimeout: 5000 },
@@ -28,5 +28,19 @@ export async function enqueueProductListingDrafts(drafts: ProductListingDraftJob
     } finally {
         deadline.abort();
     }
-    return queue.addBulk(drafts.map((data) => ({ name: 'create-draft', data, opts: { jobId: data.listingId } })));
+    return queue;
+}
+
+export async function enqueueProductListingDrafts(drafts: ProductListingDraftJobData[]) {
+    const creationQueue = await getListingCreationQueue();
+    return creationQueue.addBulk(drafts.map((data) => ({ name: 'create-draft', data, opts: { jobId: data.attemptId ?? data.listingId } })));
+}
+
+export async function getInitialProductListingDraftJobData(listingId: string) {
+    return (await (await getListingCreationQueue()).getJob(listingId))?.data;
+}
+
+export async function getProductListingDraftJobState(attemptId: string) {
+    const creationQueue = await getListingCreationQueue();
+    return creationQueue.getJobState(attemptId);
 }

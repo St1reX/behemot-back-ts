@@ -63,8 +63,10 @@ export interface MarketplaceListingDraft {
     weight: string | null;
     images: string[];
     descriptionImages: string[];
-    emagTranslations?: EmagListingTranslations;
+    emagTranslations?: Partial<EmagListingTranslations>;
     submissionStarted: boolean;
+    submittedSku?: string;
+    confirmMissingAllegroDraft?: boolean;
     setSubmissionStarted: (started: boolean) => Promise<void>;
 }
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { ListingPublicationStatus, MarketplaceIntegrationChannel, Prisma } from '@prisma/client';
+import { Prisma, type ListingPublicationStatus, type MarketplaceIntegrationChannel } from '@prisma/client';
+import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
 import type { MarketplaceListingDeletionResult, MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
@@ -128,6 +129,15 @@ const activeProductRelationsWhere = {
     ],
 };
 
+function pendingListingDraft(listingId: string, attemptId: string): Prisma.ProductExternalListingWhereInput {
+    // An unlinked draft stores its attempt in the snapshot column until a marketplace offer is available.
+    const attempt = { marketplaceSnapshot: { path: ['draftCreation', 'attemptId'], equals: attemptId } };
+    return {
+        id: listingId, deletedAt: null, externalId: null, syncStatus: 'PENDING', product: { deletedAt: null },
+        OR: attemptId === listingId ? [attempt, { marketplaceSnapshot: { equals: Prisma.DbNull } }] : [attempt],
+    };
+}
+
 export class ProductRepository {
     static findAll() {
         return prisma.product.findMany({
@@ -177,7 +187,7 @@ export class ProductRepository {
 
     static create(
         productData: CreateProductDTO & { bolmaProductId?: string },
-        integrations: { id: string; channel: MarketplaceIntegrationChannel }[] = [],
+        integrations: { id: string; channel: MarketplaceIntegrationChannel; settings: MarketplaceListingDraftSettings }[] = [],
     ) {
         return prisma.$transaction(async (tx) => {
             const { productFitments, ...data } = productData;
@@ -186,12 +196,15 @@ export class ProductRepository {
                 data: { ...data, isLegacy: false, isManagedByBehemot: data.isManagedByBehemot ?? true, contentVersion: PRODUCT_CONTENT_VERSIONS.INITIAL, productFitments: { create: fitments.map(({ id: _id, ...fitment }) => fitment) } },
                 select: productSelect,
             });
-            const drafts = product.productFitments.flatMap((fitment) => integrations.map(({ id, channel }) => ({
-                id: randomUUID(), productId: product.id, integrationId: id, channel, productFitmentId: fitment.id,
+            const drafts = product.productFitments.flatMap((fitment) => integrations.map(({ id, channel, settings }) => ({
+                id: randomUUID(), productId: product.id, integrationId: id, channel, productFitmentId: fitment.id, settings,
             })));
             if (!drafts.length) return { product, drafts };
             await tx.productExternalListing.createMany({
-                data: drafts.map(({ productFitmentId: _fitmentId, ...draft }) => ({ ...draft, syncStatus: 'PENDING' })),
+                data: drafts.map(({ productFitmentId: _fitmentId, settings, ...draft }) => ({
+                    ...draft, syncStatus: 'PENDING',
+                    marketplaceSnapshot: { draftCreation: { attemptId: draft.id, settings, submissionStarted: false } },
+                })),
             });
             await tx.productExternalListingFitment.createMany({
                 data: drafts.map(({ id, productFitmentId }) => ({ externalListingId: id, productFitmentId })),
@@ -207,31 +220,91 @@ export class ProductRepository {
         });
     }
 
-    static saveListingDraft(id: string, version: number, draft: MarketplaceListingDraftResult, marketplaceSnapshot: Prisma.InputJsonObject) {
+    static findListingDraftSnapshot(productId: string, listingId: string) {
+        return prisma.productExternalListing.findFirst({
+            where: { id: listingId, productId, deletedAt: null, externalId: null },
+            select: { marketplaceSnapshot: true, updatedAt: true },
+        });
+    }
+
+    static reserveListingDraftRetry(
+        productId: string, settings: MarketplaceListingDraftSettings,
+        retry: { listingId: string; submissionStarted: boolean; submittedSku?: string; updatedAt: Date },
+    ) {
+        return prisma.$transaction(async (tx) => {
+            const [locked] = await tx.$queryRaw<{ id: string }[]>`
+                SELECT id FROM "Product" WHERE id = ${productId} AND "deletedAt" IS NULL
+                    AND NOT "isLegacy" AND "isManagedByBehemot" FOR UPDATE
+            `;
+            if (!locked) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkice można przygotować dla aktywnego produktu zarządzanego przez Behemota.');
+            const listing = await tx.productExternalListing.findFirst({
+                where: {
+                    id: retry.listingId, productId, integrationId: settings.integrationId, deletedAt: null,
+                    externalId: null, syncStatus: 'FAILED', updatedAt: retry.updatedAt,
+                },
+                select: {
+                    id: true,
+                    fitments: { where: { deletedAt: null, productFitment: { deletedAt: null } }, select: { productFitmentId: true } },
+                },
+            });
+            if (!listing || listing.fitments.length !== 1) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic nie jest dostępny do ponowienia. Odśwież produkt.');
+            }
+            const attemptId = randomUUID();
+            await tx.productExternalListing.update({
+                where: { id: listing.id },
+                data: {
+                    syncStatus: 'PENDING', lastError: null,
+                    marketplaceSnapshot: { draftCreation: {
+                        attemptId, settings, submissionStarted: retry.submissionStarted,
+                        ...(retry.submittedSku === undefined ? {} : { submittedSku: retry.submittedSku }),
+                    } },
+                },
+            });
+            return { listingId: listing.id, attemptId, fitmentId: listing.fitments[0].productFitmentId };
+        });
+    }
+
+    static saveListingDraft(id: string, attemptId: string, version: number, draft: MarketplaceListingDraftResult, marketplaceSnapshot: Prisma.InputJsonObject) {
         const { error, ...data } = draft;
         return prisma.productExternalListing.updateMany({
-            where: { id, syncStatus: 'PENDING', deletedAt: null, product: { deletedAt: null } },
+            where: pendingListingDraft(id, attemptId),
             data: {
                 ...data, syncStatus: error ? 'FAILED' : 'SYNCED', lastError: error ?? null,
-                ...(!error ? { lastSyncedAt: new Date(), lastSyncedContentVersion: version, marketplaceSnapshot } : {}),
+                marketplaceSnapshot: error ? Prisma.DbNull : marketplaceSnapshot,
+                ...(!error ? { lastSyncedAt: new Date(), lastSyncedContentVersion: version } : {}),
             },
         });
     }
 
-    static isListingDraftActive(id: string) {
+    static isListingDraftActive(id: string, attemptId: string) {
         return prisma.productExternalListing.findFirst({
-            where: {
-                id, syncStatus: 'PENDING', deletedAt: null, product: { deletedAt: null },
-                integration: { deletedAt: null, isEnabled: true },
-            },
+            where: pendingListingDraft(id, attemptId),
             select: { id: true },
         });
     }
 
-    static failListingDrafts(ids: string[], lastError: string) {
+    static recordListingDraftSubmission(id: string, attemptId: string, settings: MarketplaceListingDraftSettings, submittedSku: string | null) {
         return prisma.productExternalListing.updateMany({
-            where: { id: { in: ids }, syncStatus: 'PENDING', deletedAt: null },
+            where: { ...pendingListingDraft(id, attemptId), integration: { deletedAt: null, isEnabled: true } },
+            data: { marketplaceSnapshot: { draftCreation: {
+                attemptId, settings, submissionStarted: submittedSku !== null,
+                ...(submittedSku === null ? {} : { submittedSku }),
+            } } },
+        });
+    }
+
+    static failListingDrafts(drafts: { listingId: string; attemptId?: string }[], lastError: string) {
+        return prisma.productExternalListing.updateMany({
+            where: { OR: drafts.map(({ listingId, attemptId }) => pendingListingDraft(listingId, attemptId ?? listingId)) },
             data: { syncStatus: 'FAILED', lastError },
+        });
+    }
+
+    static markAbandonedListingDraft(listingId: string, attemptId: string, updatedAt: Date) {
+        return prisma.productExternalListing.updateMany({
+            where: { ...pendingListingDraft(listingId, attemptId), updatedAt },
+            data: { syncStatus: 'FAILED', lastError: 'Nie ukończono zadania przygotowania szkicu.' },
         });
     }
 

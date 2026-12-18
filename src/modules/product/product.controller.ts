@@ -8,6 +8,8 @@ import type { EmagListingTranslations } from '../marketplaceIntegrations/offers/
 import {
     CreateProductRequestSchema,
     PreviewProductListingSchema,
+    ProductListingParamsSchema,
+    RetryProductListingSchema,
     UpdateProductDetailsSchema,
     UpdateProductRequestSchema,
 } from './schemas/product.schema';
@@ -39,6 +41,34 @@ export class ProductController {
         } catch (error) {
             next(error);
             return;
+        }
+    }
+
+    static async getListingErrors(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id } = IdParamsSchema.parse(req.params);
+            res.json(await ProductService.getListingErrors(id));
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    static async getListingDraftSettings(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id, listingId } = ProductListingParamsSchema.parse(req.params);
+            res.json(await ProductService.getListingDraftSettings(id, listingId));
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    static async retryListingDraft(req: Request, res: Response<ProductResponse>, next: NextFunction) {
+        try {
+            const { id, listingId } = ProductListingParamsSchema.parse(req.params);
+            const input = RetryProductListingSchema.parse(req.body);
+            res.json(await ProductService.retryListingDraft(id, listingId, input, req.user?.id));
+        } catch (error) {
+            next(error);
         }
     }
 

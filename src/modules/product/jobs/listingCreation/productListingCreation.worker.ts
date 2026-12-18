@@ -7,18 +7,23 @@ import { createAuditLog } from '../../../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../../../shared/constants/actions';
 import { ENTITIES } from '../../../../shared/constants/entities';
 import { MarketplaceAccountsService } from '../../../marketplaceIntegrations/accounts/accounts.service';
+import { translateEmagContent } from '../../../marketplaceIntegrations/offers/adapters/emag/emagOfferTranslations';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../../marketplaceIntegrations/providers/marketplaceConnection';
 import { mapProductListingContent } from '../../../productListingTemplate/mappers/productListingContentMapper';
 import { sanitizeListingHtml } from '../../../productListingTemplate/utils/rendering/listingHtml';
 import { ProductRepository } from '../../repositories/productRepository';
+import { ProductListingDraftSnapshotSchema } from '../../schemas/product.schema';
 import type { ProductListingDraftJobData } from '../../types/product.types';
 
 async function processListingDraft(job: Job<ProductListingDraftJobData>) {
-    const { listingId, productId, fitmentId, settings, emagTranslations, requestedByUserId } = job.data;
+    const { listingId, productId, fitmentId, settings, requestedByUserId } = job.data;
+    const attemptId = job.data.attemptId ?? listingId;
     try {
+        if (!await ProductRepository.isListingDraftActive(listingId, attemptId)) return;
         const product = await ProductRepository.findById(productId);
         const listing = product?.externalListings.find(({ id }) => id === listingId);
-        if (!product || !listing || listing.syncStatus !== 'PENDING') return;
+        if (!product || !listing) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Sprawdź dane produktu powiązanego ze szkicem.');
+        if (listing.syncStatus !== 'PENDING') return;
 
         const fitment = product.productFitments.find(({ id }) => id === fitmentId);
         if (!fitment) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Dopasowanie produktu zostało usunięte.');
@@ -36,23 +41,33 @@ async function processListingDraft(job: Job<ProductListingDraftJobData>) {
         const defaults = await MarketplaceAccountsService.getPublicationDefaults(integration.id);
         const includePhotosInDescription = (listing.channel === 'ALLEGRO' || listing.channel === 'ERLI')
             && (product.includePhotosInDescription ?? job.data.includePhotosInDescription);
+        const market = integration.market === 'RO' || integration.market === 'HU' || integration.market === 'BG' ? integration.market : null;
+        const snapshot = ProductListingDraftSnapshotSchema.safeParse((await ProductRepository.findListingDraftSnapshot(productId, listingId))?.marketplaceSnapshot);
+        const submissionStarted = snapshot.success ? snapshot.data.draftCreation.submissionStarted : Boolean(job.data.submissionStarted);
+        let emagTranslations = job.data.emagTranslations;
+        if (listing.channel === 'EMAG' && market && !emagTranslations?.[market]) {
+            const translated = await translateEmagContent({ title, description }, 'pl', market.toLowerCase());
+            emagTranslations = { ...emagTranslations, [market]: { title: translated.title ?? title, description: translated.description ?? description } };
+        }
         const draft = await adapter.createListingDraft(buildMarketplaceConnectionContext(integration), {
             id: listingId, settings, defaults, title, description, sku: product.sku, ean: product.ean,
             producer: product.producer.name, grossPrice: product.price.toString(), quantity: product.quantity,
             weight: product.weight?.toString() ?? null, images: product.imagesUrls,
             descriptionImages: includePhotosInDescription ? [...new Set([...product.descriptionImagesUrls, ...product.imagesUrls])] : [],
             emagTranslations,
-            submissionStarted: Boolean(job.data.submissionStarted),
+            submissionStarted,
+            submittedSku: snapshot.success ? snapshot.data.draftCreation.submittedSku : undefined,
+            confirmMissingAllegroDraft: job.data.confirmMissingAllegroDraft,
             setSubmissionStarted: async (submissionStarted) => {
-                if (submissionStarted && !await ProductRepository.isListingDraftActive(listingId)) {
+                const recorded = await ProductRepository.recordListingDraftSubmission(listingId, attemptId, settings, submissionStarted ? product.sku : null);
+                if (!recorded.count) {
                     throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic, produkt lub integracja są już niedostępne.');
                 }
-                await job.updateData({ ...job.data, submissionStarted });
+                await job.updateData({ ...job.data, submissionStarted, confirmMissingAllegroDraft: false });
             },
         });
-        const translation = integration.market === 'RO' || integration.market === 'HU' || integration.market === 'BG'
-            ? emagTranslations?.[integration.market] : undefined;
-        await ProductRepository.saveListingDraft(listingId, product.contentVersion, draft, {
+        const translation = market ? emagTranslations?.[market] : undefined;
+        await ProductRepository.saveListingDraft(listingId, attemptId, product.contentVersion, draft, {
             category: settings.categoryId,
             ...(listing.channel === 'EMAG' ? {
                 title: translation?.title ?? title,
@@ -71,7 +86,7 @@ async function processListingDraft(job: Job<ProductListingDraftJobData>) {
         const message = error instanceof AppError ? error.message : 'Nie udało się utworzyć szkicu oferty.';
         const retryable = !(error instanceof AppError) || error.statusCode === 429 || error.statusCode >= 500;
         if (!retryable || job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
-            await ProductRepository.failListingDrafts([listingId], message);
+            await ProductRepository.failListingDrafts([{ listingId, attemptId }], message);
             if (!retryable) throw new UnrecoverableError(message);
         }
         throw error;
@@ -88,7 +103,7 @@ export function createProductListingCreationWorker() {
         if (!job) return;
         void job.getState().then((state) => {
             if (state === 'failed') {
-                return ProductRepository.failListingDrafts([job.data.listingId], 'Zadanie tworzenia szkicu nie zostało zakończone.');
+                return ProductRepository.failListingDrafts([job.data], 'Zadanie tworzenia szkicu nie zostało zakończone.');
             }
         }).catch((error: unknown) => appWinston.error('Nie udało się zapisać końcowego stanu zadania szkicu.', error));
     });
