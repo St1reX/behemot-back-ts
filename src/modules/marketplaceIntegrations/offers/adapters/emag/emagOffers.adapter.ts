@@ -161,10 +161,12 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         const source = market.toLowerCase();
         const translateNames = valuesPage === undefined || translate === 'names' || translate === 'true';
         const translateValues = valuesPage === undefined || translate === 'values' || translate === 'true';
+        const translationFields = valuesPage !== undefined && parameterIds
+            ? fields.filter(({ id }) => parameterIds.includes(id)) : fields;
         const translations = translateNames || translateValues ? await translateEmagParameterLabels([{
             source, labels: [
-                ...(translateNames ? fields.map(({ name }) => name) : []),
-                ...(translateValues ? fields.flatMap(({ dictionary }) => dictionary) : []),
+                ...(translateNames ? translationFields.map(({ name }) => name) : []),
+                ...(translateValues ? translationFields.flatMap(({ dictionary }) => dictionary) : []),
             ],
         }]) : null;
         if (translations?.incomplete) warnings.push(emagParameterTranslationWarning);
