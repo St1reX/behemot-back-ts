@@ -142,6 +142,28 @@ export class ProductRepository {
         });
     }
 
+    static findForNightlyOfferSync(afterId?: string) {
+        const activeListings = {
+            deletedAt: null, externalId: { not: null }, syncStatus: { not: 'PENDING' as const },
+            integration: { deletedAt: null, isEnabled: true },
+        };
+        return prisma.product.findMany({
+            where: {
+                deletedAt: null, id: afterId ? { gt: afterId } : undefined,
+                externalListings: { some: activeListings },
+            },
+            select: {
+                ...productSelect,
+                externalListings: {
+                    where: activeListings,
+                    select: { ...productSelect.externalListings.select, updatedAt: true, marketplaceSnapshot: true },
+                },
+            },
+            orderBy: { id: 'asc' },
+            take: 100,
+        });
+    }
+
     static findById(productId: string) {
         return prisma.product.findFirst({
             where: {
@@ -185,13 +207,13 @@ export class ProductRepository {
         });
     }
 
-    static saveListingDraft(id: string, version: number, draft: MarketplaceListingDraftResult) {
+    static saveListingDraft(id: string, version: number, draft: MarketplaceListingDraftResult, marketplaceSnapshot: Prisma.InputJsonObject) {
         const { error, ...data } = draft;
         return prisma.productExternalListing.updateMany({
             where: { id, syncStatus: 'PENDING', deletedAt: null, product: { deletedAt: null } },
             data: {
                 ...data, syncStatus: error ? 'FAILED' : 'SYNCED', lastError: error ?? null,
-                ...(!error ? { lastSyncedAt: new Date(), lastSyncedContentVersion: version } : {}),
+                ...(!error ? { lastSyncedAt: new Date(), lastSyncedContentVersion: version, marketplaceSnapshot } : {}),
             },
         });
     }

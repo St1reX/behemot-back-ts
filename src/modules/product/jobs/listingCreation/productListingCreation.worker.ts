@@ -9,6 +9,7 @@ import { ENTITIES } from '../../../../shared/constants/entities';
 import { MarketplaceAccountsService } from '../../../marketplaceIntegrations/accounts/accounts.service';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../../marketplaceIntegrations/providers/marketplaceConnection';
 import { mapProductListingContent } from '../../../productListingTemplate/mappers/productListingContentMapper';
+import { sanitizeListingHtml } from '../../../productListingTemplate/utils/rendering/listingHtml';
 import { ProductRepository } from '../../repositories/productRepository';
 import type { ProductListingDraftJobData } from '../../types/product.types';
 
@@ -49,7 +50,17 @@ async function processListingDraft(job: Job<ProductListingDraftJobData>) {
                 await job.updateData({ ...job.data, submissionStarted });
             },
         });
-        await ProductRepository.saveListingDraft(listingId, product.contentVersion, draft);
+        const translation = integration.market === 'RO' || integration.market === 'HU' || integration.market === 'BG'
+            ? emagTranslations?.[integration.market] : undefined;
+        await ProductRepository.saveListingDraft(listingId, product.contentVersion, draft, {
+            category: settings.categoryId,
+            ...(listing.channel === 'EMAG' ? {
+                title: translation?.title ?? title,
+                description: JSON.stringify([{ items: [{
+                    type: 'TEXT', content: sanitizeListingHtml(translation?.description ?? description, false, ['h1']),
+                }] }]),
+            } : {}),
+        });
         await createAuditLog({
             userId: requestedByUserId, entityName: ENTITIES.PRODUCT, entityId: productId,
             action: ACTIONS.UPDATE, operationStatus: draft.error ? 'FAILED' : 'SUCCESS',

@@ -15,12 +15,17 @@ export interface MarketplaceOffersAdapter {
     createListingDraft?(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult>;
     prepareListingDeletion?(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion>;
     getListingDetails?(context: MarketplaceConnectionContext, externalId: string, translate?: boolean): Promise<MarketplaceListingDetails>;
+    getListingDetailsForSync?(context: MarketplaceConnectionContext, externalId: string): Promise<{
+        details: MarketplaceListingDetails;
+        contentLanguage: string;
+    }>;
     getListingPreview?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPreview>;
     getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string):
         Promise<PrestashopListingEditOptions | AllegroListingEditOptions | ErliListingEditOptions | EmagListingEditOptions>;
     getListingEditCategories?(context: MarketplaceConnectionContext, languageId?: string): Promise<MarketplaceListingOption[]>;
     getListingEditFeatures?(context: MarketplaceConnectionContext, externalId: string): Promise<PrestashopListingEditFeatures | EmagListingEditFeatures>;
     getListingCreationCategories?(context: MarketplaceConnectionContext, query: MarketplaceListingCategoriesQuery): Promise<MarketplaceListingCategoriesPage>;
+    getListingCategoriesForSync?(context: MarketplaceConnectionContext): Promise<MarketplaceListingCategoriesPage>;
     getListingCreationCategoryBranches?(context: MarketplaceConnectionContext, parentIds: (string | undefined)[]): Promise<MarketplaceListingCategoriesPage[]>;
     getListingCreationParameters?(context: MarketplaceConnectionContext, categoryId: string, query: MarketplaceListingCreationParametersQuery):
         Promise<MarketplaceListingSetupParameters>;

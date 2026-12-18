@@ -203,6 +203,18 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         return { publicationStatus: mapEmagPublicationStatus(offer.status), operationId: null, retryAfterMs: 0, error: null };
     }
 
+    async getListingDetailsForSync(context: MarketplaceConnectionContext, externalId: string) {
+        const connection = requireEmagConnection(context);
+        const { baseUrl, username, password, market } = connection;
+        const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
+        const details = await this.loadListingDetails(connection, offer);
+        const available = offer.stock?.find(({ warehouse_id }) => warehouse_id === emagWarehouseId)?.value ?? offer.general_stock;
+        return {
+            details: { ...details, stock: available == null ? null : { available, unit: 'UNIT' } },
+            contentLanguage: (offer.source_language ?? emagMarketLanguages[market]).slice(0, 2),
+        };
+    }
+
     async getListingPreview(context: MarketplaceConnectionContext, externalId: string) {
         const { baseUrl, username, password } = requireEmagConnection(context);
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);

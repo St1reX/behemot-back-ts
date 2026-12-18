@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../../../errors/errorHandler';
 import { IdParamsSchema } from '../../../shared/schema/commonSchema';
 import { createNdjsonStream } from '../../../shared/utils/ndjsonStream';
-import { MarketplaceOfferSyncService } from './offerSync.service';
+import { MarketplaceOfferSyncService } from './services/offerSync.service';
 import type { MarketplaceListingsSyncEvent } from './types/offerSync.response.types';
 
 export class MarketplaceOfferSyncController {

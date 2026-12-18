@@ -11,6 +11,7 @@ export const BULLMQ_PREFIX = 'behemot';
 export const BULLMQ_QUEUE_NAMES = {
     PRODUCT_LISTING_SYNC: 'product-listing-sync',
     PRODUCT_LISTING_CREATION: 'product-listing-creation',
+    MARKETPLACE_NIGHTLY_SYNC: 'marketplace-nightly-sync',
 } as const;
 
 export const BULLMQ_DEFAULT_JOB_OPTIONS: JobsOptions = {

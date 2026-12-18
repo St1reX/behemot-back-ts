@@ -8,6 +8,8 @@ import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import { MarketplaceAccountsRepository } from '../../accounts/repositories/accounts.repository';
 import type { MarketplaceListingsPage } from '../../offers/types/offers.types';
 import type { MarketplaceListingsSyncCounts, MarketplaceListingsSyncIssue } from '../types/offerSync.response.types';
+import type { NightlySyncRow } from '../types/nightlySync.types';
+import { MarketplaceNightlySyncRepository } from './nightlySync.repository';
 
 export class MarketplaceOfferSyncRepository {
     static replaceListingCategories(
@@ -16,6 +18,7 @@ export class MarketplaceOfferSyncRepository {
         scope: string,
         categories: Omit<Prisma.MarketplaceListingCategoryCreateManyInput, 'scope' | 'channel'>[],
         fetchedAt: Date,
+        audit?: { runId: string; account: string },
     ) {
         return MarketplaceAccountsRepository.withIntegrationLock(integrationId, async (tx) => {
             const integration = await tx.marketplaceIntegration.findUnique({
@@ -35,6 +38,33 @@ export class MarketplaceOfferSyncRepository {
             });
             if (!updated.count) return;
 
+            if (audit) {
+                const previous = await tx.marketplaceListingCategory.findMany({
+                    where: { channel, scope },
+                    select: { externalId: true, name: true, parentId: true, path: true, leaf: true },
+                });
+                if (previous.length && !categories.length) {
+                    throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Integracja zwróciła pusty katalog kategorii.');
+                }
+                const before = new Map(previous.map((category) => [category.externalId, category]));
+                const changes: NightlySyncRow[] = [];
+                for (const { externalId, name, parentId, path, leaf } of categories) {
+                    const old = before.get(externalId);
+                    before.delete(externalId);
+                    if (old?.name === name && old.parentId === parentId && old.path === path && old.leaf === leaf) continue;
+                    changes.push({
+                        kind: 'category', account: audit.account, externalId, field: old ? 'Zmiana kategorii' : 'Nowa kategoria',
+                        before: old ? `${old.path} (nadrzędna: ${old.parentId ?? '—'}, końcowa: ${old.leaf ? 'tak' : 'nie'})` : null,
+                        after: `${path} (nadrzędna: ${parentId ?? '—'}, końcowa: ${leaf ? 'tak' : 'nie'})`,
+                    });
+                }
+                for (const old of before.values()) {
+                    changes.push({ kind: 'category', account: audit.account, externalId: old.externalId,
+                        field: 'Usunięta kategoria', before: old.path, after: null });
+                }
+                if (!changes.length) return;
+                await MarketplaceNightlySyncRepository.record(audit.runId, changes, tx);
+            }
             await tx.marketplaceListingCategory.deleteMany({ where: { channel, scope } });
             for (let offset = 0; offset < categories.length; offset += 1000) {
                 await tx.marketplaceListingCategory.createMany({

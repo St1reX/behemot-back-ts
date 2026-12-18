@@ -1,14 +1,15 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { appWinston } from '../../../config/logger/appWinston';
-import { AppError, ErrorNames } from '../../../errors/errorHandler';
-import { createAuditLog } from '../../../infrastructure/audit/auditLogger';
-import { ACTIONS } from '../../../shared/constants/actions';
-import { ENTITIES } from '../../../shared/constants/entities';
-import { MarketplaceOfferSyncRepository } from './repositories/offerSync.repository';
-import { getListingCategoryCatalogueScope, loadListingCategoryCatalogue } from '../providers/listingCategoryCatalogue';
-import { MarketplaceOffersRepository } from '../offers/repositories/offers.repository';
-import type { MarketplaceCategorySyncProgress, MarketplaceListingsSyncCompletion, MarketplaceListingsSyncProgress } from './types/offerSync.response.types';
-import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../providers/marketplaceConnection';
+import { appWinston } from '../../../../config/logger/appWinston';
+import { AppError, ErrorNames } from '../../../../errors/errorHandler';
+import { createAuditLog } from '../../../../infrastructure/audit/auditLogger';
+import { ACTIONS } from '../../../../shared/constants/actions';
+import { ENTITIES } from '../../../../shared/constants/entities';
+import { MarketplaceOfferSyncRepository } from '../repositories/offerSync.repository';
+import { readMarketplaceListingPages } from './offerSyncListingPages';
+import { getListingCategoryCatalogueScope, loadListingCategoryCatalogue } from '../../providers/listingCategoryCatalogue';
+import { MarketplaceOffersRepository } from '../../offers/repositories/offers.repository';
+import type { MarketplaceCategorySyncProgress, MarketplaceListingsSyncCompletion, MarketplaceListingsSyncProgress } from '../types/offerSync.response.types';
+import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../providers/marketplaceConnection';
 
 export class MarketplaceOfferSyncService {
     private static readonly categorySyncs = new Map<string, Promise<MarketplaceCategorySyncProgress>>();
@@ -33,7 +34,6 @@ export class MarketplaceOfferSyncService {
         const seen = new Set<string>();
         let processed = 0;
         let total: number | null = null;
-        let offset = 0;
         let completed = false;
         let errorMessage: string | undefined;
         let categoryProgress: MarketplaceCategorySyncProgress | undefined;
@@ -68,8 +68,10 @@ export class MarketplaceOfferSyncService {
 
         try {
             progress('loading');
-            while (true) {
-                const page = await loadWithRetry(() => adapter.getListings(context, { offset }));
+            for await (const page of readMarketplaceListingPages(
+                (offset) => loadWithRetry(() => adapter.getListings(context, { offset })),
+                () => wait(250),
+            )) {
                 total = page.totalCount === null ? null : Math.max(page.totalCount, processed);
                 const importedAt = new Date();
                 progress('linking');
@@ -88,12 +90,6 @@ export class MarketplaceOfferSyncService {
                     if (total !== null) total = Math.max(total, processed);
                     progress('linking');
                 }
-                if (page.nextOffset === null) break;
-                if (page.nextOffset <= offset) {
-                    throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Integracja zwróciła nieprawidłową paginację ofert.');
-                }
-                offset = page.nextOffset;
-                await wait(250);
             }
             ensureActive();
             total = processed;

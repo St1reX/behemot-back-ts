@@ -10,7 +10,7 @@ export function getListingCategoryCatalogueScope(integration: {
     environment: IntegrationEnvironment;
     baseUrl: string | null;
 }) {
-    return integration.channel === 'EMAG' ? integration.id : `${integration.environment}:${integration.baseUrl ?? ''}`;
+    return integration.channel === 'EMAG' || integration.channel === 'PRESTASHOP' ? integration.id : `${integration.environment}:${integration.baseUrl ?? ''}`;
 }
 
 export async function loadListingCategoryCatalogue(

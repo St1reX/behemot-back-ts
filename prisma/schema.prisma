@@ -400,6 +400,7 @@ model ProductExternalListing {
   lastSyncedAt DateTime?
   lastError    String?
   lastSyncedContentVersion Int?
+  marketplaceSnapshot Json?
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt

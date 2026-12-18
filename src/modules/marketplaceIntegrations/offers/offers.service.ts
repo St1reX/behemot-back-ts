@@ -1,3 +1,4 @@
+import { appWinston } from '../../../config/logger/appWinston';
 import { validateImageSignature } from '../../../config/multer';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { createAuditLog } from '../../../infrastructure/audit/auditLogger';
@@ -5,6 +6,7 @@ import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import type { UploadedFile } from '../../../types/upload.types';
 import { MarketplaceOffersRepository } from './repositories/offers.repository';
+import { marketplaceListingSnapshot, type MarketplaceListingSnapshot } from './mappers/marketplaceListingSnapshot';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingsMerge, MarketplaceListingUpdate } from './types/offers.request.types';
 import type { MarketplaceListingCategorySearch, MarketplaceListingMergeOutcome, MarketplaceListingPublication } from './types/offers.response.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../providers/marketplaceConnection';
@@ -207,7 +209,31 @@ export class MarketplaceOffersService {
             operationStatus: 'SUCCESS', dataBefore: null, dataAfter: { listingId, ...input },
             comment: 'Zapisano zmiany w powiązanej ofercie.',
         });
-        return details ?? adapter.getListingDetails(context, externalId);
+        const updated = details ?? await adapter.getListingDetails(context, externalId);
+        const snapshot = marketplaceListingSnapshot(updated);
+        const confirmed: Partial<MarketplaceListingSnapshot> = {};
+        if (input.reference !== undefined) confirmed.sku = snapshot.sku;
+        if (input.ean !== undefined) confirmed.ean = snapshot.ean;
+        if (input.grossPrice !== undefined) {
+            confirmed.price = snapshot.price;
+            confirmed.currency = snapshot.currency;
+        }
+        if (input.quantity !== undefined) confirmed.quantity = String(input.quantity);
+        if (input.title !== undefined || input.emag?.title !== undefined) confirmed.title = snapshot.title;
+        if (input.description !== undefined || input.allegro?.description || input.emag?.description !== undefined || input.erli?.description !== undefined) {
+            confirmed.description = snapshot.description;
+        }
+        if (input.summary !== undefined) confirmed.summary = snapshot.summary;
+        if (input.categoryId || input.allegro?.categoryId) confirmed.category = snapshot.category;
+        if (input.categoryId || input.allegro?.categoryId || input.allegro?.parameters || input.emag?.parameters || input.erli?.parameters || input.featureValues) {
+            confirmed.parameters = snapshot.parameters;
+        }
+        if (input.coverImageId || input.emag?.gallery || input.erli?.gallery) confirmed.images = snapshot.images;
+        if (Object.keys(confirmed).length) {
+            await MarketplaceOffersRepository.updateMarketplaceSnapshot(integrationId, listingId, externalId, confirmed)
+                .catch((error: unknown) => appWinston.error(`Could not update the marketplace snapshot for listing ${listingId}`, error));
+        }
+        return updated;
     }
 
     static async updateListingImage(integrationId: string, listingId: string, userId: string, change: { file: UploadedFile } | { imageId: string }) {
@@ -223,6 +249,10 @@ export class MarketplaceOffersService {
             dataAfter: { listingId, ...('imageId' in change ? { imageId: change.imageId } : {}) },
             comment: 'file' in change ? 'Dodano zdjęcie powiązanej oferty.' : 'Usunięto zdjęcie powiązanej oferty.',
         });
+        const urls = images.images.map(({ url }) => url);
+        await MarketplaceOffersRepository.updateMarketplaceSnapshot(integrationId, listingId, externalId, {
+            images: urls.length ? JSON.stringify(urls) : null,
+        }).catch((error: unknown) => appWinston.error(`Could not update the marketplace snapshot for listing ${listingId}`, error));
         return images;
     }
 

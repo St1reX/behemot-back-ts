@@ -3,7 +3,7 @@ import nodemailer from 'nodemailer';
 import hbs from 'nodemailer-express-handlebars';
 import { env, frontendUrl } from '../../config/env';
 
-export type MailingTemplate = 'verify-account' | 'welcome';
+export type MailingTemplate = 'verify-account' | 'welcome' | 'marketplace-nightly-sync';
 
 interface SendMailParams {
     to: string | string[];
@@ -11,6 +11,8 @@ interface SendMailParams {
     template: MailingTemplate;
     context: Record<string, unknown>;
     from?: string;
+    messageId?: string;
+    attachments?: nodemailer.SendMailOptions['attachments'];
 }
 
 interface SendAccountVerificationMailParams {

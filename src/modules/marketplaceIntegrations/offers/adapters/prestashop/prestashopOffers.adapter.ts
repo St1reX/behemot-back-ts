@@ -119,6 +119,19 @@ export class PrestashopOffersAdapter implements MarketplaceOffersAdapter {
         });
     }
 
+    async getListingCategoriesForSync(context: MarketplaceConnectionContext) {
+        const { baseUrl, apiKey, shopId } = requirePrestashopShopConnection(context);
+        const { categories } = await PrestashopOffersApiClient.getCategories(baseUrl, apiKey, shopId);
+        const parents = new Set(categories.map(({ id_parent }) => id_parent));
+        return {
+            categories: categories.map(({ id, id_parent, name }) => ({
+                id, name: getPrestashopTranslation(name, undefined) || id,
+                parentId: id_parent === '0' ? null : id_parent, leaf: !parents.has(id),
+            })),
+            nextCursor: null,
+        };
+    }
+
     async getListingEditCategories(context: MarketplaceConnectionContext, languageId?: string) {
         const { baseUrl, apiKey, shopId } = requirePrestashopShopConnection(context);
         const { categories } = await PrestashopOffersApiClient.getCategories(baseUrl, apiKey, shopId);
