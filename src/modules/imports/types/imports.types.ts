@@ -1,5 +1,5 @@
 import type { ImportProductDTO } from '../../product/schemas/product.schema';
-import type { SeedVehicle } from '../../../shared/utils/vehicleCatalog';
+import type { SeedVehicle } from '../../bolma/vehicleCatalog';
 
 export interface BolmaVehicleSyncRecord {
     entity: 'brands' | 'models' | 'generations';

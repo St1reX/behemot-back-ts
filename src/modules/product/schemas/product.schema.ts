@@ -1,13 +1,12 @@
 import { z } from 'zod';
 import { UuidSchema } from '../../../shared/schema/commonSchema';
+import { decimalSchema, dimensionSchema, weightSchema } from '../../../shared/schema/productMeasurements.schema';
 import { ProductSide } from '@prisma/client';
 import { ProductFitmentFieldsSchema } from '../../productFitment/schemas/productFitment.schema';
 import { EmagListingTranslationsSchema } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 import { MarketplaceListingDraftSettingsSchema } from '../../marketplaceIntegrations/offers/schemas/offersUpdate.schema';
+import { BolmaPublicationSchema } from '../../bolma/schemas/bolma.schema';
 
-const decimalSchema = z.number().nonnegative().max(9999.99).multipleOf(0.01);
-const dimensionSchema = decimalSchema.positive();
-const weightSchema = z.number().positive().max(9999.999).multipleOf(0.001);
 const imageUrlSchema = z.string().url().refine((url) => /^https?:\/\//i.test(url), 'Użyj adresu HTTP lub HTTPS.');
 
 export const CreateProductSchema = z.object({
@@ -104,6 +103,7 @@ function parseProductBody(body: unknown, context: z.RefinementCtx) {
 
 export const CreateProductRequestSchema = z.preprocess(parseProductBody, CreateProductSchema.extend({
     listingCreation: ProductListingCreationSchema.optional(),
+    bolmaPublication: BolmaPublicationSchema.optional(),
 }));
 export const UpdateProductRequestSchema = z.preprocess(parseProductBody, UpdateProductSchema);
 

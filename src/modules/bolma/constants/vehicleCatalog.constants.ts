@@ -1,4 +1,4 @@
-import type { CatalogEntry } from '../utils/vehicleCatalog';
+import type { CatalogEntry } from '../vehicleCatalog';
 
 // Fixed snapshot of the two website lists supplied on 2026-11-24.
 // Each source is [original brand group, original category title].
@@ -2001,4 +2001,3 @@ export const brandAliases: Record<string, string> = {
     'MERCEDES': 'MERCEDES-BENZ', 'MERCEDES BENZ': 'MERCEDES-BENZ',
     'ROLLS ROYCE': 'ROLLS-ROYCE', 'ŠKODA': 'SKODA', 'SSANG YONG': 'SSANGYONG', 'VW': 'VOLKSWAGEN',
 };
-

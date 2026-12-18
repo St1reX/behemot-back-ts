@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { sourceCategories, sourceNotes } from '../../../shared/constants/vehicleCatalog.constants';
+import { sourceCategories, sourceNotes } from '../../bolma/constants/vehicleCatalog.constants';
 import type { BolmaVehicleSync } from '../types/imports.types';
 
 export function addBolmaVehicleSheets(workbook: ExcelJS.stream.xlsx.WorkbookWriter, sync?: BolmaVehicleSync): void {

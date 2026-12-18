@@ -4,14 +4,12 @@ import { prisma } from '../../../config/database';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import { PRODUCT_CONTENT_VERSIONS } from '../../product/constants/productVersions';
-import { bolmaDatabasePool } from '../config/database';
+import { readBolmaActiveSkus } from '../../bolma/adapters/bolmaProduct.adapter';
 import { getOptimaDatabasePool } from '../config/optima.database';
 import { OPTIMA_PRICE } from '../config/imports.config';
 import { mapOptimaProduct, OptimaProductRowSchema } from '../mapper/optimaProduct.mapper';
 import type { OptimaProductRow } from '../mapper/optimaProduct.mapper';
 import type { ProductImportResult, ProductImportValues } from '../types/imports.types';
-import type { RowDataPacket } from 'mysql2/promise';
-import { env } from '../../../config/env';
 
 export class OptimaImportRepository {
     static async checkConnection(): Promise<void> {
@@ -20,11 +18,7 @@ export class OptimaImportRepository {
     }
 
     static async readTargetSkus(): Promise<string[]> {
-        const [rows] = await bolmaDatabasePool.query<(RowDataPacket & { sku: string | null })[]>({
-            sql: 'SELECT DISTINCT nr_kat AS sku FROM products WHERE status = ?',
-            values: [1], timeout: env.BOLMA_PRODUCTS_CATALOG_MYSQL_CONNECT_TIMEOUT_MS,
-        });
-        const bolmaSkus = [...new Set(rows.map((row) => row.sku?.trim()).filter((sku): sku is string => Boolean(sku)))];
+        const bolmaSkus = await readBolmaActiveSkus();
         const skus = new Set<string>();
         for (let offset = 0; offset < bolmaSkus.length; offset += 1000) {
             const products = await prisma.product.findMany({

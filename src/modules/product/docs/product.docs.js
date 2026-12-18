@@ -48,6 +48,7 @@ const docs = createCrudDocs({
     ...fields,
     ean: { ...fields.ean, nullable: true },
     includePhotosInDescription: { type: 'boolean', nullable: true },
+    bolmaProductId: { ...text, nullable: true, readOnly: true },
     isLegacy: { type: 'boolean', readOnly: true, description: 'Imported product origin. Retained after panel edits.' },
     contentVersion: { type: 'integer', minimum: 0, readOnly: true },
     quantity: { type: 'integer', minimum: 0, nullable: true },
@@ -72,7 +73,7 @@ const docs = createCrudDocs({
     }) },
   },
   description: 'The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Existing vehicle assignments on Behemot-managed non-legacy products must be retained. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Editing a product does not enqueue marketplace updates. A product and its fitments may have multiple external listings on the same integration account and channel. Each external offer identity is unique within its integration account.',
-  deleteDescription: 'Archives linked ERLI offers, deactivates linked eMAG offers and permanently deletes linked offers on other marketplaces before soft-deleting the product and its local relations. Confirmed outcomes are saved locally as they happen, including when a later operation fails. A retry rechecks the remaining links. Returns a conflict for imported products (isLegacy), if an offer is still syncing or if the marketplace operation cannot be confirmed. Processing linked offers also requires the integration update privilege.',
+  deleteDescription: 'Archives linked ERLI offers, deactivates linked eMAG offers and permanently deletes linked offers on other marketplaces and linked Bolma products before soft-deleting the product and its local relations. Confirmed outcomes are saved locally as they happen, including when a later operation fails. A retry rechecks the remaining links. Returns a conflict for imported products (isLegacy), if an offer is still syncing or if the external operation cannot be confirmed. Processing linked offers or the Bolma product also requires the integration update privilege.',
 });
 
 const multipart = {
@@ -115,11 +116,19 @@ docs.schemas.ProductCreateInput = {
   properties: {
     ...body.properties,
     includePhotosInDescription: { type: 'boolean', description: 'Include product photos in Allegro and ERLI listing descriptions.' },
+    bolmaPublication: object({
+      category: { oneOf: [
+        object({ action: { ...text, enum: ['select'] }, categoryId: { ...text, pattern: '^(001001|001004)[0-9]{6}$' } }),
+        object({ action: { ...text, enum: ['create'] }, branchId: { ...text, enum: ['001001', '001004'] } }),
+      ] },
+      length: dimension, weight,
+    }),
     quantity: { type: 'integer', minimum: 0, maximum: 2147483647 },
     listingCreation,
   },
 };
-docs.paths['/product'].post.description = 'Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Selected accounts must have their required publication defaults configured. Supply shippingRateId for each account with requiresListingShippingRate. Saves the local product and queues one inactive listing draft per integration and fitment. Read the product to follow the status of each draft.';
+docs.paths['/product'].post.description = 'Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Selected accounts must have their required publication defaults configured. Supply shippingRateId for each account with requiresListingShippingRate. Saves the local product and queues one inactive listing draft per integration and fitment. Optional bolmaPublication requires INTEGRATION:UPDATE and creates a Bolma product with the selected category, length in cm and weight in kg.';
+docs.paths['/product'].post.responses[502] = response('Bolma catalogue write failed.', ref('ErrorResponse'));
 docs.paths['/product'].post.requestBody = { required: true, content: {
   ...json(ref('ProductCreateInput')),
   'multipart/form-data': { schema: { ...multipart.schema, properties: {
@@ -150,6 +159,25 @@ docs.paths['/product/{id}'].patch = {
   responses: { ...errors, 200: response('Product updated.', ref('Product')) },
 };
 
+const bolmaOption = object({ id: text, label: text });
+docs.paths['/product/bolma-categories'] = {
+  get: {
+    tags: ['Products'],
+    security: [{ cookieAuth: [] }],
+    summary: 'List Bolma categories and match the main vehicle',
+    description: 'Requires PRODUCT:CREATE and INTEGRATION:UPDATE.',
+    parameters: [
+      { name: 'carModelId', in: 'query', required: true, schema: uuid },
+      { name: 'carGenerationId', in: 'query', schema: uuid },
+    ],
+    responses: { ...errors, 502: response('Bolma catalogue unavailable.', ref('ErrorResponse')),
+      200: response('Available categories and optional match.', object({
+        categories: { type: 'array', items: bolmaOption }, branches: { type: 'array', items: bolmaOption },
+        matchedCategoryId: { ...text, nullable: true },
+      })),
+    },
+  },
+};
 const previewFields = [
   'customName', 'sku', 'ean', 'oem', 'price', 'side', 'weight', 'length', 'width',
   'height', 'warehouseLocation', 'departmentId', 'producerId', 'listingTemplateId',

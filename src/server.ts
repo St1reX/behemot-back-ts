@@ -6,7 +6,7 @@ import { prisma } from './config/database';
 import { apiPort, apiUrl } from './config/env';
 import { redisClient } from './config/redis';
 import { setupGracefulShutdown } from './shared/utils/gracefulShutdown';
-import { closeBolmaDatabasePool } from './modules/imports/config/database';
+import { closeBolmaDatabasePool } from './modules/bolma/config/database';
 import { closeOptimaDatabasePool } from './modules/imports/config/optima.database';
 
 async function startServer() {

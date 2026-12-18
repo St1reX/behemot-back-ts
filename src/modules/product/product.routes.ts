@@ -10,6 +10,7 @@ import { productUpload } from './uploads/product.upload';
 const router = Router();
 
 const canCreateProduct = requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`);
+const canUpdateProduct = requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.UPDATE}`);
 const canPreviewProductListing = requirePrivilege([`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`, `${ENTITIES.PRODUCT}:${ACTIONS.UPDATE}`]);
 const canReadListingTemplates = requirePrivilege(`${ENTITIES.PRODUCT_LISTING_TEMPLATE}:${ACTIONS.READ}`);
 const canUpdateIntegrations = requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`);
@@ -17,6 +18,7 @@ const canUpdateIntegrations = requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTION
 router.use(requireAuth);
 
 router.get('/', requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.READ}`), ProductController.getProducts);
+router.get('/bolma-categories', canCreateProduct, canUpdateIntegrations, ProductController.getBolmaCategories);
 router.get(
     '/:id',
     requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.READ}`),
@@ -43,13 +45,13 @@ router.post(
 );
 router.put(
     '/:id',
-    requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.UPDATE}`),
+    canUpdateProduct,
     productUpload,
     ProductController.updateProduct,
 );
 router.patch(
     '/:id',
-    requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.UPDATE}`),
+    canUpdateProduct,
     ProductController.updateProductDetails,
 );
 router.delete(

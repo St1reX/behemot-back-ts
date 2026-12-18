@@ -2,8 +2,7 @@ import { Prisma, OperationStatus } from '@prisma/client';
 import { prisma } from '../../../config/database';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
-import { canonicalBrand, normalizeName } from '../../../shared/utils/vehicleCatalog';
-import type { SeedVehicle } from '../../../shared/utils/vehicleCatalog';
+import { canonicalBrand, normalizeName, type SeedVehicle } from '../../bolma/vehicleCatalog';
 import type { BolmaVehicleSyncRecord } from '../types/imports.types';
 
 function indexByUniqueKey<T>(items: T[], getKey: (item: T) => string, label: string): Map<string, T> {

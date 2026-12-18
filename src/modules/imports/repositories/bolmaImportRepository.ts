@@ -1,52 +1,15 @@
 import { Prisma, OperationStatus } from '@prisma/client';
-import { RowDataPacket } from 'mysql2/promise';
 import { prisma } from '../../../config/database';
-import { env } from '../../../config/env';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import { PRODUCT_CONTENT_VERSIONS } from '../../product/constants/productVersions';
 import { ImportProductSchema } from '../../product/schemas/product.schema';
 import { validateProductFitments } from '../../productFitment/validateProductFitments';
-import { bolmaDatabasePool } from '../config/database';
 import { BolmaProductRow, BolmaImportDictionaries, mapBolmaProduct, mapBolmaMeasurements } from '../mapper/bolmaProduct.mapper';
 import type { ProductImportResult } from '../types/imports.types';
-import type { SeedVehicle } from '../../../shared/utils/vehicleCatalog';
+import type { SeedVehicle } from '../../bolma/vehicleCatalog';
 
 export class BolmaImportRepository {
-    static async checkConnection(): Promise<void> {
-        const connection = await bolmaDatabasePool.getConnection();
-        try {
-            await connection.query({ sql: 'SELECT 1', timeout: env.BOLMA_PRODUCTS_CATALOG_MYSQL_CONNECT_TIMEOUT_MS });
-            connection.release();
-        } catch (error) {
-            connection.destroy();
-            throw error;
-        }
-    }
-
-    static async readSourceRows(): Promise<RowDataPacket[]> {
-        const [rows] = await bolmaDatabasePool.query<RowDataPacket[]>({
-            sql: `SELECT CAST(p.id AS CHAR) AS id, p.nr_kat, p.tytul, p.id_kat, p.pozycja_magazynowa, p.department_sign
-                FROM products p WHERE p.status = ? ORDER BY p.id ASC`,
-            values: [1],
-            timeout: env.BOLMA_PRODUCTS_CATALOG_MYSQL_CONNECT_TIMEOUT_MS,
-        });
-        const [params] = await bolmaDatabasePool.query<RowDataPacket[]>({
-            sql: `SELECT CAST(pp.product_id AS CHAR) AS product_id, pp.param_id, pp.value
-                FROM products_2_params pp JOIN products p ON p.id = pp.product_id
-                WHERE p.status = ? AND pp.param_id IN (1, 2, 4) ORDER BY pp.id ASC`,
-            values: [1],
-            timeout: env.BOLMA_PRODUCTS_CATALOG_MYSQL_CONNECT_TIMEOUT_MS,
-        });
-        const paramsByProduct = new Map<string, BolmaProductRow['params']>();
-        for (const param of params) {
-            const productParams = paramsByProduct.get(param.product_id) ?? [];
-            productParams.push({ param_id: param.param_id, value: param.value });
-            paramsByProduct.set(param.product_id, productParams);
-        }
-        return rows.map((row) => Object.assign(row, { params: paramsByProduct.get(row.id) ?? [] }));
-    }
-
     static async readDictionaries(vehicles: SeedVehicle[]): Promise<BolmaImportDictionaries> {
         const [brands, departments] = await Promise.all([
             prisma.carBrand.findMany({ where: { deletedAt: null }, include: {
@@ -70,11 +33,15 @@ export class BolmaImportRepository {
             const existing = await tx.product.findMany({
                 where: { sku: row.nr_kat }, select: {
                     id: true, isLegacy: true, contentVersion: true, deletedAt: true, customName: true, length: true, weight: true,
+                    bolmaProductId: true,
                 },
             });
             if (existing.length > 1) return conflict('SKU wskazuje wiele produktów. Bez zmian.');
             if (existing.length === 1) {
                 const product = existing[0];
+                if (!product.deletedAt && product.bolmaProductId === row.id) {
+                    return { status: 'existing', productId: product.id, message: 'Produkt został dodany do Bolmy z Behemota.' };
+                }
                 if (!product.isLegacy || product.contentVersion !== PRODUCT_CONTENT_VERSIONS.IMPORTED || product.deletedAt) {
                     return conflict('SKU zajęte przez produkt zarządzany przez Behemotha lub usunięty. Bez zmian.', product.id);
                 }

@@ -1,9 +1,9 @@
 # Importy
 
-Moduł `imports` zastępuje `bolma` oraz importery produktów CLI. Obsługuje Bolmę (katalog pojazdów i import produktów) oraz Optimę (aktualizacja danych produktów Bolmy). Zastępuje także skrypt CLI `seedVehicles.ts` i polecenie `db-seed:vehicles`. Importer BaseLinkera i wspólny seeder produktów zostały usunięte.
+Moduł `imports` koordynuje import produktów i pojazdów z Bolmy oraz aktualizację danych z Optimy. Zastępuje także skrypt CLI `seedVehicles.ts` i polecenie `db-seed:vehicles`. Importer BaseLinkera i wspólny seeder produktów zostały usunięte.
 
 `imports.routes.ts` → `imports.controller.ts` → `imports.service.ts` → `repositories/bolmaImportRepository.ts`.
-Walidacja i mapowanie danych Bolmy są razem w `mapper/bolmaProduct.mapper.ts`, a trwały dziennik i raport XLSX w `report/imports.report.ts`. Katalog raportów, nazewnictwo i wyszukiwanie najnowszego pliku są w `uploads/imports.upload.ts`, z użyciem wspólnego `getUploadDirectory`. Kontroler odpowiada za wysłanie pliku przez `res.download`. Synchronizacja pojazdów jest w `repositories/bolmaVehicleRepository.ts`, a jej arkusze w `report/bolmaVehicle.report.ts`. Konfiguracja MySQL pozostaje w `config/database.ts`. Moduł nie implementuje adaptera marketplace.
+Walidacja i mapowanie danych do importu są w `mapper/bolmaProduct.mapper.ts`, a trwały dziennik i raport XLSX w `report/imports.report.ts`. Katalog raportów, nazewnictwo i wyszukiwanie najnowszego pliku są w `uploads/imports.upload.ts`, z użyciem wspólnego `getUploadDirectory`. Kontroler odpowiada za wysłanie pliku przez `res.download`. Synchronizacja pojazdów jest w `repositories/bolmaVehicleRepository.ts`, a jej arkusze w `report/bolmaVehicle.report.ts`. Adapter i konfiguracja MySQL są w module `../bolma`, z którego korzysta również moduł `product`.
 
 ## Konfiguracja integracji
 
@@ -19,13 +19,13 @@ Opisy kafelków i modalów, kroki synchronizacji, uwagi i opisy raportów są cz
 - `GET /imports/bolma/products/report/latest` — pobranie najnowszego gotowego raportu ze wspólnego katalogu Bolmy, `INTEGRATION:READ`. Wybór według daty modyfikacji pliku XLSX. Brak plików daje 404.
 - `GET /imports/bolma/products/report/:importId` — raport konkretnego przebiegu Bolmy, `INTEGRATION:READ`; identyfikator UUID z komunikatu `complete`.
 
-Nie ma kolejki ani automatycznych ponowień. Wspólna blokada Redis w `utils/imports.lock.ts` z odnawianą dzierżawą zapobiega równoległym przebiegom Bolmy i Optimy, również między instancjami API. Utrata blokady przerywa import przed kolejnym rekordem. Każde potwierdzenie rozpoczyna nowy przebieg; identyfikator i nazwę pliku generuje backend. Frontend nie przechowuje identyfikatorów raportów ani historii w localStorage.
+Nie ma kolejki ani automatycznych ponowień. Wspólna blokada Redis w `../bolma/bolma.lock.ts` z odnawianą dzierżawą koordynuje importy Bolmy i Optimy z publikacją produktów w Bolmie, również między instancjami API. Utrata blokady przerywa import przed kolejnym rekordem. Każde potwierdzenie rozpoczyna nowy przebieg, a identyfikator i nazwę pliku generuje backend. Frontend nie przechowuje identyfikatorów raportów ani historii w localStorage.
 
 ## Katalog pojazdów
 
 Przycisk „Synchronizuj” uruchamia oba etapy pod wspólną blokadą Redis. Najpierw importer sprawdza odczyt produktów źródłowych i waliduje stały katalog, potem synchronizuje marki, modele i generacje w jednej transakcji `Serializable` z limitem 120 sekund. Dopiero po jej zatwierdzeniu odczytuje aktualne słowniki i zapisuje produkty. Błąd synchronizacji pojazdów wycofuje cały etap wraz z audytem i zatrzymuje import produktów. Utrata połączenia lub blokady jest sprawdzana także podczas synchronizacji pojazdów, przed zatwierdzeniem transakcji. Błąd późniejszego produktu nie cofa zatwierdzonego katalogu.
 
-Źródłem pojazdów jest stały snapshot list Bolmy dostarczonych 24.11.2026 w `shared/constants/vehicleCatalog.constants.ts`, a walidację i normalizację zapewnia `shared/utils/vehicleCatalog.ts`. Nie pobieramy marek ani modeli z MySQL i nie parsujemy tytułów przy uruchomieniu. Aktualizacja katalogu wymaga zmiany danych stałych. Przed zapisem sprawdzane są długości nazw, zakresy lat, duplikaty pełnych wpisów i kompletność przypisania źródeł.
+Import korzysta ze stałego katalogu pojazdów dostarczonego 24.11.2026 w `../bolma/constants/vehicleCatalog.constants.ts`. Walidację i normalizację zapewnia `../bolma/vehicleCatalog.ts`. Aktualizacja tego katalogu wymaga zmiany danych stałych. Przed zapisem sprawdzane są długości nazw, zakresy lat, duplikaty pełnych wpisów i kompletność przypisania źródeł.
 
 Dopisywane są tylko brakujące aktywne marki, modele i dokładne zakresy generacji po normalizacji nazw. Istniejące dane nie są usuwane, przemianowywane ani scalane; usunięte logicznie wpisy pozostają bez zmian. Niejednoznaczne istniejące marki, modele lub generacje przerywają transakcję. Nowe wpisy otrzymują audyt bieżącego użytkownika w tej samej transakcji.
 

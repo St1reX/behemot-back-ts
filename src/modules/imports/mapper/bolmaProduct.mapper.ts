@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
-import { readCatalog, canonicalBrand, normalizeName } from '../../../shared/utils/vehicleCatalog';
+import { readCatalog, canonicalBrand, normalizeName } from '../../bolma/vehicleCatalog';
 import { ImportProductSchema } from '../../product/schemas/product.schema';
 
 const nullableText = z.string().nullable().transform((value) => value?.trim() || null);

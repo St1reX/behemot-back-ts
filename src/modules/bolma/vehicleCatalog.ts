@@ -1,4 +1,4 @@
-import { sourceCategories, vehicleCatalog, sourceNotes, brandAliases } from '../constants/vehicleCatalog.constants';
+import { sourceCategories, vehicleCatalog, sourceNotes, brandAliases } from './constants/vehicleCatalog.constants';
 
 export type CatalogEntry = [model: string | null, startProduction: number | null, endProduction: number | null, sourceIds: string[]];
 export interface SeedVehicle {
@@ -57,4 +57,3 @@ export function readCatalog(): SeedVehicle[] {
     }
     return vehicles;
 }
-

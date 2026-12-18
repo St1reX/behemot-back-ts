@@ -15,6 +15,7 @@ const productSelect = {
     imagesUrls: true,
     descriptionImagesUrls: true,
     includePhotosInDescription: true,
+    bolmaProductId: true,
     price: true,
     quantity: true,
     customName: true,
@@ -152,7 +153,10 @@ export class ProductRepository {
         });
     }
 
-    static create(productData: CreateProductDTO, integrations: { id: string; channel: MarketplaceIntegrationChannel }[] = []) {
+    static create(
+        productData: CreateProductDTO & { bolmaProductId?: string },
+        integrations: { id: string; channel: MarketplaceIntegrationChannel }[] = [],
+    ) {
         return prisma.$transaction(async (tx) => {
             const { productFitments, ...data } = productData;
             const fitments = await validateProductFitments(tx, productFitments ?? []);
@@ -275,6 +279,17 @@ export class ProductRepository {
                 });
             }
         });
+    }
+
+    static clearBolmaProductId(productId: string, bolmaProductId: string) {
+        return prisma.product.updateMany({
+            where: { id: productId, bolmaProductId, deletedAt: null },
+            data: { bolmaProductId: null },
+        });
+    }
+
+    static findBolmaProductLink(bolmaProductId: string) {
+        return prisma.product.findUnique({ where: { bolmaProductId }, select: { id: true } });
     }
 
     static softDeleteWithRelations(

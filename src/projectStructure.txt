@@ -51,8 +51,16 @@ src/
 |       `-- rateLimiter.ts
 |
 |-- modules/
-|   |-- imports/
+|   |-- bolma/
+|   |   |-- adapters/bolmaProduct.adapter.ts
 |   |   |-- config/database.ts
+|   |   |-- constants/vehicleCatalog.constants.ts
+|   |   |-- schemas/bolma.schema.ts
+|   |   |-- types/
+|   |   |-- bolma.lock.ts
+|   |   |-- bolma.service.ts
+|   |   `-- vehicleCatalog.ts
+|   |-- imports/
 |   |   |-- config/imports.config.ts
 |   |   |-- config/optima.database.ts
 |   |   |-- docs/imports.docs.js
@@ -64,7 +72,6 @@ src/
 |   |   |-- uploads/imports.upload.ts
 |   |   |-- mapper/bolmaProduct.mapper.ts
 |   |   |-- mapper/optimaProduct.mapper.ts
-|   |   |-- utils/imports.lock.ts
 |   |   |-- report/imports.report.ts
 |   |   |-- report/bolmaVehicle.report.ts
 |   |   |-- imports.controller.ts

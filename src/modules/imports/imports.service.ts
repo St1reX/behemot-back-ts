@@ -4,11 +4,12 @@ import { appWinston } from '../../config/logger/appWinston';
 import { AppError, ErrorNames } from '../../errors/errorHandler';
 import { BolmaImportRepository } from './repositories/bolmaImportRepository';
 import { BolmaVehicleRepository } from './repositories/bolmaVehicleRepository';
-import { readCatalog } from '../../shared/utils/vehicleCatalog';
+import { checkBolmaConnection, readBolmaSourceRows } from '../bolma/adapters/bolmaProduct.adapter';
+import { readCatalog } from '../bolma/vehicleCatalog';
 import { parseBolmaProductRow } from './mapper/bolmaProduct.mapper';
 import { ProductImportReport } from './report/imports.report';
 import { findImportReportPath, getImportReportPath } from './uploads/imports.upload';
-import { withProductImportLock } from './utils/imports.lock';
+import { withBolmaCatalogLock } from '../bolma/bolma.lock';
 import { OptimaImportRepository } from './repositories/optimaImportRepository';
 import { isOptimaConfigured } from './config/optima.database';
 import { bolmaImportConfiguration, optimaImportConfiguration } from './config/imports.config';
@@ -26,7 +27,7 @@ export class ImportsService {
 
     static async getBolmaStatus() {
         try {
-            await BolmaImportRepository.checkConnection();
+            await checkBolmaConnection();
             return { status: 'ok', components: { database: 'ok' } } as const;
         } catch {
             return { status: 'error', components: { database: 'error' } } as const;
@@ -50,7 +51,7 @@ export class ImportsService {
 
     static async importBolmaProducts(userId: string, isDisconnected: () => boolean,
         onProgress: (progress: ProductImportProgress) => void): Promise<ProductImportCompletion> {
-        return withProductImportLock(isDisconnected, async (token, ensureActive) => {
+        return withBolmaCatalogLock(isDisconnected, async (token, ensureActive) => {
             const path = getImportReportPath('bolma', token);
             const report = await ProductImportReport.create(path, 'bolma');
             const counts: ProductImportProgress['counts'] = {
@@ -68,7 +69,7 @@ export class ImportsService {
             try {
                 progress('loading');
                 await ensureActive();
-                const rows = await BolmaImportRepository.readSourceRows();
+                const rows = await readBolmaSourceRows();
                 total = rows.length;
                 const vehicles = readCatalog();
                 progress('vehicles', 0, vehicles.length);
@@ -128,7 +129,7 @@ export class ImportsService {
     static async importOptimaProducts(userId: string, isDisconnected: () => boolean,
         onProgress: (progress: ProductImportProgress) => void): Promise<ProductImportCompletion> {
         if (!isOptimaConfigured()) throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Uzupełnij konfigurację połączenia z bazą Optimy w .env backendu.');
-        return withProductImportLock(isDisconnected, async (importId, ensureActive) => {
+        return withBolmaCatalogLock(isDisconnected, async (importId, ensureActive) => {
             const path = getImportReportPath('optima', importId);
             const report = await ProductImportReport.create(path, 'optima');
             const counts: ProductImportProgress['counts'] = {

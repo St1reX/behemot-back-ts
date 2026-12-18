@@ -6,6 +6,9 @@ import { createAuditLog, createAuditLogs } from '../../infrastructure/audit/audi
 import { translateWithLibreTranslate } from '../../infrastructure/libretranslate/libreTranslate.adapter';
 import { ACTIONS } from '../../shared/constants/actions';
 import { ENTITIES } from '../../shared/constants/entities';
+import { BolmaService } from '../bolma/bolma.service';
+import { withBolmaCatalogLock } from '../bolma/bolma.lock';
+import type { BolmaPublicationDTO } from '../bolma/schemas/bolma.schema';
 import { CarGenerationRepository } from '../carGeneration/repositories/carGenerationRepository';
 import { CarModelRepository } from '../carModel/repositories/carModelRepository';
 import { MarketplaceAccountsService } from '../marketplaceIntegrations/accounts/accounts.service';
@@ -88,11 +91,15 @@ export class ProductService {
     static async createProduct(
         productData: CreateProductDTO, files: UploadedFile[] = [], listingCreation?: ProductListingCreationDTO,
         actor?: { userId?: string; canCreateDrafts: boolean },
+        bolmaPublication?: BolmaPublicationDTO,
     ): Promise<ProductResponse> {
         const settings = new Map(listingCreation?.integrations.map((integration) => [integration.integrationId, integration]));
         const emagTranslations = listingCreation?.emagTranslations;
         if (listingCreation && !actor?.canCreateDrafts) {
             throw new AppError(ErrorNames.FORBIDDEN, 403, 'Nie masz uprawnień do tworzenia ofert w integracjach.');
+        }
+        if (bolmaPublication && !actor?.canCreateDrafts) {
+            throw new AppError(ErrorNames.FORBIDDEN, 403, 'Nie masz uprawnień do dodawania produktów do Bolmy.');
         }
         if (listingCreation && (!productData.productFitments?.length || productData.quantity === undefined || productData.price <= 0)) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Do utworzenia szkiców podaj dopasowanie, stan magazynowy i dodatnią cenę.');
@@ -121,12 +128,15 @@ export class ProductService {
         await this.ensureProductDataIsAvailable(productData);
 
         const uploaded = await storeProductImages(files, productData.sku);
-        const { product: createdProduct, drafts } = await ProductRepository.create({
+        const data = {
             ...productData,
             includePhotosInDescription: productData.includePhotosInDescription ?? listingCreation?.includePhotosInDescription,
             imagesUrls: [...productData.imagesUrls, ...uploaded.imagesUrls],
             descriptionImagesUrls: [...productData.descriptionImagesUrls, ...uploaded.descriptionImagesUrls],
-        }, integrations);
+        };
+        const { product: createdProduct, drafts } = bolmaPublication
+            ? await this.createProductWithBolma(data, integrations, bolmaPublication)
+            : await ProductRepository.create(data, integrations);
         let createdProductResponse = mapProductResponse(createdProduct);
         if (listingCreation && drafts.length) {
             try {
@@ -164,6 +174,33 @@ export class ProductService {
         });
 
         return createdProductResponse;
+    }
+
+    private static async createProductWithBolma(
+        product: CreateProductDTO,
+        integrations: NonNullable<Parameters<typeof ProductRepository.create>[1]>,
+        publication: BolmaPublicationDTO,
+    ) {
+        return withBolmaCatalogLock(() => false, async (_token, ensureActive) => {
+            await ensureActive();
+            const primary = product.productFitments?.find(({ isPrimary }) => isPrimary);
+            const department = await ProductRepository.findActiveDepartment(product.departmentId);
+            const bolmaProductId = await BolmaService.createProduct(publication, {
+                sku: product.sku, title: product.customName, warehouseLocation: product.warehouseLocation,
+                carModelId: primary?.carModelId, carGenerationId: primary?.carGenerationId,
+                department: department?.shortcut, quantity: product.quantity ?? 0,
+            });
+            try {
+                return await ProductRepository.create({ ...product, bolmaProductId }, integrations);
+            } catch (error) {
+                try {
+                    if (!await ProductRepository.findBolmaProductLink(bolmaProductId)) await BolmaService.deleteProduct(bolmaProductId);
+                } catch (cleanupError) {
+                    appWinston.error(`Nie udało się uzgodnić zapisu produktu ${product.sku} z rekordem Bolmy ${bolmaProductId}.`, cleanupError);
+                }
+                throw error;
+            }
+        });
     }
 
     static async updateProduct(
@@ -217,6 +254,19 @@ export class ProductService {
         return updatedProductResponse;
     }
 
+    private static async removeBolmaLink({ id, bolmaProductId }: ProductResponse): Promise<void> {
+        if (!bolmaProductId) return;
+        await BolmaService.deleteProduct(bolmaProductId);
+        const result = await ProductRepository.clearBolmaProductId(id, bolmaProductId);
+        if (result.count) {
+            await createAuditLog({
+                entityName: ENTITIES.PRODUCT, entityId: id, action: ACTIONS.UPDATE, operationStatus: OperationStatus.SUCCESS,
+                comment: 'Usunięto produkt z katalogu Bolmy.',
+                dataBefore: { bolmaProductId }, dataAfter: { bolmaProductId: null },
+            });
+        }
+    }
+
     static async deleteProduct(productId: string, canDeleteExternalListings: boolean): Promise<DeleteProductResponse> {
         if (this.deletingProducts.has(productId)) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Usuwanie tego produktu już trwa.');
@@ -235,8 +285,8 @@ export class ProductService {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Nie można usunąć produktu zaimportowanego z innego systemu.');
         }
         const listings = existingProduct.externalListings;
-        if (listings.length && !canDeleteExternalListings) {
-            throw new AppError(ErrorNames.FORBIDDEN, 403, 'Usunięcie powiązanych ofert wymaga uprawnień do edycji integracji.');
+        if ((listings.length || existingProduct.bolmaProductId) && !canDeleteExternalListings) {
+            throw new AppError(ErrorNames.FORBIDDEN, 403, 'Usunięcie produktów i ofert z katalogów zewnętrznych wymaga uprawnień do edycji integracji.');
         }
         if (listings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Tworzenie szkiców nadal trwa. Spróbuj usunąć produkt po zakończeniu zadań.');
@@ -290,6 +340,7 @@ export class ProductService {
             }
         }
 
+        await this.removeBolmaLink(existingProduct);
         const { fitments, crossReferences } = await ProductRepository.softDeleteWithRelations(productId, new Date(), confirmedListings);
 
         const relatedRecords = [

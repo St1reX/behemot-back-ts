@@ -1,6 +1,9 @@
 import { NextFunction, Request, Response } from 'express';
 import { ProductService } from './product.service';
 import { IdParamsSchema } from '../../shared/schema/commonSchema';
+import { BolmaService } from '../bolma/bolma.service';
+import { BolmaCategoryQuerySchema } from '../bolma/schemas/bolma.schema';
+import type { BolmaCategoryOptions } from '../bolma/types/bolma.response.types';
 import type { EmagListingTranslations } from '../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 import {
     CreateProductRequestSchema,
@@ -59,15 +62,24 @@ export class ProductController {
         }
     }
 
+    static async getBolmaCategories(req: Request, res: Response<BolmaCategoryOptions>, next: NextFunction) {
+        try {
+            const { carModelId, carGenerationId } = BolmaCategoryQuerySchema.parse(req.query);
+            res.json(await BolmaService.getCategoryOptions(carModelId, carGenerationId));
+        } catch (error) {
+            next(error);
+        }
+    }
+
     static async createProduct(req: Request, res: Response<ProductResponse>, next: NextFunction) {
         const uploadedFiles = parseProductUploads(req);
 
         try {
-            const { listingCreation, ...validatedData } = CreateProductRequestSchema.parse(req.body);
+            const { listingCreation, bolmaPublication, ...validatedData } = CreateProductRequestSchema.parse(req.body);
 
             const user = req.user;
             const canCreateDrafts = user?.role.privileges.some(({ name }) => name === `${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`) ?? false;
-            const result = await ProductService.createProduct(validatedData, uploadedFiles, listingCreation, { userId: user?.id, canCreateDrafts });
+            const result = await ProductService.createProduct(validatedData, uploadedFiles, listingCreation, { userId: user?.id, canCreateDrafts }, bolmaPublication);
 
             res.status(201).json(result);
         } catch (error) {

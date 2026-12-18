@@ -8104,9 +8104,19 @@
                 }
               }
             }
+          },
+          "502": {
+            "description": "Bolma catalogue write failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
-        "description": "Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Selected accounts must have their required publication defaults configured. Supply shippingRateId for each account with requiresListingShippingRate. Saves the local product and queues one inactive listing draft per integration and fitment. Read the product to follow the status of each draft."
+        "description": "Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Selected accounts must have their required publication defaults configured. Supply shippingRateId for each account with requiresListingShippingRate. Saves the local product and queues one inactive listing draft per integration and fitment. Optional bolmaPublication requires INTEGRATION:UPDATE and creates a Bolma product with the selected category, length in cm and weight in kg."
       }
     },
     "/product/{id}": {
@@ -8420,7 +8430,7 @@
             }
           }
         ],
-        "description": "Archives linked ERLI offers, deactivates linked eMAG offers and permanently deletes linked offers on other marketplaces before soft-deleting the product and its local relations. Confirmed outcomes are saved locally as they happen, including when a later operation fails. A retry rechecks the remaining links. Returns a conflict if an offer is still syncing or the marketplace operation cannot be confirmed. Processing linked offers also requires the integration update privilege.",
+        "description": "Archives linked ERLI offers, deactivates linked eMAG offers and permanently deletes linked offers on other marketplaces and linked Bolma products before soft-deleting the product and its local relations. Confirmed outcomes are saved locally as they happen, including when a later operation fails. A retry rechecks the remaining links. Returns a conflict for imported products (isLegacy), if an offer is still syncing or if the external operation cannot be confirmed. Processing linked offers or the Bolma product also requires the integration update privilege.",
         "responses": {
           "200": {
             "description": "Record deleted.",
@@ -15345,6 +15355,198 @@
           }
         }
       }
+    },
+    "/product/bolma-categories": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "List Bolma categories and match the main vehicle",
+        "description": "Requires PRODUCT:CREATE and INTEGRATION:UPDATE.",
+        "parameters": [
+          {
+            "name": "carModelId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "carGenerationId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Available categories and optional match.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "categories": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ]
+                      }
+                    },
+                    "branches": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ]
+                      }
+                    },
+                    "matchedCategoryId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "categories",
+                    "branches",
+                    "matchedCategoryId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource or related record not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate data or a relationship prevents this operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request data.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bolma catalogue unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -20404,6 +20606,11 @@
             "includePhotosInDescription": {
               "type": "boolean",
               "nullable": true
+            },
+            "bolmaProductId": {
+              "type": "string",
+              "nullable": true,
+              "readOnly": true
             }
           },
           "required": {
@@ -21205,6 +21412,75 @@
           "includePhotosInDescription": {
             "type": "boolean",
             "description": "Include product photos in Allegro and ERLI listing descriptions."
+          },
+          "bolmaPublication": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "select"
+                        ]
+                      },
+                      "categoryId": {
+                        "type": "string",
+                        "pattern": "^(001001|001004)[0-9]{6}$"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "categoryId"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "create"
+                        ]
+                      },
+                      "branchId": {
+                        "type": "string",
+                        "enum": [
+                          "001001",
+                          "001004"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "branchId"
+                    ]
+                  }
+                ]
+              },
+              "length": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 9999.99,
+                "multipleOf": 0.01,
+                "exclusiveMinimum": true
+              },
+              "weight": {
+                "type": "number",
+                "minimum": 0,
+                "exclusiveMinimum": true,
+                "maximum": 9999.999,
+                "multipleOf": 0.001
+              }
+            },
+            "required": [
+              "category",
+              "length",
+              "weight"
+            ]
           }
         },
         "required": [
