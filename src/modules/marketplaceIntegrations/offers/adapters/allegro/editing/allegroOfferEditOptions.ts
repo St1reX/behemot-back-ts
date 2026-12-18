@@ -14,18 +14,20 @@ export async function loadAllegroEditorOptions(baseUrl: string, token: string, o
     ] as const);
     const definitions = categoryParameters?.parameters ?? [];
     const mainProduct = catalogProducts[0];
-    const categoryOptions = mainProduct ? await Promise.all(mapAllegroCatalogCategories(mainProduct)
-        .filter(({ id }) => id !== offer.category.id)
-        .map(async (option) => option.name ? option :
-            await AllegroOffersApiClient.getCategory(baseUrl, token, option.id).catch(() => option))) : [];
-    const productDefinitions = await Promise.all(catalogProducts.map(async (product, index) => {
-        if (!product || index === 0 || product.category.id === offer.category.id) return definitions;
-        const category = await AllegroOffersApiClient.getCategoryParameters(baseUrl, token, product.category.id).catch(() => null);
-        return category?.parameters ?? [];
-    }));
+    const [categoryOptions, productDefinitions] = await Promise.all([
+        Promise.all((mainProduct ? mapAllegroCatalogCategories(mainProduct) : [])
+            .filter(({ id }) => id !== offer.category.id)
+            .map((option) => option.name ? option : AllegroOffersApiClient.getCategory(baseUrl, token, option.id).catch(() => option))),
+        Promise.all(catalogProducts.map(async (product, index) => {
+            if (!product || index === 0 || product.category.id === offer.category.id) return definitions;
+            const result = await AllegroOffersApiClient.getCategoryParameters(baseUrl, token, product.category.id).catch(() => null);
+            return result?.parameters ?? null;
+        })),
+    ]);
     const warnings: string[] = [];
     if (!categoryParameters) warnings.push('Nie udało się pobrać definicji parametrów kategorii. Możesz edytować pozostałe dane.');
     if (catalogProducts.some((product) => !product)) warnings.push('Dla części zestawu nie udało się potwierdzić danych w Katalogu Allegro.');
+    if (productDefinitions.includes(null)) warnings.push('Nie udało się pobrać definicji parametrów dla części produktów w zestawie.');
     return {
         ...mapAllegroListingImages(offer),
         title: offer.name,
@@ -48,7 +50,7 @@ export async function loadAllegroEditorOptions(baseUrl: string, token: string, o
                 productIndex: index,
                 productId: product.id ?? null,
                 parameters: mapAllegroEditorParameters(
-                    productDefinitions[index].filter(({ options }) => options.describesProduct), product.parameters ?? [], catalogProducts[index] ?? null,
+                    (productDefinitions[index] ?? []).filter(({ options }) => options.describesProduct), product.parameters ?? [], catalogProducts[index] ?? null,
                 ),
             })),
         ],

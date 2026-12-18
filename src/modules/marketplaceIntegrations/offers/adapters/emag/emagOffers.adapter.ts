@@ -257,6 +257,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             ] },
         ]);
         const warnings = incomplete ? ['Nie udało się pobrać wszystkich wartości parametrów z eMAG.'] : [];
+        if (!category) warnings.push('eMAG nie udostępnił definicji kategorii lub aktualnych wartości potrzebnych do edycji parametrów.');
         if (translations.incomplete) warnings.push(emagParameterTranslationWarning);
         return {
             version: getEmagDocumentationVersion(offer),
