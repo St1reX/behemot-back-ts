@@ -1,13 +1,49 @@
-<!doctype html>
-<html lang="pl">
-<body style="font:16px/1.5 Arial,sans-serif;color:#17233a">
-  <h1>Nocna synchronizacja marketplace</h1>
-  <p>W załączniku znajduje się raport Behemota za {{date}}.</p>
-  <ul>
-    <li>Zapisane zmiany legacy: {{legacy}}</li>
-    <li>Konflikty do sprawdzenia: {{conflict}}</li>
-    <li>Zmiany w katalogach kategorii: {{category}}</li>
-    <li>Błędy odczytu lub zapisu: {{error}}</li>
-  </ul>
-</body>
-</html>
+<p style="margin:0 0 9px;color:#625775;font:14px/21px Arial,Helvetica,sans-serif;">{{date}} · nocny przebieg</p>
+<h1 class="mail-title" style="margin:0 0 12px;color:#221a36;font-family:Arial,Helvetica,sans-serif;font-size:36px;font-weight:bold;letter-spacing:-1px;line-height:42px;">Synchronizacja marketplace</h1>
+<p style="margin:0 0 22px;color:#4f4460;font:16px/25px Arial,Helvetica,sans-serif;">Zmiany w ofertach i katalogach kategorii z ostatniego przebiegu.</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="table-layout:fixed;">
+  <tr>
+    <td width="50%" valign="top" style="padding:0 5px 10px 0;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+        <tr><td class="mail-stat" bgcolor="#f1ebfa" style="padding:15px 17px;border-radius:11px;color:#49318c;">
+          <p style="margin:0;font:700 29px/34px Arial,Helvetica,sans-serif;">{{legacy}}</p>
+          <p style="margin:4px 0 0;font:14px/20px Arial,Helvetica,sans-serif;">Zmiany legacy</p>
+        </td></tr>
+      </table>
+    </td>
+    <td width="50%" valign="top" style="padding:0 0 10px 5px;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+        <tr><td class="mail-stat" bgcolor="{{#if conflict}}#fff0d5{{else}}#f4f1f8{{/if}}" style="padding:15px 17px;border-radius:11px;color:{{#if conflict}}#713b05{{else}}#4f4460{{/if}};">
+          <p style="margin:0;font:700 29px/34px Arial,Helvetica,sans-serif;">{{conflict}}</p>
+          <p style="margin:4px 0 0;font:14px/20px Arial,Helvetica,sans-serif;">Konflikty</p>
+        </td></tr>
+      </table>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top" style="padding:0 5px 0 0;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+        <tr><td class="mail-stat" bgcolor="#f1ebfa" style="padding:15px 17px;border-radius:11px;color:#49318c;">
+          <p style="margin:0;font:700 29px/34px Arial,Helvetica,sans-serif;">{{category}}</p>
+          <p style="margin:4px 0 0;font:14px/20px Arial,Helvetica,sans-serif;">Zmiany kategorii</p>
+        </td></tr>
+      </table>
+    </td>
+    <td width="50%" valign="top" style="padding:0 0 0 5px;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+        <tr><td class="mail-stat" bgcolor="{{#if error}}#fdebee{{else}}#f4f1f8{{/if}}" style="padding:15px 17px;border-radius:11px;color:{{#if error}}#8e2341{{else}}#4f4460{{/if}};">
+          <p style="margin:0;font:700 29px/34px Arial,Helvetica,sans-serif;">{{error}}</p>
+          <p style="margin:4px 0 0;font:14px/20px Arial,Helvetica,sans-serif;">Błędy</p>
+        </td></tr>
+      </table>
+    </td>
+  </tr>
+</table>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:22px;">
+  <tr>
+    <td bgcolor="#faf8fd" style="padding:15px 17px;border:1px solid #e6deef;border-radius:10px;color:#4f4460;font:14px/21px Arial,Helvetica,sans-serif;">
+      <strong style="color:#221a36;">Załącznik XLSX</strong><br>
+      {{reportFilename}}
+    </td>
+  </tr>
+</table>

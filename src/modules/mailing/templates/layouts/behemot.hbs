@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{subject}}</title>
+  <style>
+    @media only screen and (max-width: 480px) {
+      .mail-outer { padding: 18px 12px !important; }
+      .mail-padding { padding-left: 22px !important; padding-right: 22px !important; }
+      .mail-title { font-size: 30px !important; line-height: 36px !important; }
+      .mail-stat { padding-left: 12px !important; padding-right: 12px !important; }
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f1fa;color:#221a36;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%;">
+  <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">{{previewText}}</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f4f1fa">
+    <tr>
+      <td class="mail-outer" align="center" style="padding:42px 16px;">
+        <!--[if mso]><table role="presentation" width="620" align="center" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:620px;">
+          <tr>
+            <td class="mail-padding" bgcolor="#241842" style="padding:23px 36px;border-radius:20px 20px 0 0;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td valign="middle" style="font-family:Arial,Helvetica,sans-serif;font-size:27px;font-weight:bold;letter-spacing:-0.8px;line-height:32px;color:#ffffff;">
+                    Behemot
+                  </td>
+                  <td align="right" width="66" valign="middle" style="padding-left:12px;">
+                    <img src="cid:{{logoCid}}" width="66" height="65" alt="Logo Behemota" style="display:block;width:66px;height:65px;border:0;border-radius:15px;background-color:#ffb739;color:#241842;font:12px Arial,sans-serif;">
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr><td height="4" bgcolor="#ffb739" style="height:4px;font-size:0;line-height:0;">&nbsp;</td></tr>
+          <tr>
+            <td class="mail-padding" bgcolor="#ffffff" style="padding:35px 36px 36px;border-left:1px solid #e6deef;border-right:1px solid #e6deef;">
+              {{{body}}}
+            </td>
+          </tr>
+          <tr>
+            <td class="mail-padding" bgcolor="#faf8fd" style="padding:19px 36px;border:1px solid #e6deef;border-radius:0 0 20px 20px;color:#625775;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;">
+              Wiadomość automatyczna z panelu Behemot.
+            </td>
+          </tr>
+        </table>
+        <!--[if mso]></td></tr></table><![endif]-->
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

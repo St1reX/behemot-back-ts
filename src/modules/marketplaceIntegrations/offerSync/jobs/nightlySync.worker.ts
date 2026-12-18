@@ -48,14 +48,23 @@ async function processNightlySync(job: Job<NightlySyncJobData>) {
 
     const date = startedAt.toLocaleDateString('sv-SE', { timeZone: NIGHTLY_SYNC_TIME_ZONE });
     const report = await buildMarketplaceNightlySyncReport(rows, startedAt, new Date(finishedAt));
+    const { legacy, conflict, category, error } = report.counts;
+    const reportFilename = `behemot-marketplace-${date}.xlsx`;
     const delivery = await MailingService.sendMail({
         to,
         subject: `Behemot · Nocna synchronizacja · ${date}`,
         messageId: `<${createHash('sha256').update(runId).digest('hex')}@behemot>`,
         template: 'marketplace-nightly-sync',
-        context: { ...report.counts, date },
+        previewText: `${legacy} zmian legacy, ${conflict} konfliktów, ${category} zmian kategorii, ${error} błędów.`,
+        text: [
+            `Nocna synchronizacja marketplace · ${date}`, '',
+            `Zmiany legacy: ${legacy}`, `Konflikty: ${conflict}`,
+            `Zmiany kategorii: ${category}`, `Błędy: ${error}`, '',
+            `Szczegóły w załączniku ${reportFilename}.`,
+        ].join('\n'),
+        context: { ...report.counts, date, reportFilename },
         attachments: [{
-            filename: `behemot-marketplace-${date}.xlsx`,
+            filename: reportFilename,
             content: report.content,
             contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         }],
