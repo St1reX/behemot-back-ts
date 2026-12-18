@@ -370,17 +370,14 @@ export class ProductService {
         }
         this.deletingProducts.add(productId);
         try {
-            return await this.deleteProductWithListings(productId, canDeleteExternalListings);
+            return await this.deleteProductWithRelations(productId, canDeleteExternalListings);
         } finally {
             this.deletingProducts.delete(productId);
         }
     }
 
-    private static async deleteProductWithListings(productId: string, canDeleteExternalListings: boolean): Promise<DeleteProductResponse> {
-        const existingProduct = await this.getProduct(productId);
-        if (existingProduct.isLegacy) {
-            throw new AppError(ErrorNames.CONFLICT, 409, 'Nie można usunąć produktu zaimportowanego z innego systemu.');
-        }
+    private static async deleteProductFromIntegrations(existingProduct: ProductResponse, canDeleteExternalListings: boolean) {
+        const productId = existingProduct.id;
         const listings = existingProduct.externalListings;
         if ((listings.length || existingProduct.bolmaProductId) && !canDeleteExternalListings) {
             throw new AppError(ErrorNames.FORBIDDEN, 403, 'Usunięcie produktów i ofert z katalogów zewnętrznych wymaga uprawnień do edycji integracji.');
@@ -438,6 +435,14 @@ export class ProductService {
         }
 
         await this.removeBolmaLink(existingProduct);
+        return confirmedListings;
+    }
+
+    private static async deleteProductWithRelations(productId: string, canDeleteExternalListings: boolean): Promise<DeleteProductResponse> {
+        const existingProduct = await this.getProduct(productId);
+        const confirmedListings = existingProduct.isLegacy
+            ? null
+            : await this.deleteProductFromIntegrations(existingProduct, canDeleteExternalListings);
         const { fitments, crossReferences } = await ProductRepository.softDeleteWithRelations(productId, new Date(), confirmedListings);
 
         const relatedRecords = [

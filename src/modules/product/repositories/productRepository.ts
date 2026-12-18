@@ -390,7 +390,7 @@ export class ProductRepository {
     static softDeleteWithRelations(
         productId: string,
         deletedAt: Date,
-        confirmedListings: { id: string; externalId: string | null; publicationStatus: ListingPublicationStatus }[],
+        confirmedListings: { id: string; externalId: string | null; publicationStatus: ListingPublicationStatus }[] | null,
     ) {
         return prisma.$transaction(async (tx) => {
             await this.lockProductForDeletion(tx, productId);
@@ -399,10 +399,12 @@ export class ProductRepository {
                 where: { productId, deletedAt: null },
                 select: { id: true, externalId: true, syncStatus: true, publicationStatus: true },
             });
-            const expected = new Map(confirmedListings.map((listing) => [listing.id, listing]));
+            const expected = confirmedListings && new Map(confirmedListings.map((listing) => [listing.id, listing]));
             if (listings.some(({ id, externalId, syncStatus, publicationStatus }) => {
+                if (syncStatus === 'PENDING') return true;
+                if (!expected) return false;
                 const confirmed = expected.get(id);
-                return confirmed?.externalId !== externalId || confirmed.publicationStatus !== publicationStatus || syncStatus === 'PENDING';
+                return confirmed?.externalId !== externalId || confirmed.publicationStatus !== publicationStatus;
             })) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Powiązane oferty zmieniły się podczas usuwania. Ponów operację.');
             }
@@ -442,6 +444,7 @@ export class ProductRepository {
                 },
                 data: {
                     deletedAt,
+                    bolmaProductId: null,
                 },
             });
             return { fitments, crossReferences };
