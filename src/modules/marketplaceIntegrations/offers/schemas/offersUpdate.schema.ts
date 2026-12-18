@@ -81,7 +81,7 @@ const emagChangesSchema = z.object({
     parameters: z.array(z.object({
         id: z.string().regex(/^[1-9]\d{0,4}$/),
         tag: z.string().min(1).max(255).optional(),
-        values: z.array(z.string().trim().min(1).max(255)).min(1).max(100),
+        values: z.array(z.string().max(255).refine((value) => value.trim().length > 0)).min(1).max(100),
     }).strict()).min(1).max(500).optional(),
 }).strict().refine(({ title, description, gallery, parameters }) =>
     title !== undefined || description !== undefined || gallery !== undefined || parameters !== undefined,

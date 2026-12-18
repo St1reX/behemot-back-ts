@@ -98,7 +98,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         if (vatRate === null) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'eMAG nie udostępnia wybranej stawki VAT.');
         const price = new Prisma.Decimal(draft.grossPrice).div(new Prisma.Decimal(vatRate).plus(1)).toDecimalPlaces(4);
         const characteristics = draft.settings.parameters.flatMap(({ id, value }) =>
-            (value.values ?? value.valuesIds ?? []).map((entry) => ({ id: Number(id), value: entry })));
+            (value.valuesIds ?? value.values ?? []).map((entry) => ({ id: Number(id), value: entry })));
         await draft.setSubmissionStarted(true);
         try {
             await EmagOffersApiClient.createDraft(baseUrl, username, password, {
@@ -237,7 +237,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         const source = market.toLowerCase();
         const contentLanguage = (offer.source_language ?? emagMarketLanguages[market]).slice(0, 2);
         const translations = await translateEmagParameterLabels([
-            { source, labels: fields.map(({ name }) => name) },
+            { source, labels: [...(category ? [category.name] : []), ...fields.map(({ name }) => name)] },
             { source: contentLanguage, labels: fields.flatMap(({ allowCustomValues, values }) => allowCustomValues ? values : []) },
             { source, labels: [
                 ...fields.flatMap(({ allowCustomValues, values }) => allowCustomValues ? [] : values),
@@ -248,7 +248,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         if (translations.incomplete) warnings.push(emagParameterTranslationWarning);
         return {
             version: getEmagDocumentationVersion(offer),
-            categoryName: category?.name ?? null,
+            categoryName: category ? translations.label(source, category.name) : null,
             parameters: fields.map((field) => ({
                 ...field,
                 name: translations.label(source, field.name),
@@ -350,7 +350,11 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         const dictionaryIds = new Set(fields.filter(({ allow_new_value }) => allow_new_value !== true).map(({ id }) => id));
         const values = offer.characteristics ?? [];
         const translations = await translateEmagParameterLabels([
-            { source, labels: [...fields.map(({ name }) => name), ...values.filter(({ id }) => dictionaryIds.has(id)).map(({ value }) => value)] },
+            { source, labels: [
+                ...(category ? [category.name] : []),
+                ...fields.map(({ name }) => name),
+                ...values.filter(({ id }) => dictionaryIds.has(id)).map(({ value }) => value),
+            ] },
             { source: contentLanguage, labels: values.filter(({ id }) => !dictionaryIds.has(id)).map(({ value }) => value) },
         ]);
         if (translations.incomplete) messages.push({ type: 'warning', message: emagParameterTranslationWarning });
@@ -363,7 +367,9 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             })),
         };
         const displayCategory = category && {
-            ...category, characteristics: fields.map((field) => ({ ...field, name: translations.label(source, field.name) })),
+            ...category,
+            name: translations.label(source, category.name),
+            characteristics: fields.map((field) => ({ ...field, name: translations.label(source, field.name) })),
         };
         return mapEmagOfferDetails(displayOffer, displayCategory, vatRate, messages);
     }

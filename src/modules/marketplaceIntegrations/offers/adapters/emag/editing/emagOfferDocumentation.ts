@@ -51,7 +51,7 @@ export function getEmagCategoryParameters(offer: Pick<EmagOfferDetails, 'charact
     return (category?.characteristics ?? []).flatMap((field) => {
         const current = currentValues.get(field.id) ?? [];
         const allowCustomValues = field.allow_new_value === true;
-        const dictionary = [...new Set((field.values ?? []).filter((value) => value.length > 0 && value.length <= 255))];
+        const dictionary = [...new Set((field.values ?? []).filter((value) => value.trim().length > 0 && value.length <= 255))];
         const tags = current.length ? [...new Set(current.map(({ tag }) => tag || null))] : [null];
         const editable = offer.characteristics != null && Number(field.id) <= 65_535
             && !familyParameters.has(field.id) && (allowCustomValues || dictionary.length > 0);
@@ -138,7 +138,7 @@ export async function buildEmagProductSave(
         const fields = new Map(getEmagCategoryParameters(offer, category).map((field) => [`${field.id}:${field.tag ?? ''}`, field]));
         const seen = new Set<string>();
         const changes = new Map<string, NonNullable<EmagProductSave['characteristics']>>();
-        for (const { id, tag, values } of parameters) {
+        for (const { id, tag, values: submittedValues } of parameters) {
             const key = `${id}:${tag ?? ''}`;
             if (seen.has(key)) {
                 throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Każdy parametr eMAG z danym oznaczeniem można przekazać tylko raz.');
@@ -148,6 +148,7 @@ export async function buildEmagProductSave(
             if (!field?.editable) {
                 throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Co najmniej jeden parametr eMAG jest niedostępny do edycji w tej kategorii.');
             }
+            const values = field.allowCustomValues ? submittedValues.map((value) => value.trim()) : submittedValues;
             if (!field.allowCustomValues && values.some((value) => !field.dictionary.includes(value) && !field.values.includes(value))) {
                 if (incompleteDictionary) {
                     throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502,

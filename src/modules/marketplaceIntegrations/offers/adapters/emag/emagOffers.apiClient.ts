@@ -50,7 +50,8 @@ export class EmagOffersApiClient {
     }
 
     static getCategory(baseUrl: string, username: string, password: string, categoryId: string, valuesCurrentPage = 1, valuesPerPage = 1, signal?: AbortSignal) {
-        return requestEmag(baseUrl, username, password, 'category/read?language=PL',
+        // Category parameters are submitted using the market's original dictionary values.
+        return requestEmag(baseUrl, username, password, 'category/read',
             { id: Number(categoryId), currentPage: 1, itemsPerPage: 1, valuesCurrentPage, valuesPerPage }, EmagOfferCategorySchema,
             { retryRead: true, retryRateLimit: true, signal });
     }
