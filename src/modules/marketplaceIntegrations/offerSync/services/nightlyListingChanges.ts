@@ -1,7 +1,6 @@
-import type { Prisma } from '@prisma/client';
 import sanitizeHtml from 'sanitize-html';
 import type { ProductRepository } from '../../../product/repositories/productRepository';
-import { hasListingText, prepareListingHtml, sanitizeListingHtml } from '../../../productListingTemplate/utils/rendering/listingHtml';
+import { hasListingText, sanitizeListingHtml } from '../../../productListingTemplate/utils/rendering/listingHtml';
 import { mapProductListingContent } from '../../../productListingTemplate/mappers/productListingContentMapper';
 import type { MarketplaceListingDetails } from '../../offers/types/offers.response.types';
 import type { MarketplaceListingsPage } from '../../offers/types/offers.types';
@@ -46,12 +45,6 @@ function comparableText(html: string | null) {
     return sanitizeHtml(html.replace(/<\/(?:p|li|h[1-3]|blockquote)>|<br\s*\/?>/gi, '$& '), {
         allowedTags: [], allowedAttributes: {},
     }).replace(/&nbsp;|\s+/gu, ' ').trim().normalize('NFC');
-}
-
-function comparableCatalogueHtml(value: string | null) {
-    return value === null ? null : prepareListingHtml(value)
-        .replace(/<(\/?)(strong|em)>/g, (_, close: string, tag: string) => `<${close}${tag === 'strong' ? 'b' : 'i'}>`)
-        .replace(/\s+</g, ' <').replace(/>\s+</g, '><').trim();
 }
 
 function productReference(product: Product, listing: Listing) {
@@ -115,64 +108,4 @@ export function compareManagedListing(product: Product, observation: NightlyList
         }
     }
     return differences;
-}
-
-export function collectLegacyChanges(product: Product, observations: NightlyListingObservation[]) {
-    const data: Pick<Prisma.ProductUpdateManyMutationInput, 'sku' | 'price' | 'quantity' | 'customName' | 'customDescription' | 'customSummary' | 'ean'> = {};
-    const changes: NightlySyncRow[] = [];
-    const conflicts: NightlySyncRow[] = [];
-
-    function compare(
-        field: string,
-        local: string | null,
-        valueFrom: (offer: NightlyListingObservation) => string | null,
-        apply: (value: string) => void,
-        normalize: (value: string | null) => string | null = (value) => value,
-    ) {
-        const values = new Map<string, { value: string; offer: NightlyListingObservation }>();
-        for (const offer of observations) {
-            const value = valueFrom(offer);
-            if (value !== null) values.set(normalize(value) ?? value, { value, offer });
-        }
-        const entries = [...values.values()];
-        for (const { value, offer } of entries) {
-            if (normalize(local) === normalize(value)) continue;
-            const row = {
-                account: offer.account, externalId: offer.details.externalId, productId: product.id,
-                sku: product.sku, field, before: local, after: value,
-            };
-            if (entries.length > 1) {
-                conflicts.push({ ...row, kind: 'conflict', message: 'Powiązane oferty mają różne wartości. Pole wymaga decyzji.' });
-            } else {
-                apply(value);
-                changes.push({ ...row, kind: 'legacy' });
-            }
-        }
-    }
-
-    compare(fieldLabels.sku, product.sku, ({ listing, snapshot }) => {
-        if (!snapshot.sku?.trim() || (listing.channel === 'ALLEGRO' && listing.lastSyncedContentVersion !== null)) return null;
-        return productReference(product, listing) === snapshot.sku ? product.sku : snapshot.sku.trim();
-    }, (value) => { data.sku = value; });
-    compare(fieldLabels.price, product.price?.toString() ?? null, ({ snapshot }) =>
-        snapshot.currency === 'PLN' && snapshot.price !== null && /^\d{1,4}(?:\.\d{1,2})?$/.test(snapshot.price) ? snapshot.price : null,
-    (value) => { data.price = value; });
-    compare(fieldLabels.quantity, product.quantity === null ? null : String(product.quantity), ({ snapshot }) =>
-        snapshot.quantity !== null && Number(snapshot.quantity) >= 0 && Number(snapshot.quantity) <= 2_147_483_647 ? snapshot.quantity : null,
-    (value) => { data.quantity = Number(value); });
-    compare(fieldLabels.ean, product.ean, ({ snapshot }) => snapshot.ean && /^\d{8,14}$/.test(snapshot.ean) ? snapshot.ean : null,
-        (value) => { data.ean = value; });
-
-    // Localized or fitment-specific descriptions must not replace the shared catalogue content.
-    if (!product.listingTemplate && observations.every(({ listing, contentLanguage }) =>
-        listing.fitments.length === 0 && (contentLanguage === undefined || contentLanguage === 'pl'),
-    )) {
-        compare(fieldLabels.title, product.customName, ({ snapshot }) => snapshot.title && snapshot.title.length <= 255 ? snapshot.title : null,
-            (value) => { data.customName = value; }, (value) => value?.trim().normalize('NFC') ?? null);
-        compare(fieldLabels.description, product.customDescription, ({ details }) => listingHtml(details.description),
-            (value) => { data.customDescription = value; }, comparableCatalogueHtml);
-        compare(fieldLabels.summary, product.customSummary, ({ details }) => listingHtml(details.summary),
-            (value) => { data.customSummary = value; }, comparableCatalogueHtml);
-    }
-    return { data, changes, conflicts };
 }

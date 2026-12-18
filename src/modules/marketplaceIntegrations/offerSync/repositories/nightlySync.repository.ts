@@ -18,7 +18,7 @@ export class MarketplaceNightlySyncRepository {
     static findProductsBySku(skus: string[]) {
         return prisma.product.findMany({
             where: { sku: { in: skus }, deletedAt: null },
-            select: { id: true, sku: true },
+            select: { id: true, sku: true, isLegacy: true, isManagedByBehemot: true },
         });
     }
 
@@ -55,50 +55,6 @@ export class MarketplaceNightlySyncRepository {
             rows.set(JSON.stringify(row), row);
         }
         return [...rows.values()];
-    }
-
-    static applyLegacyChanges(
-        runId: string,
-        product: { id: string; updatedAt: Date },
-        data: Pick<Prisma.ProductUpdateManyMutationInput, 'sku' | 'price' | 'quantity' | 'customName' | 'customSummary' | 'customDescription' | 'ean'>,
-        rows: NightlySyncRow[],
-    ) {
-        return prisma.$transaction(async (tx) => {
-            if (typeof data.sku === 'string') {
-                const other = await tx.product.findFirst({
-                    where: { id: { not: product.id }, sku: data.sku, deletedAt: null },
-                    select: { id: true },
-                });
-                if (other) return 'sku-in-use';
-            }
-            const result = await tx.product.updateMany({
-                where: { id: product.id, updatedAt: product.updatedAt, deletedAt: null, isLegacy: true, isManagedByBehemot: false },
-                data: { ...data, contentVersion: { increment: 1 } },
-            });
-            if (!result.count) return 'changed';
-            await this.record(runId, rows, tx);
-            return 'saved';
-        });
-    }
-
-    static refreshLegacyListing(
-        runId: string,
-        listing: { id: string; updatedAt: Date },
-        data: Pick<Prisma.ProductExternalListingUpdateManyMutationInput, 'publicationStatus' | 'externalUrl' | 'lastImportedAt'>,
-        rows: NightlySyncRow[],
-    ) {
-        return prisma.$transaction(async (tx) => {
-            const result = await tx.productExternalListing.updateMany({
-                where: {
-                    id: listing.id, updatedAt: listing.updatedAt, deletedAt: null, syncStatus: { not: 'PENDING' },
-                    product: { deletedAt: null, isLegacy: true, isManagedByBehemot: false },
-                    integration: { deletedAt: null, isEnabled: true },
-                },
-                data,
-            });
-            if (result.count) await this.record(runId, rows, tx);
-            return result.count > 0;
-        });
     }
 
     static initializeSnapshot(listing: { id: string; updatedAt: Date }, snapshot: Prisma.InputJsonObject) {

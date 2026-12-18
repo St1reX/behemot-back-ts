@@ -5,7 +5,7 @@ import { ProductRepository } from '../../../product/repositories/productReposito
 import type { MarketplaceListingsPage } from '../../offers/types/offers.types';
 import { getListingCategoryCatalogueScope, loadListingCategoryCatalogue } from '../../providers/listingCategoryCatalogue';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../providers/marketplaceConnection';
-import { collectLegacyChanges, compareManagedListing, type NightlyListingObservation } from './nightlyListingChanges';
+import { compareManagedListing, type NightlyListingObservation } from './nightlyListingChanges';
 import { marketplaceListingSnapshot } from '../../offers/mappers/marketplaceListingSnapshot';
 import { readMarketplaceListingPages } from './offerSyncListingPages';
 import { MarketplaceNightlySyncRepository } from '../repositories/nightlySync.repository';
@@ -117,8 +117,7 @@ export class MarketplaceNightlySyncService {
     }
 
     private static async synchronizeProduct(runId: string, product: Product, accounts: Map<string, ConnectedAccount>) {
-        const legacy = product.isLegacy && !product.isManagedByBehemot;
-        const observations: NightlyListingObservation[] = [];
+        const unmanagedLegacy = product.isLegacy && !product.isManagedByBehemot;
 
         for (const listing of product.externalListings) {
             const account = accounts.get(listing.integrationId);
@@ -128,17 +127,36 @@ export class MarketplaceNightlySyncService {
             const row = { account: label, productId: product.id, sku: product.sku, externalId };
             const remote = account.offers.get(externalId);
             account.offers.delete(externalId);
-            const readDetails = adapter.getListingDetails;
-            if (!readDetails && !adapter.getListingDetailsForSync) {
-                account.failed = true;
-                await MarketplaceNightlySyncRepository.record(runId, [{
-                    ...row, kind: 'error', field: 'Odczyt oferty', message: 'Integracja nie udostępnia szczegółów ofert.',
-                }]);
-                continue;
-            }
-
             try {
+                if (unmanagedLegacy) {
+                    const readPublication = adapter.getListingPublication;
+                    if (!readPublication) {
+                        throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Integracja nie udostępnia statusu publikacji oferty.');
+                    }
+                    const { publicationStatus } = await readWithRateLimitRetry(() => readPublication.call(adapter, context, externalId));
+                    if (publicationStatus === null || publicationStatus === 'UNKNOWN') {
+                        await MarketplaceNightlySyncRepository.record(runId, [{
+                            ...row, kind: 'legacy', field: 'Status publikacji',
+                            message: 'Oferta istnieje. Integracja nie podała jednoznacznego statusu publikacji.',
+                        }]);
+                    } else if (publicationStatus !== listing.publicationStatus) {
+                        await MarketplaceNightlySyncRepository.record(runId, [{
+                            ...row, kind: 'legacy', field: 'Status publikacji', before: listing.publicationStatus, after: publicationStatus,
+                        }]);
+                    }
+                    continue;
+                }
+
+                const readDetails = adapter.getListingDetails;
                 const readForSync = adapter.getListingDetailsForSync;
+                if (!readDetails && !readForSync) {
+                    account.failed = true;
+                    await MarketplaceNightlySyncRepository.record(runId, [{
+                        ...row, kind: 'error', field: 'Odczyt oferty', message: 'Integracja nie udostępnia szczegółów ofert.',
+                    }]);
+                    continue;
+                }
+
                 const observation = await readWithRateLimitRetry(async (): Promise<NightlyListingObservation> => {
                     const result = readForSync
                         ? await readForSync.call(adapter, context, externalId)
@@ -146,73 +164,31 @@ export class MarketplaceNightlySyncService {
                     if (!result) throw new Error('Missing marketplace details reader');
                     return { ...result, listing, remote, snapshot: marketplaceListingSnapshot(result.details), account: label };
                 });
-                if (legacy) {
-                    if (await this.refreshLegacyListing(runId, product, observation)) observations.push(observation);
-                } else {
-                    if (!await MarketplaceNightlySyncRepository.listingIsCurrent(listing, product)) {
-                        await MarketplaceNightlySyncRepository.record(runId, [{
-                            ...row, kind: 'conflict', message: 'Produkt lub oferta zmieniły się podczas odczytu. Porównanie pominięto.',
-                        }]);
-                        continue;
-                    }
-                    const differences = compareManagedListing(product, observation);
-                    await MarketplaceNightlySyncRepository.record(runId, differences);
-                    const baseline = listing.marketplaceSnapshot;
-                    const expected = baseline && typeof baseline === 'object' && !Array.isArray(baseline) ? baseline : {};
-                    if (Object.keys(observation.snapshot).some((field) => !Object.hasOwn(expected, field))) {
-                        await MarketplaceNightlySyncRepository.initializeSnapshot(listing, { ...observation.snapshot, ...expected });
-                    }
+                if (!await MarketplaceNightlySyncRepository.listingIsCurrent(listing, product)) {
+                    await MarketplaceNightlySyncRepository.record(runId, [{
+                        ...row, kind: 'conflict', message: 'Produkt lub oferta zmieniły się podczas odczytu. Porównanie pominięto.',
+                    }]);
+                    continue;
+                }
+                const differences = compareManagedListing(product, observation);
+                await MarketplaceNightlySyncRepository.record(runId, differences);
+                const baseline = listing.marketplaceSnapshot;
+                const expected = baseline && typeof baseline === 'object' && !Array.isArray(baseline) ? baseline : {};
+                if (Object.keys(observation.snapshot).some((field) => !Object.hasOwn(expected, field))) {
+                    await MarketplaceNightlySyncRepository.initializeSnapshot(listing, { ...observation.snapshot, ...expected });
                 }
             } catch (error) {
                 if (error instanceof AppError && error.statusCode === 404) {
                     await MarketplaceNightlySyncRepository.record(runId, [{
-                        ...row, kind: 'conflict', field: 'Dostępność oferty',
+                        ...row, kind: unmanagedLegacy ? 'legacy' : 'conflict', field: 'Dostępność oferty',
                         message: 'Powiązana oferta nie jest już dostępna w marketplace.',
                     }]);
                 } else {
                     account.failed = true;
-                    await this.recordFailure(runId, { ...row, field: 'Porównanie oferty' }, error);
+                    await this.recordFailure(runId, { ...row, field: unmanagedLegacy ? 'Odczyt statusu oferty' : 'Porównanie oferty' }, error);
                 }
             }
         }
-
-        if (!legacy || !observations.length) return;
-        const { data, changes, conflicts } = collectLegacyChanges(product, observations);
-        await MarketplaceNightlySyncRepository.record(runId, conflicts);
-        if (!changes.length) return;
-
-        if (observations.length !== product.externalListings.length) {
-            await MarketplaceNightlySyncRepository.record(runId, changes.map((row) => ({
-                ...row, kind: 'conflict', message: 'Nie wszystkie powiązane oferty były dostępne. Pominięto zapis danych produktu.',
-            })));
-            return;
-        }
-
-        const result = await MarketplaceNightlySyncRepository.applyLegacyChanges(runId, product, data, changes);
-        if (result !== 'saved') {
-            await MarketplaceNightlySyncRepository.record(runId, changes.map((row) => ({
-                ...row, kind: 'conflict',
-                message: result === 'sku-in-use' ? 'Docelowe SKU jest już przypisane do innego produktu. Pominięto zapis danych produktu.'
-                    : 'Dane produktu zostały zmienione podczas synchronizacji. Pominięto zapis.',
-            })));
-        }
-    }
-
-    private static async refreshLegacyListing(runId: string, product: Product, observation: NightlyListingObservation) {
-        const { listing, details, remote, account } = observation;
-        const rows: NightlySyncRow[] = [];
-        const row = { kind: 'legacy' as const, productId: product.id, sku: product.sku, externalId: details.externalId, account };
-        const status = details.publicationStatus === 'UNKNOWN' ? listing.publicationStatus : details.publicationStatus;
-        const url = remote?.externalUrl ?? listing.externalUrl;
-        if (status !== listing.publicationStatus) rows.push({ ...row, field: 'Status publikacji', before: listing.publicationStatus, after: status });
-        if (url !== listing.externalUrl) rows.push({ ...row, field: 'Adres oferty', before: listing.externalUrl, after: url });
-        const saved = await MarketplaceNightlySyncRepository.refreshLegacyListing(runId, listing, {
-            lastImportedAt: new Date(), publicationStatus: status, externalUrl: url,
-        }, rows);
-        if (!saved) await MarketplaceNightlySyncRepository.record(runId, [{
-            ...row, kind: 'conflict', message: 'Powiązanie zmieniło się podczas synchronizacji. Pominięto zapis.',
-        }]);
-        return saved;
     }
 
     private static async reportUnlinkedOffers(runId: string, account: ConnectedAccount) {
@@ -232,7 +208,8 @@ export class MarketplaceNightlySyncService {
                 const matches = sku ? productsBySku.get(sku) : undefined;
                 if (!matches?.length) return [];
                 return [{
-                    kind: 'conflict', account: account.label, externalId, sku,
+                    kind: matches.every(({ isLegacy, isManagedByBehemot }) => isLegacy && !isManagedByBehemot) ? 'legacy' : 'conflict',
+                    account: account.label, externalId, sku,
                     productId: matches.length === 1 ? matches[0].id : undefined,
                     field: 'Powiązanie oferty',
                     message: matches.length === 1 ? 'Oferta wskazuje istniejący produkt, ale nie jest z nim powiązana.'

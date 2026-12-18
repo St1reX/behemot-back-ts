@@ -55,10 +55,10 @@ async function processNightlySync(job: Job<NightlySyncJobData>) {
         subject: `Behemot · Nocna synchronizacja · ${date}`,
         messageId: `<${createHash('sha256').update(runId).digest('hex')}@behemot>`,
         template: 'marketplace-nightly-sync',
-        previewText: `${legacy} zmian legacy, ${conflict} konfliktów, ${category} zmian kategorii, ${error} błędów.`,
+        previewText: `Informacje o ofertach legacy: ${legacy}, konflikty: ${conflict}, zmiany kategorii: ${category}, błędy: ${error}.`,
         text: [
             `Nocna synchronizacja marketplace · ${date}`, '',
-            `Zmiany legacy: ${legacy}`, `Konflikty: ${conflict}`,
+            `Informacje o ofertach legacy: ${legacy}`, `Konflikty: ${conflict}`,
             `Zmiany kategorii: ${category}`, `Błędy: ${error}`, '',
             `Szczegóły w załączniku ${reportFilename}.`,
         ].join('\n'),

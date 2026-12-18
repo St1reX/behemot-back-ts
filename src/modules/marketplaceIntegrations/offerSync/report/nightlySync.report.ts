@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import { NIGHTLY_SYNC_TIME_ZONE, type NightlySyncRow } from '../types/nightlySync.types';
 
 const sheetNames = {
-    legacy: 'Zmiany legacy',
+    legacy: 'Oferty legacy',
     conflict: 'Konflikty',
     category: 'Kategorie',
     error: 'Błędy',
