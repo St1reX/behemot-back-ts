@@ -119,14 +119,23 @@ export class ProductController {
         }
     }
 
+    static async retryListingUpdate(req: Request, res: Response<ProductResponse>, next: NextFunction) {
+        try {
+            const { id, listingId } = ProductListingParamsSchema.parse(req.params);
+            res.status(200).json(await ProductService.retryListingUpdate(id, listingId, req.user!.id));
+        } catch (error) {
+            next(error);
+        }
+    }
+
     static async updateProduct(req: Request, res: Response<ProductResponse>, next: NextFunction) {
         const uploadedFiles = parseProductUploads(req);
 
         try {
             const { id: productId } = IdParamsSchema.parse(req.params);
-            const validatedData = UpdateProductRequestSchema.parse(req.body);
-
-            const result = await ProductService.updateProduct(productId, validatedData, uploadedFiles);
+            const { listingChanges, ...validatedData } = UpdateProductRequestSchema.parse(req.body);
+            const canEditOffers = req.user!.role.privileges.some(({ name }) => name === `${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`);
+            const result = await ProductService.updateProduct(productId, validatedData, uploadedFiles, listingChanges, canEditOffers ? req.user!.id : undefined);
 
             res.status(200).json(result);
         } catch (error) {

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { appWinston } from '../../../../config/logger/appWinston';
-import { AppError } from '../../../../errors/errorHandler';
+import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import { ProductRepository } from '../../../product/repositories/productRepository';
 import type { MarketplaceListingsPage } from '../../offers/types/offers.types';
 import { getListingCategoryCatalogueScope, loadListingCategoryCatalogue } from '../../providers/listingCategoryCatalogue';

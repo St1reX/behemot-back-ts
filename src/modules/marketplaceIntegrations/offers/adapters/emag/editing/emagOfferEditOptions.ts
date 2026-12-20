@@ -7,9 +7,14 @@ import { emagMarketLanguages, translateEmagContent } from '../emagOfferTranslati
 import { getEmagDocumentationOfferData, getEmagDocumentationOptions } from './emagOfferDocumentation';
 import { getEmagOfferEditOptions } from './emagOfferUpdate';
 
+export function hasApprovedEmagDocumentation(offer: EmagOfferDetails) {
+    return offer.validation_status.length > 0 && offer.validation_status.every(({ value }) => value === 9);
+}
+
 export async function loadEmagEditorOptions(
     { baseUrl, username, password, market }: ReturnType<typeof EmagConnectionSchema.parse>,
     offer: EmagOfferDetails,
+    managed = false,
 ): Promise<EmagListingEditOptions> {
     let vatRate = null;
     let vatWarning: string | undefined;
@@ -33,6 +38,10 @@ export async function loadEmagEditorOptions(
         );
     }
 
+    if (managed && !hasApprovedEmagDocumentation(offer)) {
+        options.warnings.push('Parametry można zmieniać dopiero po zatwierdzeniu dokumentacji przez eMAG.');
+        return { ...options, documentation: null };
+    }
     const access = getEmagDocumentationOfferData(offer, market);
     if (!access.data) {
         options.warnings.push(access.error);
@@ -43,6 +52,7 @@ export async function loadEmagEditorOptions(
         options.warnings.push('Nie udało się odczytać czasu realizacji z eMAG. Przy zapisie treści magazyn nr 1 otrzyma czas realizacji 0 dni (wysyłka tego samego dnia).');
     }
     const documentation = getEmagDocumentationOptions(offer);
+    if (managed) return { ...options, documentation };
     if (!documentation.images && !hasCrossBorderWarning) options.warnings.push('eMAG nie udostępnił aktualnej galerii do edycji.');
     if (!documentation.canLoadParameters) {
         options.warnings.push('eMAG nie udostępnił definicji kategorii lub aktualnych wartości potrzebnych do edycji parametrów.');

@@ -2,6 +2,7 @@ import type { ListingPublicationStatus } from '@prisma/client';
 import type { MarketplacePublicationDefaultsUpdate } from '../../accounts/types/accounts.request.types';
 import type { UploadedFile } from '../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../providers/types/marketplaceConnection.types';
+import type { ErliOfferPatch } from '../adapters/erli/editing/erliOfferUpdate';
 import type { EmagListingTranslations } from '../adapters/emag/emagOffers.schema';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingDraftSettings, MarketplaceListingUpdate } from './offers.request.types';
 import type {
@@ -14,6 +15,16 @@ export interface MarketplacePublicationResult extends MarketplaceListingPublicat
     externalUrl?: string | null;
 }
 
+export type ListingUpdateConfirmation =
+    | { channel: 'ALLEGRO'; operationId?: string }
+    | { channel: 'ERLI'; patch: ErliOfferPatch }
+    | { channel: 'EMAG'; salePrice?: number; vatId?: string | null };
+
+export interface ListingUpdateSync {
+    confirmation?: ListingUpdateConfirmation;
+    waitForConfirmation: (confirmation: ListingUpdateConfirmation, delayMs: number) => Promise<never>;
+}
+
 export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
     createListingDraft?(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult>;
@@ -24,7 +35,7 @@ export interface MarketplaceOffersAdapter {
         contentLanguage: string;
     }>;
     getListingPreview?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPreview>;
-    getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string):
+    getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string, managed?: boolean):
         Promise<PrestashopListingEditOptions | AllegroListingEditOptions | ErliListingEditOptions | EmagListingEditOptions>;
     getListingEditCategories?(context: MarketplaceConnectionContext, languageId?: string): Promise<MarketplaceListingOption[]>;
     getListingEditFeatures?(context: MarketplaceConnectionContext, externalId: string): Promise<PrestashopListingEditFeatures | EmagListingEditFeatures>;
@@ -34,7 +45,7 @@ export interface MarketplaceOffersAdapter {
     getListingCreationParameters?(context: MarketplaceConnectionContext, categoryId: string, query: MarketplaceListingCreationParametersQuery):
         Promise<MarketplaceListingSetupParameters>;
     getListingShippingRates?(context: MarketplaceConnectionContext): Promise<{ id: string; name: string }[]>;
-    updateListing?(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate):
+    updateListing?(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate, sync?: ListingUpdateSync):
         Promise<void | MarketplaceListingDetails>;
     updateListingImage?(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages>;
     setListingPublication?(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplacePublicationResult>;

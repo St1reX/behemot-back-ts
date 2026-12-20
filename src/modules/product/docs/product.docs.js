@@ -51,6 +51,7 @@ const docs = createCrudDocs({
     bolmaProductId: { ...text, nullable: true, readOnly: true },
     isLegacy: { type: 'boolean', readOnly: true, description: 'Imported product origin. Retained after panel edits.' },
     contentVersion: { type: 'integer', minimum: 0, readOnly: true },
+    priceInListingContent: { type: 'boolean', readOnly: true, description: 'The listing template embeds the price in its title or description.' },
     quantity: { type: 'integer', minimum: 0, nullable: true },
     side: { ...fields.side, nullable: true },
     warehouseLocation: { ...text, nullable: true },
@@ -64,6 +65,7 @@ const docs = createCrudDocs({
     externalListings: { type: 'array', items: object({
       id: uuid, integrationId: uuid, integration: object({ id: uuid, name: text, isEnabled: { type: 'boolean' } }),
       fitmentIds: { type: 'array', items: uuid },
+      canRetryUpdate: { type: 'boolean', readOnly: true, description: 'Product details include a failed update available for retry.' },
       lastSyncedContentVersion: { type: 'integer', minimum: 1, nullable: true }, channel: { ...text, enum: ['ALLEGRO', 'EMAG', 'ERLI', 'PRESTASHOP'] },
       externalId: { ...text, nullable: true }, syncStatus: { ...text, enum: ['PENDING', 'SYNCED', 'FAILED'], description: 'Explicit operation status. A successful offer import is SYNCED with lastSyncedContentVersion left null; PENDING is reserved for an explicitly queued operation.' },
       externalUrl: { ...text, format: 'uri', nullable: true, description: 'Public offer URL supplied by the marketplace adapter. Null if unavailable.' },
@@ -136,7 +138,27 @@ docs.paths['/product'].post.requestBody = { required: true, content: {
     data: { ...multipart.schema.properties.data, description: 'JSON-encoded ProductCreateInput. Existing image URLs are retained; uploaded files are appended.' },
   } } },
 } };
+docs.schemas.ProductInput.properties.listingChanges = {
+  type: 'array', description: 'One change per linked offer. Use the channel-specific parameter format of the listing editor.',
+  items: object({
+    listingId: uuid,
+    input: { oneOf: [
+      object({ allegro: { type: 'object', description: 'categoryId or parameters with parametersCategoryId.' } }),
+      object({ erli: { type: 'object', description: 'parameters with categoryId, version and changes.' } }),
+      object({ emag: { type: 'object', description: 'version and parameters for approved documentation owned by this seller.' } }),
+    ] },
+  }),
+};
+docs.paths['/product/{id}'].put.description = 'Managed non-legacy products keep their SKU and stock. With linked listings, price changes require all accounts to support PLN pricing and a template without an embedded price. Changing the price or listing settings requires INTEGRATION:UPDATE. Check syncStatus and lastError on each listing until confirmed.';
 docs.paths['/product/{id}'].put.requestBody.content['multipart/form-data'] = multipart;
+docs.paths['/product/{id}/listings/{listingId}/retry-update'] = {
+  post: {
+    tags: ['Products'], security: [{ cookieAuth: [] }],
+    summary: 'Retry a failed offer update (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)',
+    parameters: [idParameter(), { in: 'path', name: 'listingId', required: true, schema: uuid }],
+    responses: { ...errors, 200: response('Product with current listing statuses.', ref('Product')) },
+  },
+};
 const detailsFields = [
   'customName', 'ean', 'oem', 'price', 'side', 'weight', 'length', 'width', 'height',
   'warehouseLocation', 'warehouseId', 'departmentId', 'producerId', 'internalNote',
@@ -153,7 +175,7 @@ docs.paths['/product/{id}'].patch = {
   tags: ['Products'],
   security: [{ cookieAuth: [] }],
   summary: 'Update catalogue details (PRODUCT:UPDATE)',
-  description: 'Saves only supplied catalogue fields. Supply an EAN if the product has no EAN yet. Omitted values are kept. Saving does not update marketplace offers.',
+  description: 'Saves only supplied catalogue fields. Supply an EAN if the product has no EAN yet. Omitted values are kept. Saving does not update marketplace offers. Managed products with linked offers allow only internalNote and warehouseId here.',
   parameters: [idParameter()],
   requestBody: { required: true, content: json(ref('ProductDetailsUpdate')) },
   responses: { ...errors, 200: response('Product updated.', ref('Product')) },

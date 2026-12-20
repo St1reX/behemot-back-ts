@@ -1,5 +1,6 @@
 import type { MarketplaceIntegrationChannel, IntegrationSyncStatus, ListingPublicationStatus, ProductSide, Prisma } from '@prisma/client';
-import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
+import type { MarketplaceListingDraftSettings, MarketplaceListingUpdate } from '../../marketplaceIntegrations/offers/types/offers.request.types';
+import type { ListingUpdateConfirmation } from '../../marketplaceIntegrations/offers/types/offers.types';
 import type { EmagListingTranslations } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 
 export interface ProductResponse {
@@ -16,6 +17,7 @@ export interface ProductResponse {
     includePhotosInDescription: boolean | null;
     bolmaProductId: string | null;
     price: Prisma.Decimal | null;
+    priceInListingContent: boolean;
     quantity: number | null;
     customName: string | null;
     customSummary: string | null;
@@ -55,6 +57,7 @@ export interface ProductResponse {
         fitmentIds: string[];
         integration: { id: string; name: string; isEnabled: boolean };
         lastSyncedContentVersion: number | null;
+        canRetryUpdate?: boolean;
         channel: MarketplaceIntegrationChannel;
         externalId: string | null;
         externalUrl: string | null;
@@ -94,7 +97,12 @@ export interface DeleteProductResponse {
 
 export interface ProductListingSyncJobData {
     productId: string;
-    requestedByUserId?: string;
+    listingId: string;
+    integrationId: string;
+    requestedByUserId: string;
+    contentVersion: number;
+    input: MarketplaceListingUpdate;
+    confirmation?: ListingUpdateConfirmation;
 }
 
 export interface ProductListingDraftJobData {
@@ -109,10 +117,4 @@ export interface ProductListingDraftJobData {
     submissionStarted?: boolean;
     submissionAccepted?: boolean;
     confirmMissingAllegroDraft?: boolean;
-}
-
-export interface ProductListingSyncJobResult {
-    productId: string;
-    activeListingsCount: number;
-    skipped: true;
 }

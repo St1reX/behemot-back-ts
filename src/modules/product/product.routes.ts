@@ -28,6 +28,7 @@ router.get(
 router.get('/:id/listing-errors', canReadProduct, ProductController.getListingErrors);
 router.get('/:id/listings/:listingId/draft-settings', canReadProduct, canUpdateProduct, canUpdateIntegrations, ProductController.getListingDraftSettings);
 router.post('/:id/listings/:listingId/retry', canReadProduct, canUpdateProduct, canUpdateIntegrations, ProductController.retryListingDraft);
+router.post('/:id/listings/:listingId/retry-update', canReadProduct, canUpdateProduct, canUpdateIntegrations, ProductController.retryListingUpdate);
 router.post(
     '/preview',
     canPreviewProductListing,

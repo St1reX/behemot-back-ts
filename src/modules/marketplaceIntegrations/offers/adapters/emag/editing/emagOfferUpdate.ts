@@ -42,7 +42,7 @@ export function getEmagOfferEditOptions(offer: EmagOfferDetails, vatRate: string
     return { price, quantity, warnings };
 }
 
-export function buildEmagOfferPatch(offer: EmagOfferDetails, input: MarketplaceListingUpdate, vatRate: string | null, market: EmagMarket): EmagOfferPatch {
+export function buildEmagOfferPatch(offer: EmagOfferDetails, input: MarketplaceListingUpdate, vatRate: string | null, market: EmagMarket, managed = false): EmagOfferPatch {
     const { grossPrice, quantity, emag, ...unsupported } = input;
     if (Object.values(unsupported).some((value) => value !== undefined)) {
         throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazano pola edycji niedostępne dla ofert eMAG.');
@@ -74,7 +74,7 @@ export function buildEmagOfferPatch(offer: EmagOfferDetails, input: MarketplaceL
         }
         if (quantity !== currentQuantity) patch.stock = [{ warehouse_id: emagWarehouseId, value: quantity }];
     }
-    if (!emag && Object.keys(patch).length === 0) {
+    if (!managed && !emag && Object.keys(patch).length === 0) {
         throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazane wartości są już zapisane w ofercie eMAG.');
     }
     return patch;

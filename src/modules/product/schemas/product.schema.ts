@@ -4,7 +4,7 @@ import { decimalSchema, dimensionSchema, weightSchema } from '../../../shared/sc
 import { ProductSide } from '@prisma/client';
 import { ProductFitmentFieldsSchema } from '../../productFitment/schemas/productFitment.schema';
 import { EmagListingTranslationsSchema } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
-import { MarketplaceListingDraftSettingsSchema } from '../../marketplaceIntegrations/offers/schemas/offersUpdate.schema';
+import { MarketplaceListingDraftSettingsSchema, MarketplaceListingUpdateSchema } from '../../marketplaceIntegrations/offers/schemas/offersUpdate.schema';
 import { BolmaPublicationSchema } from '../../bolma/schemas/bolma.schema';
 
 const imageUrlSchema = z.string().url().refine((url) => /^https?:\/\//i.test(url), 'Użyj adresu HTTP lub HTTPS.');
@@ -120,7 +120,24 @@ export const CreateProductRequestSchema = z.preprocess(parseProductBody, CreateP
     listingCreation: ProductListingCreationSchema.optional(),
     bolmaPublication: BolmaPublicationSchema.optional(),
 }));
-export const UpdateProductRequestSchema = z.preprocess(parseProductBody, UpdateProductSchema);
+const listingChanges = z.array(z.object({
+    listingId: UuidSchema,
+    input: MarketplaceListingUpdateSchema.refine((input) => {
+        if (Object.keys(input).length !== 1) return false;
+        if (input.allegro) return !input.allegro.description && !(input.allegro.categoryId && input.allegro.parameters);
+        if (input.erli) return Boolean(input.erli.parameters) && Object.keys(input.erli).length === 1;
+        return Boolean(input.emag?.parameters) && Object.keys(input.emag ?? {}).length === 2;
+    }, 'Wybierz wyłącznie kategorię lub parametry oferty.'),
+}).strict()).refine((changes) => new Set(changes.map(({ listingId }) => listingId)).size === changes.length);
+
+export type ProductListingChanges = z.infer<typeof listingChanges>;
+export const UpdateProductRequestSchema = z.preprocess(parseProductBody, UpdateProductSchema.extend({
+    listingChanges: listingChanges.optional(),
+}));
+
+export const ProductListingUpdateSnapshotSchema = z.object({
+    pendingUpdate: z.object({ input: MarketplaceListingUpdateSchema, contentVersion: z.number().int() }),
+});
 
 export const UpdateProductDetailsSchema = CreateProductSchema.pick({
     customName: true,

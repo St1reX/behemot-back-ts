@@ -104,6 +104,10 @@ function parameterNumber(field: ErliListingParameter, input: string) {
 
 export async function buildErliParameterPatch(baseUrl: string, apiKey: string, offer: ErliOfferDetails, update: ErliParameterUpdate) {
     const { options, externalAttributes } = await loadErliCategoryParameters(baseUrl, apiKey, offer);
+    if (update.categoryId === options.category.id && update.version !== options.version && update.changes.every(({ id, value }) => {
+        const field = options.fields.find((item) => item.id === id);
+        return field && JSON.stringify(field.value) === JSON.stringify(value);
+    })) return externalAttributes;
     if (update.categoryId !== options.category.id || update.version !== options.version) {
         invalid('Kategoria lub parametry oferty zmieniły się w ERLI. Otwórz edytor ponownie.');
     }

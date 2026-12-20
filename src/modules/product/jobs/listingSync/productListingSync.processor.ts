@@ -1,27 +1,30 @@
-import { Job } from 'bullmq';
-import { appWinston } from '../../../../config/logger/appWinston';
+import { DelayedError, Job, UnrecoverableError } from 'bullmq';
+import { AppError } from '../../../../errors/errorHandler';
+import { MarketplaceOffersService } from '../../../marketplaceIntegrations/offers/offers.service';
 import { ProductRepository } from '../../repositories/productRepository';
-import { ProductListingSyncJobData, ProductListingSyncJobResult } from '../../types/product.types';
+import type { ProductListingSyncJobData } from '../../types/product.types';
 
-export async function processProductListingSync(
-    job: Job<ProductListingSyncJobData>,
-): Promise<ProductListingSyncJobResult> {
-    const product = await ProductRepository.findForListingSync(job.data.productId);
-
-    if (!product) {
-        throw new Error(`Active product ${job.data.productId} was not found`);
+export async function processProductListingSync(job: Job<ProductListingSyncJobData>, token?: string) {
+    const { productId, listingId, integrationId, requestedByUserId, input, contentVersion } = job.data;
+    try {
+        const listing = await ProductRepository.findListingUpdate(productId, listingId);
+        if (!listing || listing.syncStatus !== 'PENDING') return;
+        await MarketplaceOffersService.updateListing(integrationId, listingId, requestedByUserId, input, {
+            confirmation: job.data.confirmation,
+            waitForConfirmation: async (confirmation, delayMs) => {
+                await job.updateData({ ...job.data, confirmation });
+                const interval = job.attemptsStarted > 20 ? Math.max(delayMs, 30_000) : delayMs;
+                await job.moveToDelayed(Date.now() + interval, token);
+                throw new DelayedError();
+            },
+        });
+        await ProductRepository.confirmListingUpdate(listingId, contentVersion);
+    } catch (error) {
+        if (error instanceof DelayedError) throw error;
+        const retryable = error instanceof AppError && (error.statusCode === 429 || (job.data.confirmation && error.statusCode >= 500));
+        if (retryable && job.attemptsMade + 1 < (job.opts.attempts ?? 1)) throw error;
+        const message = error instanceof AppError ? error.message : 'Nie udało się potwierdzić aktualizacji oferty.';
+        await ProductRepository.failListingUpdates([listingId], message);
+        throw new UnrecoverableError(message);
     }
-
-    appWinston.info(
-        `Product listing sync job ${job.id} found ${product.externalListings.length} active listings for product ${product.id}`,
-    );
-
-    // Real offer updates are disabled until the synchronization implementation is ready.
-    appWinston.info(`Product listing sync job ${job.id} skipped: synchronization is not implemented`);
-
-    return {
-        productId: product.id,
-        activeListingsCount: product.externalListings.length,
-        skipped: true,
-    };
 }

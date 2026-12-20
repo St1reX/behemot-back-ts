@@ -62,7 +62,7 @@ export class MarketplaceOffersRepository {
     static findLinkedListing(integrationId: string, listingId: string) {
         return prisma.productExternalListing.findFirst({
             where: { id: listingId, integrationId, deletedAt: null, product: { deletedAt: null }, integration: { deletedAt: null } },
-            select: { externalId: true, channel: true },
+            select: { externalId: true, channel: true, product: { select: { isLegacy: true, isManagedByBehemot: true } } },
         });
     }
 }

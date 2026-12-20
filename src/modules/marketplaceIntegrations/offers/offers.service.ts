@@ -6,7 +6,7 @@ import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import type { UploadedFile } from '../../../types/upload.types';
 import { MarketplaceOffersRepository } from './repositories/offers.repository';
-import type { MarketplacePublicationResult } from './types/offers.types';
+import type { ListingUpdateSync, MarketplacePublicationResult } from './types/offers.types';
 import { marketplaceListingSnapshot, type MarketplaceListingSnapshot } from './mappers/marketplaceListingSnapshot';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingsMerge, MarketplaceListingUpdate } from './types/offers.request.types';
 import type { MarketplaceListingCategorySearch, MarketplaceListingMergeOutcome, MarketplaceListingPublication } from './types/offers.response.types';
@@ -176,11 +176,11 @@ export class MarketplaceOffersService {
     }
 
     static async getListingEditOptions(integrationId: string, listingId: string) {
-        const { externalId, integration, adapter } = await this.loadLinkedOffer(integrationId, listingId);
+        const { externalId, integration, adapter, managed } = await this.loadLinkedOffer(integrationId, listingId);
         if (!adapter.getListingEditOptions) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja ofert tego kanału nie jest jeszcze dostępna.');
         }
-        return adapter.getListingEditOptions(buildMarketplaceConnectionContext(integration), externalId);
+        return adapter.getListingEditOptions(buildMarketplaceConnectionContext(integration), externalId, managed);
     }
 
     static async getListingEditCategories(integrationId: string, listingId: string, languageId?: string) {
@@ -199,20 +199,21 @@ export class MarketplaceOffersService {
         return adapter.getListingEditFeatures(buildMarketplaceConnectionContext(integration), externalId);
     }
 
-    static async updateListing(integrationId: string, listingId: string, userId: string, input: MarketplaceListingUpdate) {
-        const { externalId, integration, adapter } = await this.loadLinkedOffer(integrationId, listingId);
+    static async updateListing(integrationId: string, listingId: string, userId: string, input: MarketplaceListingUpdate, sync?: ListingUpdateSync) {
+        const { externalId, integration, adapter, managed } = await this.loadLinkedOffer(integrationId, listingId);
+        if (managed !== Boolean(sync)) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Oferty zarządzane przez Behemota edytuj w formularzu produktu.');
+        }
         if (!adapter.updateListing || !adapter.getListingDetails) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja ofert tego kanału nie jest jeszcze dostępna.');
         }
         const context = buildMarketplaceConnectionContext(integration);
-        const details = await adapter.updateListing(context, externalId, input);
-        await createAuditLog({
-            userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
-            operationStatus: 'SUCCESS', dataBefore: null, dataAfter: { listingId, ...input },
-            comment: 'Zapisano zmiany w powiązanej ofercie.',
-        });
+        const details = await adapter.updateListing(context, externalId, input, sync);
         const updated = details ?? await adapter.getListingDetails(context, externalId);
         const snapshot = marketplaceListingSnapshot(updated);
+        if (managed && input.grossPrice !== undefined && (snapshot.currency !== 'PLN' || Number(snapshot.price) !== Number(input.grossPrice))) {
+            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Marketplace nie potwierdził oczekiwanej ceny w PLN.');
+        }
         const confirmed: Partial<MarketplaceListingSnapshot> = {};
         if (input.reference !== undefined) confirmed.sku = snapshot.sku;
         if (input.ean !== undefined) confirmed.ean = snapshot.ean;
@@ -232,14 +233,21 @@ export class MarketplaceOffersService {
         }
         if (input.coverImageId || input.emag?.gallery || input.erli?.gallery) confirmed.images = snapshot.images;
         if (Object.keys(confirmed).length) {
-            await MarketplaceOffersRepository.updateMarketplaceSnapshot(integrationId, listingId, externalId, confirmed)
+            const saved = await MarketplaceOffersRepository.updateMarketplaceSnapshot(integrationId, listingId, externalId, confirmed)
                 .catch((error: unknown) => appWinston.error(`Could not update the marketplace snapshot for listing ${listingId}`, error));
+            if (managed && saved !== 1) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się zapisać potwierdzonych danych oferty.');
         }
+        await createAuditLog({
+            userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
+            operationStatus: 'SUCCESS', dataBefore: null, dataAfter: { listingId, ...input },
+            comment: 'Zapisano zmiany w powiązanej ofercie.',
+        });
         return updated;
     }
 
     static async updateListingImage(integrationId: string, listingId: string, userId: string, change: { file: UploadedFile } | { imageId: string }) {
-        const { externalId, integration, adapter } = await this.loadLinkedOffer(integrationId, listingId);
+        const { externalId, integration, adapter, managed } = await this.loadLinkedOffer(integrationId, listingId);
+        if (managed) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie można zmieniać zdjęć oferty zarządzanej przez Behemota.');
         if (!adapter.updateListingImage) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja zdjęć ofert tego kanału nie jest jeszcze dostępna.');
         }
@@ -264,6 +272,6 @@ export class MarketplaceOffersService {
             throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono powiązanej oferty.');
         }
         const { integration, adapter } = await loadOffersIntegration(integrationId, listing.channel);
-        return { externalId: listing.externalId, integration, adapter };
+        return { externalId: listing.externalId, integration, adapter, managed: !listing.product.isLegacy && listing.product.isManagedByBehemot };
     }
 }

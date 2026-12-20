@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma, type ListingPublicationStatus, type MarketplaceIntegrationChannel } from '@prisma/client';
 import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
 import type { MarketplaceListingDeletionResult, MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
+import type { ProductListingSyncJobData } from '../types/product.types';
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { validateProductFitments } from '../../productFitment/validateProductFitments';
@@ -181,7 +182,13 @@ export class ProductRepository {
                 deletedAt: null,
                 ...activeProductRelationsWhere,
             },
-            select: productSelect,
+            select: {
+                ...productSelect,
+                externalListings: {
+                    ...productSelect.externalListings,
+                    select: { ...productSelect.externalListings.select, marketplaceSnapshot: true },
+                },
+            },
         });
     }
 
@@ -312,6 +319,7 @@ export class ProductRepository {
         productId: string,
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
         productFitments?: UpdateProductDTO['productFitments'],
+        updates: Omit<ProductListingSyncJobData, 'contentVersion'>[] = [],
     ) {
         return prisma.$transaction(async (tx) => {
             await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${productId} FOR UPDATE`;
@@ -348,7 +356,20 @@ export class ProductRepository {
                     else await tx.productFitment.create({ data: { ...fitment, productId } });
                 }
             }
-            return tx.product.update({ where: { id: productId, deletedAt: null }, data: { ...data, contentVersion: { increment: 1 } }, select: productSelect });
+            const product = await tx.product.update({
+                where: { id: productId, deletedAt: null }, data: { ...data, contentVersion: { increment: 1 } }, select: productSelect,
+            });
+            for (const { listingId, input } of updates) {
+                const pendingUpdate = JSON.stringify({ input, contentVersion: product.contentVersion });
+                const count = await tx.$executeRaw`
+                    UPDATE "ProductExternalListing" SET "syncStatus" = 'PENDING', "lastError" = NULL, "updatedAt" = CURRENT_TIMESTAMP,
+                        "marketplaceSnapshot" = COALESCE("marketplaceSnapshot", '{}'::jsonb) || jsonb_build_object('pendingUpdate', ${pendingUpdate}::jsonb)
+                    WHERE id = ${listingId} AND "productId" = ${productId} AND "externalId" IS NOT NULL AND "deletedAt" IS NULL
+                        AND "syncStatus" <> 'PENDING'`;
+                if (!count) throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta jest niedostępna lub trwa jej synchronizacja.');
+            }
+            if (!updates.length) return product;
+            return tx.product.findUniqueOrThrow({ where: { id: productId }, select: productSelect });
         });
     }
 
@@ -545,25 +566,33 @@ export class ProductRepository {
         });
     }
 
-    static findForListingSync(productId: string) {
-        return prisma.product.findFirst({
-            where: {
-                id: productId,
-                deletedAt: null,
-            },
-            select: {
-                id: true,
-                externalListings: {
-                    where: {
-                        deletedAt: null,
-                    },
-                    select: {
-                        id: true,
-                        channel: true,
-                        externalId: true,
-                    },
-                },
-            },
+    static findListingUpdate(productId: string, listingId: string) {
+        return prisma.productExternalListing.findFirst({
+            where: { id: listingId, productId, deletedAt: null, externalId: { not: null },
+                product: { deletedAt: null, isLegacy: false, isManagedByBehemot: true } },
+            select: { integrationId: true, syncStatus: true, marketplaceSnapshot: true, updatedAt: true },
         });
+    }
+
+    static reserveListingUpdateRetry(listingId: string, updatedAt: Date) {
+        return prisma.productExternalListing.updateMany({
+            where: { id: listingId, updatedAt, deletedAt: null, syncStatus: 'FAILED', integration: { isEnabled: true, deletedAt: null } },
+            data: { syncStatus: 'PENDING', lastError: null },
+        });
+    }
+
+    static failListingUpdates(ids: string[], lastError: string) {
+        return prisma.productExternalListing.updateMany({
+            where: { id: { in: ids }, deletedAt: null, externalId: { not: null }, syncStatus: 'PENDING' },
+            data: { syncStatus: 'FAILED', lastError },
+        });
+    }
+
+    static confirmListingUpdate(listingId: string, version: number) {
+        return prisma.$executeRaw`
+            UPDATE "ProductExternalListing" SET "syncStatus" = 'SYNCED', "lastError" = NULL, "updatedAt" = CURRENT_TIMESTAMP,
+                "lastSyncedAt" = CURRENT_TIMESTAMP, "lastSyncedContentVersion" = ${version},
+                "marketplaceSnapshot" = "marketplaceSnapshot" - 'pendingUpdate'
+            WHERE id = ${listingId} AND "deletedAt" IS NULL AND "syncStatus" = 'PENDING'`;
     }
 }

@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { requireErliConnection } from '../../../providers/erli/erliConnection';
-import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions, MarketplacePublicationResult } from '../../types/offers.types';
+import type { ListingUpdateSync, MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions, MarketplacePublicationResult } from '../../types/offers.types';
 import type { MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { ErliOffersApiClient } from './erliOffers.apiClient';
@@ -220,17 +220,28 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         }
     }
 
-    async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate) {
+    async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate, sync?: ListingUpdateSync) {
         const { baseUrl, apiKey } = requireErliConnection(context);
         const parameters = input.erli?.parameters;
         const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
+        if (sync && input.grossPrice !== undefined && offer.currency !== 'PLN') {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta ERLI nie jest rozliczana w PLN.');
+        }
+        if (sync?.confirmation?.channel === 'ERLI') {
+            if (offer.archived) throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta ERLI została zarchiwizowana.');
+            if (confirmsErliOfferPatch(offer, sync.confirmation.patch, parameters)) return mapErliOfferDetails(offer);
+            return sync.waitForConfirmation(sync.confirmation, confirmationIntervalMs);
+        }
         const offerPatch = buildErliOfferPatch(offer, input);
         if (!parameters && Object.keys(offerPatch).length === 0) {
+            if (sync) return mapErliOfferDetails(offer);
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazane wartości są już zapisane w ofercie ERLI.');
         }
         const externalAttributes = parameters ? await buildErliParameterPatch(baseUrl, apiKey, offer, parameters) : undefined;
         const patch = { ...offerPatch, externalAttributes };
+        if (sync && confirmsErliOfferPatch(offer, patch, parameters)) return mapErliOfferDetails(offer);
         await ErliOffersApiClient.updateOffer(baseUrl, apiKey, externalId, patch);
+        if (sync) return sync.waitForConfirmation({ channel: 'ERLI', patch }, confirmationIntervalMs);
 
         const deadline = Date.now() + confirmationTimeoutMs;
         let remainingMs = confirmationTimeoutMs;

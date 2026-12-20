@@ -140,13 +140,14 @@ export class AllegroOffersApiClient {
         return location;
     }
 
-    static async updateOffer(baseUrl: string, accessToken: string, externalId: string, patch: object) {
+    static async updateOffer(baseUrl: string, accessToken: string, externalId: string, patch: object, deferConfirmation = false) {
         let pending = await requestAllegro(baseUrl, accessToken, productOfferPath(externalId), async (response) => {
             if (response.status === 202) return this.readPendingOperation(response, baseUrl, externalId);
             const offer = await parseAllegroResponse(response, AllegroPublicationSchema);
             this.ensureOfferMatches(offer.id, externalId);
             return null;
         }, { patch, redirect: 'manual', acceptLanguage: 'pl-PL' });
+        if (deferConfirmation) return pending;
         const deadline = Date.now() + 40_000;
         while (pending) {
             const { operationId, retryAfterMs } = pending;

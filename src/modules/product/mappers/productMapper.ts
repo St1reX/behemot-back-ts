@@ -1,8 +1,9 @@
+import type { Prisma } from '@prisma/client';
 import { mapProductListingContent } from '../../productListingTemplate/mappers/productListingContentMapper';
 import type { ProductRepository } from '../repositories/productRepository';
 import { ProductResponse } from '../types/product.types';
 
-type ProductWithListingData = NonNullable<Awaited<ReturnType<typeof ProductRepository.findById>>>;
+type ProductWithListingData = Awaited<ReturnType<typeof ProductRepository.findAll>>[number];
 
 export function mapProductResponse(product: ProductWithListingData): ProductResponse {
     const { title, summary, description, listingContentError } =
@@ -16,9 +17,17 @@ export function mapProductResponse(product: ProductWithListingData): ProductResp
             id: product.listingTemplate.id,
             name: product.listingTemplate.name,
         } : null,
-        externalListings: product.externalListings.map(({ fitments, ...listing }) => ({
-            ...listing, fitmentIds: fitments.map(({ productFitmentId }) => productFitmentId),
-        })),
+        priceInListingContent: Boolean(product.listingTemplate && [
+            product.listingTemplate.titleTemplate, product.listingTemplate.descriptionTemplate,
+        ].some((template) => /{{\s*price\s*}}/.test(template))),
+        externalListings: product.externalListings.map((row) => {
+            const { fitments, marketplaceSnapshot, ...listing }: typeof row & { marketplaceSnapshot?: Prisma.JsonValue } = row;
+            return {
+                ...listing, fitmentIds: fitments.map(({ productFitmentId }) => productFitmentId),
+                canRetryUpdate: listing.syncStatus === 'FAILED' && Boolean(marketplaceSnapshot && typeof marketplaceSnapshot === 'object'
+                    && 'pendingUpdate' in marketplaceSnapshot),
+            };
+        }),
         title,
         summary,
         description,
