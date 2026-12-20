@@ -1,4 +1,5 @@
 import { createServer } from 'http';
+import { promisify } from 'node:util';
 import app, { configureApp } from './app';
 import { appWinston } from './config/logger/appWinston';
 import { closeBullmqQueues } from './config/bullmq';
@@ -22,6 +23,7 @@ async function startServer() {
     setupGracefulShutdown({
         processName: 'API server',
         tasks: [
+            { name: 'HTTP server', close: promisify(httpServer.close.bind(httpServer)) },
             { name: 'BullMQ queues', close: closeBullmqQueues },
             { name: 'session Redis connection', close: () => redisClient.quit() },
             { name: 'Prisma connection', close: () => prisma.$disconnect() },

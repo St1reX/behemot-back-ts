@@ -15,10 +15,14 @@ export function setupGracefulShutdown({ processName, tasks }: GracefulShutdownOp
 
     async function shutdown(signal: NodeJS.Signals) {
         if (isShuttingDown) {
-            return;
+            process.exit(1);
         }
 
         isShuttingDown = true;
+        setTimeout(() => {
+            appWinston.error(`Shutdown timed out for ${processName}`);
+            process.exit(1);
+        }, 30_000).unref();
         appWinston.info(`Received ${signal}, shutting down ${processName}`);
 
         const failedTasks: string[] = [];
