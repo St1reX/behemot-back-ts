@@ -4,8 +4,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { requireEmagConnection } from '../../../providers/emag/emagConnection';
-import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
-import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
+import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions, MarketplacePublicationResult } from '../../types/offers.types';
+import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { EmagOffersApiClient, emagCategoryValuesPerPage } from './emagOffers.apiClient';
 import { emagMaxStock, emagWarehouseId, EmagOffersQuerySchema, type EmagOfferCategory, type EmagOfferDetails } from './emagOffers.schema';
@@ -28,6 +28,10 @@ const publicBaseUrls = {
 const emagMaxDraftId = 16_777_215;
 
 type EmagConnection = ReturnType<typeof requireEmagConnection>;
+
+function emagOfferUrl(market: EmagConnection['market'], key: EmagOfferDetails['part_number_key']) {
+    return key ? `${publicBaseUrls[market]}/product/pd/${encodeURIComponent(key)}/` : null;
+}
 
 function getEmagDraftId(listingId: string) {
     // Keep the numeric ID stable so we can recover a draft after an interrupted request.
@@ -85,15 +89,24 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             if (error instanceof AppError && error.statusCode === 404) return null;
             throw error;
         });
-        const existing = await read();
-        if (existing) {
-            const submittedPartNumber = draft.submittedSku === undefined ? partNumber : normalizeEmagPartNumber(draft.submittedSku);
-            if (!draft.submissionStarted || existing.part_number !== submittedPartNumber) {
+        const confirm = (offer: EmagOfferDetails | null, expectedPartNumber: string, error?: string): MarketplaceListingDraftResult => {
+            if (!offer?.part_number) throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'eMAG nie potwierdził jeszcze utworzenia szkicu.');
+            if (offer.part_number !== expectedPartNumber) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Identyfikator szkicu jest już zajęty przez inny produkt eMAG.');
             }
-            return { externalId, externalUrl: null, publicationStatus: mapEmagPublicationStatus(existing.status),
-                ...(existing.status !== 0 ? { error: 'Oferta eMAG ma inny stan niż szkic.' } : {}) };
-        }
+            if (!error && offer.status !== 0) error = 'Oferta eMAG ma inny stan niż szkic.';
+            if (!error && offer.validation_status.some(({ value }) => [5, 6, 8, 10].includes(value))) {
+                error = 'eMAG odrzucił dokumentację lub zablokował produkt. Sprawdź szczegóły oferty.';
+            }
+            if (!error && offer.offer_validation_status.some(({ value }) => value === 2)) {
+                error = 'eMAG oznaczył cenę oferty jako nieprawidłową.';
+            }
+            return { externalId, externalUrl: emagOfferUrl(market, offer.part_number_key),
+                publicationStatus: mapEmagPublicationStatus(offer.status), error };
+        };
+        const existing = await read();
+        if (existing && !draft.submissionStarted) throw new AppError(ErrorNames.CONFLICT, 409, 'Identyfikator szkicu jest już zajęty w eMAG.');
+        if (existing || draft.submissionAccepted) return confirm(existing, normalizeEmagPartNumber(draft.submittedSku ?? draft.sku));
 
         const vatRate = await EmagOffersApiClient.getVatRate(baseUrl, username, password, vatId);
         if (vatRate === null) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'eMAG nie udostępnia wybranej stawki VAT.');
@@ -118,12 +131,13 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             if (error instanceof AppError && error.statusCode !== 429) {
                 const saved = await read().catch(() => null);
                 if (saved?.part_number === partNumber) {
-                    return { externalId, externalUrl: null, publicationStatus: mapEmagPublicationStatus(saved.status), error: error.message };
+                    return confirm(saved, partNumber, error.message);
                 }
             }
             throw error;
         }
-        return { externalId, externalUrl: null, publicationStatus: 'INACTIVE' };
+        await draft.markSubmissionAccepted();
+        return confirm(await read(), partNumber);
     }
 
     async getListingCreationCategories(context: MarketplaceConnectionContext, { cursor = 1, includeBranches }: MarketplaceListingCategoriesQuery) {
@@ -187,23 +201,20 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         };
     }
 
-    async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
+    async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplacePublicationResult> {
         const { baseUrl, username, password } = requireEmagConnection(context);
         const offerStatus = status === 'ACTIVE' ? 1 : 0;
         await EmagOffersApiClient.updateOffer(baseUrl, username, password, externalId, { status: offerStatus });
-        const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
-        return {
-            publicationStatus: mapEmagPublicationStatus(offer.status),
-            operationId: null,
-            retryAfterMs: 0,
-            error: offer.status === offerStatus ? null : 'eMAG nie potwierdził zmiany statusu oferty. Sprawdź aktualny status przed ponowieniem.',
-        };
+        const current = await this.getListingPublication(context, externalId);
+        return current.publicationStatus === mapEmagPublicationStatus(offerStatus) ? current
+            : { ...current, error: 'eMAG nie potwierdził zmiany statusu oferty. Sprawdź aktualny status przed ponowieniem.' };
     }
 
-    async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPublication> {
-        const { baseUrl, username, password } = requireEmagConnection(context);
+    async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplacePublicationResult> {
+        const { baseUrl, market, username, password } = requireEmagConnection(context);
         const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
-        return { publicationStatus: mapEmagPublicationStatus(offer.status), operationId: null, retryAfterMs: 0, error: null };
+        return { publicationStatus: mapEmagPublicationStatus(offer.status), externalUrl: emagOfferUrl(market, offer.part_number_key) ?? undefined,
+            operationId: null, retryAfterMs: 0, error: null };
     }
 
     async getListingDetailsForSync(context: MarketplaceConnectionContext, externalId: string) {
@@ -400,9 +411,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             listings: page.results.map((offer) => ({
                 externalId: offer.id,
                 externalReference: offer.part_number ?? null,
-                externalUrl: offer.part_number_key
-                    ? `${publicBaseUrls[market]}/product/pd/${encodeURIComponent(offer.part_number_key)}/`
-                    : null,
+                externalUrl: emagOfferUrl(market, offer.part_number_key),
                 publicationStatus: mapEmagPublicationStatus(offer.status),
             })),
             totalCount: null,

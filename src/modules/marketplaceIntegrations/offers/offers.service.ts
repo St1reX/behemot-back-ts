@@ -6,6 +6,7 @@ import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import type { UploadedFile } from '../../../types/upload.types';
 import { MarketplaceOffersRepository } from './repositories/offers.repository';
+import type { MarketplacePublicationResult } from './types/offers.types';
 import { marketplaceListingSnapshot, type MarketplaceListingSnapshot } from './mappers/marketplaceListingSnapshot';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingsMerge, MarketplaceListingUpdate } from './types/offers.request.types';
 import type { MarketplaceListingCategorySearch, MarketplaceListingMergeOutcome, MarketplaceListingPublication } from './types/offers.response.types';
@@ -119,7 +120,7 @@ export class MarketplaceOffersService {
         try {
             const { externalId, integration, adapter } = await this.loadLinkedOffer(integrationId, listingId);
             const context = buildMarketplaceConnectionContext(integration);
-            let result: MarketplaceListingPublication;
+            let result: MarketplacePublicationResult;
             if (requestedStatus) {
                 if (!adapter.setListingPublication) {
                     throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Zmiana aktywności ofert tego kanału nie jest jeszcze obsługiwana.');
@@ -131,8 +132,9 @@ export class MarketplaceOffersService {
                 }
                 result = await adapter.getListingPublication(context, externalId, operationId);
             }
-            if (result.publicationStatus !== null) {
-                await MarketplaceOffersRepository.updatePublicationStatus(integrationId, listingId, externalId, result.publicationStatus);
+            const { externalUrl, ...publication } = result;
+            if (publication.publicationStatus !== null) {
+                await MarketplaceOffersRepository.updatePublicationStatus(integrationId, listingId, externalId, publication.publicationStatus, externalUrl);
             }
             if (requestedStatus) {
                 await createAuditLog({
@@ -142,7 +144,7 @@ export class MarketplaceOffersService {
                     comment: result.error ?? (result.operationId ? 'Integracja przyjęła żądanie zmiany aktywności oferty.' : 'Potwierdzono zmianę aktywności oferty.'),
                 });
             }
-            return result;
+            return publication;
         } catch (error) {
             if (requestedStatus) {
                 await createAuditLog({

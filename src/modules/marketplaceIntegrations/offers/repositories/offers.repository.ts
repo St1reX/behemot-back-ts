@@ -33,10 +33,13 @@ export class MarketplaceOffersRepository {
         });
     }
 
-    static updatePublicationStatus(integrationId: string, listingId: string, externalId: string, publicationStatus: ListingPublicationStatus) {
+    static updatePublicationStatus(integrationId: string, listingId: string, externalId: string, publicationStatus: ListingPublicationStatus, externalUrl?: string | null) {
+        const changes: Prisma.ProductExternalListingWhereInput[] = [{ publicationStatus: { not: publicationStatus } }];
+        if (externalUrl !== undefined) changes.push({ externalUrl: { not: externalUrl } });
+        if (externalUrl) changes.push({ externalUrl: null });
         return prisma.productExternalListing.updateMany({
-            where: { id: listingId, integrationId, externalId, publicationStatus: { not: publicationStatus }, deletedAt: null, product: { deletedAt: null }, integration: { deletedAt: null } },
-            data: { publicationStatus },
+            where: { id: listingId, integrationId, externalId, OR: changes, deletedAt: null, product: { deletedAt: null }, integration: { deletedAt: null } },
+            data: { publicationStatus, externalUrl },
         });
     }
 

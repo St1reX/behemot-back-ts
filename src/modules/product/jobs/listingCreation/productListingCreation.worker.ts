@@ -56,6 +56,8 @@ async function processListingDraft(job: Job<ProductListingDraftJobData>) {
             descriptionImages: includePhotosInDescription ? [...new Set([...product.descriptionImagesUrls, ...product.imagesUrls])] : [],
             emagTranslations,
             submissionStarted,
+            submissionAccepted: job.data.submissionAccepted,
+            markSubmissionAccepted: () => job.updateData({ ...job.data, submissionAccepted: true }),
             submittedSku: snapshot.success ? snapshot.data.draftCreation.submittedSku : undefined,
             confirmMissingAllegroDraft: job.data.confirmMissingAllegroDraft,
             setSubmissionStarted: async (submissionStarted) => {

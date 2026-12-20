@@ -107,6 +107,7 @@ export interface ProductListingDraftJobData {
     includePhotosInDescription?: boolean;
     emagTranslations?: Partial<EmagListingTranslations>;
     submissionStarted?: boolean;
+    submissionAccepted?: boolean;
     confirmMissingAllegroDraft?: boolean;
 }
 

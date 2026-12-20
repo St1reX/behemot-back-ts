@@ -2,11 +2,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import { requireErliConnection } from '../../../providers/erli/erliConnection';
-import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
-import type { MarketplaceListingPublication, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
+import type { MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions, MarketplacePublicationResult } from '../../types/offers.types';
+import type { MarketplaceListingSetupParameters } from '../../types/offers.response.types';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { ErliOffersApiClient } from './erliOffers.apiClient';
-import { ErliExternalAttributesSchema, ErliOffersQuerySchema } from './erliOffers.schema';
+import { ErliExternalAttributesSchema, ErliOffersQuerySchema, type ErliOfferDetails } from './erliOffers.schema';
 import { mapErliListingEditOptions, mapErliOfferDetails, mapErliOfferPreview, mapErliPublicationStatus } from './erliOffers.mapper';
 import { buildErliOfferPatch, prepareErliDescriptionText } from './editing/erliOfferUpdate';
 import { buildErliParameterPatch, loadErliCategoryParameters, mapErliCategoryAttributeDefinition } from './editing/erliOfferParameters';
@@ -14,6 +14,12 @@ import { confirmsErliOfferPatch } from './editing/erliOfferConfirmation';
 
 const confirmationTimeoutMs = 40_000;
 const confirmationIntervalMs = 3_000;
+
+function erliOfferUrl(offer: Pick<ErliOfferDetails, 'archived' | 'slug' | 'marketplaceId'>) {
+    return offer.slug && offer.marketplaceId && !offer.archived
+        ? `https://erli.pl/produkt/${encodeURIComponent(offer.slug)},${offer.marketplaceId}`
+        : null;
+}
 
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
@@ -49,16 +55,21 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         if (draft.defaults.channel !== 'ERLI') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia ERLI.');
         const { baseUrl, apiKey } = requireErliConnection(context);
         const externalId = `behemot-${draft.id}`;
-        const existing = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId).catch((error: unknown) => {
+        const read = () => ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId).catch((error: unknown) => {
             if (error instanceof AppError && error.statusCode === 404) return null;
             throw error;
         });
-        if (existing) {
-            if (!draft.submissionStarted) throw new AppError(ErrorNames.CONFLICT, 409, 'Identyfikator szkicu jest już zajęty w ERLI.');
-            const publicationStatus = mapErliPublicationStatus(existing);
-            return { externalId, externalUrl: null, publicationStatus,
+        const confirm = (offer: ErliOfferDetails | null) => {
+            if (!offer || (offer.status === null && !offer.archived)) {
+                throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'ERLI nie potwierdziło jeszcze utworzenia szkicu.');
+            }
+            const publicationStatus = mapErliPublicationStatus(offer);
+            return { externalId, externalUrl: erliOfferUrl(offer), publicationStatus,
                 ...(publicationStatus !== 'INACTIVE' ? { error: 'Oferta ERLI ma inny stan niż szkic.' } : {}) };
-        }
+        };
+        const existing = await read();
+        if (existing && !draft.submissionStarted) throw new AppError(ErrorNames.CONFLICT, 409, 'Identyfikator szkicu jest już zajęty w ERLI.');
+        if (existing || draft.submissionAccepted) return confirm(existing);
 
         const dispatchTime = draft.defaults.defaults.dispatchTime;
         if (!dispatchTime) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Ustaw domyślny czas wysyłki dla konta ERLI.');
@@ -103,7 +114,11 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
             externalCategories: [{ source: 'marketplace', breadcrumb: [{ id: categoryId }], index: 0 }],
             externalAttributes: attributesResult.data ?? [],
         });
-        return { externalId, externalUrl: null, publicationStatus: 'INACTIVE' };
+        await draft.markSubmissionAccepted();
+        const saved = await read();
+        if (saved && erliOfferUrl(saved)) return confirm(saved);
+        await delay(confirmationIntervalMs);
+        return confirm(await read());
     }
 
     async getListingCreationCategories(context: MarketplaceConnectionContext, { cursor, includeBranches }: MarketplaceListingCategoriesQuery) {
@@ -147,7 +162,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         return ErliOffersApiClient.listShippingRates(baseUrl, apiKey);
     }
 
-    async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication> {
+    async setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplacePublicationResult> {
         const { baseUrl, apiKey } = requireErliConnection(context);
         const targetStatus = status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE';
         const current = await this.getListingPublication(context, externalId);
@@ -159,17 +174,24 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         }
 
         await ErliOffersApiClient.updateOffer(baseUrl, apiKey, externalId, { status: status === 'ACTIVE' ? 'active' : 'inactive' });
-        const confirmed = await this.getListingPublication(context, externalId);
+        const deadline = Date.now() + confirmationTimeoutMs;
+        let confirmed = await this.getListingPublication(context, externalId);
+        while (confirmed.publicationStatus !== targetStatus && confirmed.publicationStatus !== 'ENDED'
+            && Date.now() + confirmationIntervalMs < deadline) {
+            await delay(confirmationIntervalMs);
+            confirmed = await this.getListingPublication(context, externalId);
+        }
         if (confirmed.publicationStatus !== targetStatus) {
             return { ...confirmed, error: 'ERLI nie potwierdziło zmiany statusu oferty. Sprawdź aktualny status przed ponowieniem.' };
         }
         return confirmed;
     }
 
-    async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPublication> {
+    async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplacePublicationResult> {
         const { baseUrl, apiKey } = requireErliConnection(context);
         const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
-        return { publicationStatus: mapErliPublicationStatus(offer), operationId: null, retryAfterMs: 0, error: null };
+        return { publicationStatus: mapErliPublicationStatus(offer), externalUrl: offer.archived ? null : erliOfferUrl(offer) ?? undefined,
+            operationId: null, retryAfterMs: 0, error: null };
     }
 
     async getListingPreview(context: MarketplaceConnectionContext, externalId: string) {
@@ -252,9 +274,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
             listings: offers.map((offer) => ({
                 externalId: offer.externalId,
                 externalReference: offer.sku ?? null,
-                externalUrl: offer.slug && !offer.archived
-                    ? `https://erli.pl/produkt/${encodeURIComponent(offer.slug)},${offer.marketplaceId}`
-                    : null,
+                externalUrl: erliOfferUrl(offer),
                 publicationStatus: mapErliPublicationStatus(offer),
             })),
             totalCount: null,

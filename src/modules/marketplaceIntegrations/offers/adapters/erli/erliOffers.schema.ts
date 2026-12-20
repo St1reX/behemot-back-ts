@@ -67,6 +67,8 @@ export const ErliExternalAttributesSchema = z.array(z.discriminatedUnion('type',
 
 export const ErliOfferDetailsSchema = z.object({
     externalId: identifier,
+    marketplaceId: z.number().int().positive().safe().nullish(),
+    slug: z.string().nullish(),
     name: z.string(),
     sku: z.string().nullish(),
     ean: z.string().nullish(),

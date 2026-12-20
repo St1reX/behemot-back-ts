@@ -6,8 +6,8 @@ import type { UploadedFile } from '../../../../../types/upload.types';
 import { readAllegroResponseError } from '../../../providers/allegro/allegro.errors';
 import { requestAllegro } from '../../../providers/allegro/allegro.request';
 import { parseAllegroResponse } from '../../../providers/allegro/allegro.response';
-import type { MarketplaceListingsPageOptions } from '../../types/offers.types';
-import type { MarketplaceListingPublication } from '../../types/offers.response.types';
+import type { MarketplaceListingsPageOptions, MarketplacePublicationResult } from '../../types/offers.types';
+import { allegroOfferUrl } from './allegroOffers.mapper';
 import {
     AllegroOfferCategorySchema, AllegroOfferDetailsSchema, AllegroOffersSchema,
     AllegroPublicationOperationIdSchema, AllegroPublicationSchema,
@@ -34,10 +34,16 @@ export class AllegroOffersApiClient {
         return requestAllegro(baseUrl, accessToken, 'sale/product-offers', async (response) => {
             if ([400, 401, 403, 404, 422, 429].includes(response.status)) await onRejected();
             if (response.status === 202) {
-                await response.body?.cancel().catch(() => undefined);
-                throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'Allegro nadal przygotowuje szkic.');
+                const location = new URL(response.headers.get('location') ?? '', baseUrl);
+                const id = location.pathname.match(/\/sale\/product-offers\/(\d+)\/operations\//)?.[1];
+                if (!id) {
+                    await response.body?.cancel().catch(() => undefined);
+                    throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'Allegro nie zwróciło identyfikatora tworzonego szkicu.');
+                }
+                return { id, current: await this.readPublication(response, baseUrl, id) };
             }
-            return parseAllegroResponse(response, AllegroPublicationSchema);
+            const offer = await parseAllegroResponse(response, AllegroPublicationSchema);
+            return { id: offer.id, current: this.publicationResult(offer) };
         }, { post: body, acceptLanguage: 'pl-PL' });
     }
 
@@ -181,15 +187,20 @@ export class AllegroOffersApiClient {
         return { operationId, retryAfterMs: Number.isFinite(seconds) ? Math.max(1000, seconds * 1000) : 5000 };
     }
 
-    private static async readPublication(response: Response, baseUrl: string, externalId: string, pendingOperationId?: string): Promise<MarketplaceListingPublication> {
+    private static async readPublication(response: Response, baseUrl: string, externalId: string, pendingOperationId?: string): Promise<MarketplacePublicationResult> {
         if (response.status === 202) {
             const pending = await this.readPendingOperation(response, baseUrl, externalId, pendingOperationId);
             return { publicationStatus: null, ...pending, error: null };
         }
         const offer = await parseAllegroResponse(response, AllegroPublicationSchema);
         this.ensureOfferMatches(offer.id, externalId);
+        return this.publicationResult(offer);
+    }
+
+    private static publicationResult(offer: z.infer<typeof AllegroPublicationSchema>): MarketplacePublicationResult {
         return {
             publicationStatus: offer.publication.status,
+            externalUrl: allegroOfferUrl(offer.id, offer.publication.status),
             operationId: null,
             retryAfterMs: 0,
             error: offer.validation?.errors?.map((error) => error.userMessage || error.code).join('\n') || null,

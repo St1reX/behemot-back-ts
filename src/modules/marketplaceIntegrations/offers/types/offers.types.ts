@@ -10,6 +10,10 @@ import type {
     MarketplaceListingCategoriesPage, MarketplaceListingSetupParameters,
 } from './offers.response.types';
 
+export interface MarketplacePublicationResult extends MarketplaceListingPublication {
+    externalUrl?: string | null;
+}
+
 export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
     createListingDraft?(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult>;
@@ -33,8 +37,8 @@ export interface MarketplaceOffersAdapter {
     updateListing?(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate):
         Promise<void | MarketplaceListingDetails>;
     updateListingImage?(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages>;
-    setListingPublication?(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplaceListingPublication>;
-    getListingPublication?(context: MarketplaceConnectionContext, externalId: string, operationId?: string): Promise<MarketplaceListingPublication>;
+    setListingPublication?(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplacePublicationResult>;
+    getListingPublication?(context: MarketplaceConnectionContext, externalId: string, operationId?: string): Promise<MarketplacePublicationResult>;
 }
 
 export interface MarketplaceListingDeletionTarget {
@@ -68,6 +72,8 @@ export interface MarketplaceListingDraft {
     submittedSku?: string;
     confirmMissingAllegroDraft?: boolean;
     setSubmissionStarted: (started: boolean) => Promise<void>;
+    submissionAccepted?: boolean;
+    markSubmissionAccepted: () => Promise<void>;
 }
 
 export interface MarketplaceListingDraftResult {

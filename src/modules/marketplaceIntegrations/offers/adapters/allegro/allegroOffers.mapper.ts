@@ -3,6 +3,10 @@ import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/re
 import type { MarketplaceListingDetails, MarketplaceListingImages, MarketplaceListingPreview } from '../../types/offers.response.types';
 import type { AllegroCatalogProduct, AllegroOfferDetails } from './allegroOffers.schema';
 
+export function allegroOfferUrl(id: string, status: AllegroOfferDetails['publication']['status']) {
+    return status === 'ACTIVE' || status === 'ENDED' ? `https://allegro.pl/oferta/${encodeURIComponent(id)}` : null;
+}
+
 export function mapAllegroOfferPreview(offer: AllegroOfferDetails): MarketplaceListingPreview {
     return {
         title: offer.name,

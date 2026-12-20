@@ -3,11 +3,11 @@ import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import sanitizeHtml from 'sanitize-html';
 import type { UploadedFile } from '../../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
-import type { MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions } from '../../types/offers.types';
+import type { MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions, MarketplacePublicationResult } from '../../types/offers.types';
 import { AllegroOffersApiClient } from './allegroOffers.apiClient';
 import { AllegroOffersQuerySchema, AllegroPublicationOperationIdSchema } from './allegroOffers.schema';
 import { AllegroAccessTokenProvider, requireAllegroIntegrationId } from '../../../providers/allegro/oAuth/allegroAccessToken.provider';
-import { mapAllegroListingImages, mapAllegroOfferDetails, mapAllegroOfferPreview } from './allegroOffers.mapper';
+import { allegroOfferUrl, mapAllegroListingImages, mapAllegroOfferDetails, mapAllegroOfferPreview } from './allegroOffers.mapper';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { loadAllegroEditorOptions } from './editing/allegroOfferEditOptions';
 import { buildAllegroOfferPatch } from './editing/allegroOfferUpdate';
@@ -88,13 +88,22 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
             const result = await AllegroOffersApiClient.getOffersByReference(baseUrl, token, reference);
             const offers = result.offers.filter(({ external }) => external?.id === reference);
             if (offers.length > 1) throw new AppError(ErrorNames.CONFLICT, 409, 'Allegro zwróciło więcej niż jedną ofertę dla tego szkicu.');
-            if (offers[0]) {
-                const { id, publication } = offers[0];
-                const current = await AllegroOffersApiClient.getOfferPublication(baseUrl, token, id);
-                if (current.operationId) throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'Allegro nadal przygotowuje szkic.');
-                const publicationStatus = current.publicationStatus ?? publication.status;
-                return { externalId: id, externalUrl: `https://allegro.pl/oferta/${id}`, publicationStatus,
+            const confirm = async (id: string, current: MarketplacePublicationResult): Promise<MarketplaceListingDraftResult> => {
+                const deadline = Date.now() + 40_000;
+                while (current.operationId && !current.error && Date.now() + current.retryAfterMs < deadline) {
+                    await delay(current.retryAfterMs);
+                    current = await AllegroOffersApiClient.getPublicationOperation(baseUrl, token, id, current.operationId);
+                }
+                if (!current.publicationStatus || current.operationId) {
+                    throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, current.error ?? 'Allegro nadal przygotowuje szkic.');
+                }
+                const publicationStatus = current.publicationStatus;
+                return { externalId: id, externalUrl: current.externalUrl ?? null, publicationStatus,
                     error: publicationStatus === 'INACTIVE' ? current.error ?? undefined : 'Oferta Allegro ma inny stan niż szkic.' };
+            };
+            if (offers[0]) {
+                const { id } = offers[0];
+                return confirm(id, await AllegroOffersApiClient.getOfferPublication(baseUrl, token, id));
             }
             if (draft.submissionStarted && !draft.confirmMissingAllegroDraft) {
                 throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503,
@@ -146,9 +155,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
                     ...(impliedWarrantyId ? { impliedWarranty: { id: impliedWarrantyId } } : {}),
                 } } : {}),
             }, () => draft.setSubmissionStarted(false));
-            const error = offer.validation?.errors?.map(({ userMessage, code }) => userMessage || code).join('\n');
-            return { externalId: offer.id, externalUrl: `https://allegro.pl/oferta/${offer.id}`, publicationStatus: offer.publication.status,
-                error: offer.publication.status === 'INACTIVE' ? error || undefined : 'Oferta Allegro ma inny stan niż szkic.' };
+            return confirm(offer.id, offer.current);
         });
     }
 
@@ -278,9 +285,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
             listings: page.offers.map((offer) => ({
                 externalId: offer.id,
                 externalReference: offer.external?.id ?? null,
-                externalUrl: offer.publication.status === 'ACTIVE' || offer.publication.status === 'ENDED'
-                    ? `https://allegro.pl/oferta/${encodeURIComponent(offer.id)}`
-                    : null,
+                externalUrl: allegroOfferUrl(offer.id, offer.publication.status),
                 publicationStatus: offer.publication.status,
             })),
             totalCount: page.totalCount,
