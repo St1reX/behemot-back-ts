@@ -65,7 +65,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
                 !offer.images.length || offer.buyableProblems.some((problem) => problem === 'image' || problem === 'delivery')
             );
             if (publicationStatus === 'UNKNOWN' || processing) {
-                await draft.waitForConfirmation(confirmationIntervalMs, 30_000);
+                await draft.waitForConfirmation(confirmationIntervalMs, 60_000);
             }
             if (!offer || publicationStatus === 'UNKNOWN') {
                 throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'ERLI nie potwierdziło jeszcze utworzenia szkicu.');
