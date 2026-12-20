@@ -156,6 +156,37 @@ docs.schemas.ProductInput.properties.listingChanges = {
 };
 docs.paths['/product/{id}'].put.description = 'Managed non-legacy products keep their SKU and stock. With linked listings, price changes require all accounts to support PLN pricing and a template without an embedded price. Changing the price or listing settings requires INTEGRATION:UPDATE. Check syncStatus and lastError on each listing until confirmed.';
 docs.paths['/product/{id}'].put.requestBody.content['multipart/form-data'] = multipart;
+docs.paths['/product/{id}/listing-errors'] = {
+  get: {
+    tags: ['Products'], security: [{ cookieAuth: [] }],
+    summary: 'Get listing errors (PRODUCT:READ)',
+    parameters: [idParameter()],
+    responses: { ...errors, 200: response('Errors by listing ID.', {
+      type: 'object', additionalProperties: object({ original: text, polish: { ...text, nullable: true } }),
+    }) },
+  },
+};
+docs.paths['/product/{id}/listings/{listingId}/draft-settings'] = {
+  get: {
+    tags: ['Products'], security: [{ cookieAuth: [] }],
+    summary: 'Check saved draft settings (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)',
+    parameters: [idParameter(), { in: 'path', name: 'listingId', required: true, schema: uuid }],
+    responses: { ...errors, 200: response('Draft settings availability and Allegro reference.', object({
+      hasSettings: { type: 'boolean' }, allegroReference: { ...text, nullable: true },
+    })) },
+  },
+};
+docs.paths['/product/{id}/listings/{listingId}/retry'] = {
+  post: {
+    tags: ['Products'], security: [{ cookieAuth: [] }],
+    summary: 'Retry listing draft creation (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)',
+    parameters: [idParameter(), { in: 'path', name: 'listingId', required: true, schema: uuid }],
+    requestBody: { required: true, content: json({
+      type: 'object', additionalProperties: false, properties: { confirmMissingAllegroDraft: { type: 'boolean' } },
+    }) },
+    responses: { ...errors, 200: response('Product with current listing statuses.', ref('Product')) },
+  },
+};
 docs.paths['/product/{id}/listings/{listingId}/retry-update'] = {
   post: {
     tags: ['Products'], security: [{ cookieAuth: [] }],
