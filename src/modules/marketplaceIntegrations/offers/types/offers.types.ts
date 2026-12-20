@@ -85,6 +85,7 @@ export interface MarketplaceListingDraft {
     setSubmissionStarted: (started: boolean) => Promise<void>;
     submissionAccepted?: boolean;
     markSubmissionAccepted: () => Promise<void>;
+    waitForConfirmation: (intervalMs: number, timeoutMs: number) => Promise<void>;
 }
 
 export interface MarketplaceListingDraftResult {

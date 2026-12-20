@@ -72,7 +72,9 @@ export function mapErliOfferDetails(offer: ErliOfferDetails): MarketplaceListing
         })) : offer.externalDescription ? [{ items: [{ type: 'TEXT', content: sanitizeListingHtml(offer.externalDescription, true, ['h1']) }] }] : [],
         parameterGroups: parameters.length > 0 ? [{ title: 'Parametry produktu', parameters }] : [],
         informationGroups: fields.length > 0 ? [{ title: 'Dane ERLI', fields }] : [],
-        messages: offer.buyableProblems.map((problem) => ({ type: 'warning', message: `ERLI zgłasza ograniczenie zakupu: ${buyableProblemLabels[problem] ?? problem}.` })),
+        messages: offer.buyableProblems
+            .filter((problem) => problem !== 'active' || offer.status === 'active')
+            .map((problem) => ({ type: 'warning', message: `ERLI zgłasza ograniczenie zakupu: ${buyableProblemLabels[problem] ?? problem}.` })),
     };
 }
 

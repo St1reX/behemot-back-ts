@@ -24,6 +24,7 @@ export function mapProductResponse(product: ProductWithListingData): ProductResp
             const { fitments, marketplaceSnapshot, ...listing }: typeof row & { marketplaceSnapshot?: Prisma.JsonValue } = row;
             return {
                 ...listing, fitmentIds: fitments.map(({ productFitmentId }) => productFitmentId),
+                externalUrl: listing.channel === 'ERLI' && listing.publicationStatus !== 'ACTIVE' ? null : listing.externalUrl,
                 canRetryUpdate: listing.syncStatus === 'FAILED' && Boolean(marketplaceSnapshot && typeof marketplaceSnapshot === 'object'
                     && 'pendingUpdate' in marketplaceSnapshot),
             };

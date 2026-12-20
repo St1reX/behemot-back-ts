@@ -15,8 +15,8 @@ import { confirmsErliOfferPatch } from './editing/erliOfferConfirmation';
 const confirmationTimeoutMs = 40_000;
 const confirmationIntervalMs = 3_000;
 
-function erliOfferUrl(offer: Pick<ErliOfferDetails, 'archived' | 'slug' | 'marketplaceId'>) {
-    return offer.slug && offer.marketplaceId && !offer.archived
+function erliOfferUrl(offer: Pick<ErliOfferDetails, 'archived' | 'slug' | 'marketplaceId' | 'status'>) {
+    return offer.status === 'active' && !offer.archived && offer.slug && offer.marketplaceId
         ? `https://erli.pl/produkt/${encodeURIComponent(offer.slug)},${offer.marketplaceId}`
         : null;
 }
@@ -59,11 +59,17 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
             if (error instanceof AppError && error.statusCode === 404) return null;
             throw error;
         });
-        const confirm = (offer: ErliOfferDetails | null) => {
-            if (!offer || (offer.status === null && !offer.archived)) {
+        const confirm = async (offer: ErliOfferDetails | null) => {
+            const publicationStatus = offer ? mapErliPublicationStatus(offer) : 'UNKNOWN';
+            const processing = offer && publicationStatus === 'INACTIVE' && (
+                !offer.images.length || offer.buyableProblems.some((problem) => problem === 'image' || problem === 'delivery')
+            );
+            if (publicationStatus === 'UNKNOWN' || processing) {
+                await draft.waitForConfirmation(confirmationIntervalMs, 30_000);
+            }
+            if (!offer || publicationStatus === 'UNKNOWN') {
                 throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'ERLI nie potwierdziło jeszcze utworzenia szkicu.');
             }
-            const publicationStatus = mapErliPublicationStatus(offer);
             return { externalId, externalUrl: erliOfferUrl(offer), publicationStatus,
                 ...(publicationStatus !== 'INACTIVE' ? { error: 'Oferta ERLI ma inny stan niż szkic.' } : {}) };
         };
@@ -115,9 +121,6 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
             externalAttributes: attributesResult.data ?? [],
         });
         await draft.markSubmissionAccepted();
-        const saved = await read();
-        if (saved && erliOfferUrl(saved)) return confirm(saved);
-        await delay(confirmationIntervalMs);
         return confirm(await read());
     }
 
@@ -190,7 +193,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async getListingPublication(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplacePublicationResult> {
         const { baseUrl, apiKey } = requireErliConnection(context);
         const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
-        return { publicationStatus: mapErliPublicationStatus(offer), externalUrl: offer.archived ? null : erliOfferUrl(offer) ?? undefined,
+        return { publicationStatus: mapErliPublicationStatus(offer), externalUrl: erliOfferUrl(offer),
             operationId: null, retryAfterMs: 0, error: null };
     }
 

@@ -1,4 +1,4 @@
-import { Job, UnrecoverableError, Worker } from 'bullmq';
+import { DelayedError, Job, UnrecoverableError, Worker } from 'bullmq';
 import { BULLMQ_PREFIX, BULLMQ_QUEUE_NAMES } from '../../../../config/bullmq';
 import { createBullmqWorkerRedisConnectionOptions } from '../../../../config/redis';
 import { AppError, ErrorNames } from '../../../../errors/errorHandler';
@@ -15,7 +15,7 @@ import { ProductRepository } from '../../repositories/productRepository';
 import { ProductListingDraftSnapshotSchema } from '../../schemas/product.schema';
 import type { ProductListingDraftJobData } from '../../types/product.types';
 
-async function processListingDraft(job: Job<ProductListingDraftJobData>) {
+async function processListingDraft(job: Job<ProductListingDraftJobData>, token?: string) {
     const { listingId, productId, fitmentId, settings, requestedByUserId } = job.data;
     const attemptId = job.data.attemptId ?? listingId;
     try {
@@ -58,6 +58,14 @@ async function processListingDraft(job: Job<ProductListingDraftJobData>) {
             submissionStarted,
             submissionAccepted: job.data.submissionAccepted,
             markSubmissionAccepted: () => job.updateData({ ...job.data, submissionAccepted: true }),
+            waitForConfirmation: async (intervalMs, timeoutMs) => {
+                const now = Date.now();
+                const confirmationDeadline = job.data.confirmationDeadline ?? now + timeoutMs;
+                if (now >= confirmationDeadline) return;
+                if (!job.data.confirmationDeadline) await job.updateData({ ...job.data, confirmationDeadline });
+                await job.moveToDelayed(Math.min(now + intervalMs, confirmationDeadline), token);
+                throw new DelayedError();
+            },
             submittedSku: snapshot.success ? snapshot.data.draftCreation.submittedSku : undefined,
             confirmMissingAllegroDraft: job.data.confirmMissingAllegroDraft,
             setSubmissionStarted: async (submissionStarted) => {
@@ -85,6 +93,7 @@ async function processListingDraft(job: Job<ProductListingDraftJobData>) {
             comment: draft.error ?? `Utworzono szkic oferty ${integration.channel}.`,
         });
     } catch (error) {
+        if (error instanceof DelayedError) throw error;
         const message = error instanceof AppError ? error.message : 'Nie udało się utworzyć szkicu oferty.';
         const retryable = !(error instanceof AppError) || error.statusCode === 429 || error.statusCode >= 500;
         if (!retryable || job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {

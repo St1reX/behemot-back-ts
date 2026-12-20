@@ -116,5 +116,6 @@ export interface ProductListingDraftJobData {
     emagTranslations?: Partial<EmagListingTranslations>;
     submissionStarted?: boolean;
     submissionAccepted?: boolean;
+    confirmationDeadline?: number;
     confirmMissingAllegroDraft?: boolean;
 }
