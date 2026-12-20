@@ -121,17 +121,20 @@ docs.schemas.ProductCreateInput = {
     ...body.properties,
     includePhotosInDescription: { type: 'boolean', description: 'Include product photos in Allegro and ERLI listing descriptions.' },
     bolmaPublication: object({
-      category: { oneOf: [
-        object({ action: { ...text, enum: ['select'] }, categoryId: { ...text, pattern: '^(001001|001004)[0-9]{6}$' } }),
-        object({ action: { ...text, enum: ['create'] }, branchId: { ...text, enum: ['001001', '001004'] } }),
-      ] },
+      fitments: { type: 'array', minItems: 1, items: object({
+        carModelId: uuid, carGenerationId: { ...uuid, nullable: true },
+        category: { oneOf: [
+          object({ action: { ...text, enum: ['select'] }, categoryId: { ...text, pattern: '^(001001|001004)[0-9]{6}$' } }),
+          object({ action: { ...text, enum: ['create'] }, branchId: { ...text, enum: ['001001', '001004'] } }),
+        ] },
+      }) },
       length: dimension, weight,
     }),
     quantity: { type: 'integer', minimum: 0, maximum: 2147483647 },
     listingCreation,
   },
 };
-docs.paths['/product'].post.description = 'Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Selected accounts must have their required publication defaults configured. Supply shippingRateId for each account with requiresListingShippingRate. Saves the local product and queues one inactive listing draft per integration and fitment. Optional bolmaPublication requires INTEGRATION:UPDATE and creates a Bolma product with the selected category, length in cm and weight in kg.';
+docs.paths['/product'].post.description = 'Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Selected accounts must have their required publication defaults configured. Supply shippingRateId for each account with requiresListingShippingRate. Saves the local product and queues one inactive listing draft per integration and fitment. Optional bolmaPublication requires INTEGRATION:UPDATE and creates one Bolma entry per product fitment. All fitments must be supplied with distinct categories. Length in cm and weight in kg are shared.';
 docs.paths['/product'].post.responses[502] = response('Bolma catalogue write failed.', ref('ErrorResponse'));
 docs.paths['/product'].post.requestBody = { required: true, content: {
   ...json(ref('ProductCreateInput')),

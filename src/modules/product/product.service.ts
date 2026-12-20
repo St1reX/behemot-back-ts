@@ -209,6 +209,12 @@ export class ProductService {
         if (bolmaPublication && !actor?.canCreateDrafts) {
             throw new AppError(ErrorNames.FORBIDDEN, 403, 'Nie masz uprawnień do dodawania produktów do Bolmy.');
         }
+        if (bolmaPublication && (bolmaPublication.fitments.length !== productData.productFitments?.length
+            || !productData.productFitments.every((fitment) => bolmaPublication.fitments.some(({ carModelId, carGenerationId }) =>
+                carModelId === fitment.carModelId && carGenerationId === fitment.carGenerationId,
+            )))) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przypisz osobną kategorię Bolmy do każdego dopasowania produktu.');
+        }
         if (listingCreation && (!productData.productFitments?.length || productData.quantity === undefined || productData.price <= 0)) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Do utworzenia szkiców podaj dopasowanie, stan magazynowy i dodatnią cenę.');
         }
@@ -281,20 +287,20 @@ export class ProductService {
     ) {
         return withBolmaCatalogLock(() => false, async (_token, ensureActive) => {
             await ensureActive();
-            const primary = product.productFitments?.find(({ isPrimary }) => isPrimary);
             const department = await ProductRepository.findActiveDepartment(product.departmentId);
-            const bolmaListing = await BolmaService.createProduct(publication, {
+            const bolmaListings = await BolmaService.createProducts(publication, {
                 sku: product.sku, title: product.customName, warehouseLocation: product.warehouseLocation,
-                carModelId: primary?.carModelId, carGenerationId: primary?.carGenerationId,
                 department: department?.shortcut, quantity: product.quantity ?? 0,
             });
             try {
-                return await ProductRepository.create(product, integrations, bolmaListing);
+                await ensureActive();
+                return await ProductRepository.create(product, integrations, bolmaListings);
             } catch (error) {
+                const ids = bolmaListings.map(({ externalId }) => externalId);
                 try {
-                    if (!await ProductRepository.findBolmaProductLink(bolmaListing.externalId)) await BolmaService.deleteProduct(bolmaListing.externalId);
+                    if (!await ProductRepository.findBolmaProductLink(ids)) await BolmaService.deleteProducts(ids, product.sku);
                 } catch (cleanupError) {
-                    appWinston.error(`Nie udało się uzgodnić zapisu produktu ${product.sku} z rekordem Bolmy ${bolmaListing.externalId}.`, cleanupError);
+                    appWinston.error(`Nie udało się uzgodnić zapisu produktu ${product.sku} z wpisami Bolmy ${ids.join(', ')}.`, cleanupError);
                 }
                 throw error;
             }
@@ -538,11 +544,15 @@ export class ProductService {
             }
         }
 
-        for (const { externalId } of existingProduct.bolmaListings) {
-            await BolmaService.deleteProduct(externalId);
+        if (existingProduct.bolmaListings.length) {
+            const ids = existingProduct.bolmaListings.map(({ externalId }) => externalId);
+            await withBolmaCatalogLock(() => false, async (_token, ensureActive) => {
+                await ensureActive();
+                await BolmaService.deleteProducts(ids, existingProduct.sku);
+            });
             await createAuditLog({
                 entityName: ENTITIES.PRODUCT, entityId: productId, action: ACTIONS.UPDATE, operationStatus: OperationStatus.SUCCESS,
-                comment: 'Usunięto wpis z katalogu Bolmy.', dataBefore: { externalId }, dataAfter: null,
+                comment: 'Usunięto wpisy z katalogu Bolmy.', dataBefore: { externalIds: ids }, dataAfter: null,
             });
         }
         return confirmedListings;

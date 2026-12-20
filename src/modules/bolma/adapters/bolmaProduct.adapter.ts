@@ -3,6 +3,7 @@ import { env } from '../../../config/env';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { canonicalBrand, normalizeName } from '../vehicleCatalog';
 import { bolmaDatabasePool } from '../config/database';
+import type { BolmaProductInput, BolmaProductListing, BolmaProductVehicle } from '../types/bolma.product.types';
 import type { BolmaPublicationDTO } from '../schemas/bolma.schema';
 
 const timeout = env.BOLMA_PRODUCTS_CATALOG_MYSQL_CONNECT_TIMEOUT_MS;
@@ -89,98 +90,133 @@ async function createCategory(connection: PoolConnection, parent: BolmaCategory,
     return { id, title, slug };
 }
 
-export async function createBolmaProduct(
-    publication: BolmaPublicationDTO,
-    product: {
-        sku: string; title: string; vehicle: string; modelCategory: string; brand: string;
-        warehouseLocation: string; department: string; quantity: number;
-        modelTitles: ReadonlySet<string>; sourceIds: ReadonlySet<string>;
-    },
-) {
-    const selection = publication.category;
+async function resolveCategory(connection: PoolConnection, vehicle: BolmaProductVehicle) {
+    const selection = vehicle.category;
     const branchId = selection.action === 'create' ? selection.branchId : selection.categoryId.slice(0, 6);
+    const [roots] = await connection.execute<(RowDataPacket & BolmaCategory)[]>({
+        sql: `SELECT id_kat AS id, tytul AS title, tytul_seo AS slug FROM categories
+              WHERE id_kat = ? AND code = 'pl_pl' AND status = 1 AND type = 2 FOR UPDATE`,
+        values: [branchId], timeout,
+    });
+    const branch = roots[0];
+    if (!branch) throw new AppError(ErrorNames.CONFLICT, 409, 'Wybrana gałąź katalogu Bolmy jest niedostępna.');
+    const [children] = await connection.execute<(RowDataPacket & BolmaCategory)[]>({
+        sql: `SELECT c.id_kat AS id, c.tytul AS title, c.tytul_seo AS slug FROM categories c
+              WHERE c.id_kat LIKE ? AND c.id_kat REGEXP ? AND c.status = 1 AND c.code = 'pl_pl' AND c.type = 2`,
+        values: [`${branchId}%`, categoryPattern], timeout,
+    });
+    const activeBrands = children.filter(({ id }) => id.length === 9);
+    let categoryId: string;
+    if (selection.action === 'select') {
+        if (!children.some(({ id }) => id === selection.categoryId)
+            || !activeBrands.some(({ id }) => id === selection.categoryId.slice(0, 9))) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Wybrana kategoria Bolmy jest niedostępna. Odśwież listę kategorii.');
+        }
+        categoryId = selection.categoryId;
+    } else {
+        const brands = activeBrands.filter(({ title }) => canonicalBrand(title) === canonicalBrand(vehicle.brand));
+        if (brands.length > 1) throw new AppError(ErrorNames.CONFLICT, 409, 'Marka ma kilka kategorii w tej gałęzi Bolmy. Wybierz kategorię ręcznie.');
+        const models = children.filter(({ id, title }) => id.length === 12 && (
+            (vehicle.sourceIds.has(id) && activeBrands.some((brand) => id.startsWith(brand.id)))
+            || (brands[0] && id.startsWith(brands[0].id) && vehicle.modelTitles.has(normalizeName(title)))
+        ));
+        if (models.length > 1) throw new AppError(ErrorNames.CONFLICT, 409, 'Model ma kilka kategorii w tej gałęzi Bolmy. Wybierz kategorię ręcznie.');
+        if (models[0]) categoryId = models[0].id;
+        else {
+            const brand = brands[0] ?? await createCategory(connection, branch, vehicle.brand);
+            categoryId = (await createCategory(connection, brand, vehicle.modelCategory)).id;
+        }
+    }
+    return categoryId;
+}
+
+export async function createBolmaProducts(
+    product: BolmaProductInput & { title: string; department: string },
+    vehicles: BolmaProductVehicle[],
+    publication: Pick<BolmaPublicationDTO, 'length' | 'weight'>,
+): Promise<BolmaProductListing[]> {
     const connection = await bolmaDatabasePool.getConnection();
-    let pending: { externalId: string; categoryId: string } | undefined;
+    const listings: BolmaProductListing[] = [];
+    let committing = false;
     try {
         await connection.beginTransaction();
-        const [roots] = await connection.execute<(RowDataPacket & BolmaCategory)[]>({
-            sql: `SELECT id_kat AS id, tytul AS title, tytul_seo AS slug FROM categories
-                  WHERE id_kat = ? AND code = 'pl_pl' AND status = 1 AND type = 2 FOR UPDATE`,
-            values: [branchId], timeout,
-        });
-        const branch = roots[0];
-        if (!branch) throw new AppError(ErrorNames.CONFLICT, 409, 'Wybrana gałąź katalogu Bolmy jest niedostępna.');
         const [duplicates] = await connection.execute<RowDataPacket[]>({
             sql: 'SELECT id FROM products WHERE TRIM(nr_kat) = ? LIMIT 1', values: [product.sku], timeout,
         });
         if (duplicates.length) throw new AppError(ErrorNames.CONFLICT, 409, 'Produkt z tym SKU jest już w katalogu Bolmy.');
 
-        const [children] = await connection.execute<(RowDataPacket & BolmaCategory)[]>({
-            sql: `SELECT c.id_kat AS id, c.tytul AS title, c.tytul_seo AS slug FROM categories c
-                  WHERE c.id_kat LIKE ? AND c.id_kat REGEXP ? AND c.status = 1 AND c.code = 'pl_pl' AND c.type = 2`,
-            values: [`${branchId}%`, categoryPattern], timeout,
-        });
-        const activeBrands = children.filter(({ id }) => id.length === 9);
-        let categoryId: string;
-        if (selection.action === 'select') {
-            if (!children.some(({ id }) => id === selection.categoryId)
-                || !activeBrands.some(({ id }) => id === selection.categoryId.slice(0, 9))) {
-                throw new AppError(ErrorNames.CONFLICT, 409, 'Wybrana kategoria Bolmy jest niedostępna. Odśwież listę kategorii.');
+        const categories = new Set<string>();
+        for (const vehicle of vehicles) {
+            const categoryId = await resolveCategory(connection, vehicle);
+            if (categories.has(categoryId)) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Każde dopasowanie wymaga osobnej kategorii Bolmy.');
             }
-            categoryId = selection.categoryId;
-        } else {
-            const brands = activeBrands.filter(({ title }) => canonicalBrand(title) === canonicalBrand(product.brand));
-            if (brands.length > 1) throw new AppError(ErrorNames.CONFLICT, 409, 'Marka ma kilka kategorii w tej gałęzi Bolmy. Wybierz kategorię ręcznie.');
-            const models = children.filter(({ id, title }) => id.length === 12 && (
-                (product.sourceIds.has(id) && activeBrands.some((brand) => id.startsWith(brand.id)))
-                || (brands[0] && id.startsWith(brands[0].id) && product.modelTitles.has(normalizeName(title)))
-            ));
-            if (models.length > 1) throw new AppError(ErrorNames.CONFLICT, 409, 'Model ma kilka kategorii w tej gałęzi Bolmy. Wybierz kategorię ręcznie.');
-            if (models[0]) categoryId = models[0].id;
-            else {
-                const brand = brands[0] ?? await createCategory(connection, branch, product.brand);
-                categoryId = (await createCategory(connection, brand, product.modelCategory)).id;
-            }
+            categories.add(categoryId);
+            const [inserted] = await connection.execute<ResultSetHeader>({
+                sql: `INSERT INTO products
+                      (id_kat, tytul, opis, nr_kat, tresc, data, photo, pozycja_magazynowa, department_sign, quantity)
+                      VALUES (?, ?, ?, ?, '', CURRENT_TIMESTAMP, '', ?, ?, ?)`,
+                values: [categoryId, product.title, `${vehicle.brand} ${vehicle.modelCategory}`.toUpperCase(), product.sku,
+                    product.warehouseLocation, product.department, product.quantity], timeout,
+            });
+            await connection.execute({
+                sql: 'INSERT INTO products_2_params (product_id, param_id, value) VALUES (?, 1, ?), (?, 2, ?)',
+                values: [inserted.insertId, `${publication.length} cm`, inserted.insertId, `${publication.weight} kg`], timeout,
+            });
+            listings.push({
+                externalId: String(inserted.insertId), categoryId,
+                carModelId: vehicle.carModelId, carGenerationId: vehicle.carGenerationId,
+            });
         }
-
-        const [inserted] = await connection.execute<ResultSetHeader>({
-            sql: `INSERT INTO products
-                  (id_kat, tytul, opis, nr_kat, tresc, data, photo, pozycja_magazynowa, department_sign, quantity)
-                  VALUES (?, ?, ?, ?, '', CURRENT_TIMESTAMP, '', ?, ?, ?)`,
-            values: [categoryId, product.title, product.vehicle, product.sku,
-                product.warehouseLocation, product.department, product.quantity], timeout,
-        });
-        await connection.execute({
-            sql: 'INSERT INTO products_2_params (product_id, param_id, value) VALUES (?, 1, ?), (?, 2, ?)',
-            values: [inserted.insertId, `${publication.length} cm`, inserted.insertId, `${publication.weight} kg`], timeout,
-        });
-        pending = { externalId: String(inserted.insertId), categoryId };
+        committing = true;
         await connection.commit();
         connection.release();
-        return pending;
+        return listings;
     } catch (error) {
+        if (!committing) await connection.rollback().catch(() => undefined);
         connection.destroy();
-        if (pending) {
-            // A lost response to COMMIT may still leave both the product and its parameters saved.
-            const result = await bolmaDatabasePool.execute<RowDataPacket[]>({
-                sql: 'SELECT id FROM products WHERE id = ? AND nr_kat = ?',
-                values: [pending.externalId, product.sku], timeout,
+        if (committing) {
+            // COMMIT can succeed even when the response is lost.
+            const result = await bolmaDatabasePool.query<RowDataPacket[]>({
+                sql: 'SELECT id FROM products WHERE id IN (?) AND BINARY nr_kat = ?',
+                values: [listings.map(({ externalId }) => externalId), product.sku], timeout,
             }).catch(() => undefined);
-            if (result?.[0].length) return pending;
+            if (result?.[0].length === listings.length) return listings;
         }
         throw error;
     }
 }
 
-export async function deleteBolmaProduct(id: string): Promise<void> {
+export async function deleteBolmaProducts(ids: string[], sku: string): Promise<void> {
+    if (!ids.length) return;
     const connection = await bolmaDatabasePool.getConnection();
     try {
         await connection.beginTransaction();
-        await connection.execute({ sql: 'DELETE FROM products_2_params WHERE product_id = ?', values: [id], timeout });
-        await connection.execute({ sql: 'DELETE FROM products WHERE id = ?', values: [id], timeout });
+        const placeholders = ids.map(() => '?').join(', ');
+        const [rows] = await connection.execute<(RowDataPacket & { id: number; nr_kat: string })[]>({
+            sql: `SELECT id, nr_kat FROM products WHERE id IN (${placeholders}) FOR UPDATE`, values: ids, timeout,
+        });
+        if (rows.some((row) => row.nr_kat !== sku || !ids.includes(String(row.id)))) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'ID lub SKU wpisu Bolmy nie odpowiada produktowi. Nie usunięto żadnego wpisu Bolmy.');
+        }
+        // Already missing rows require no action on a retry.
+        if (rows.length) {
+            const found = rows.map(({ id }) => id);
+            const targets = found.map(() => '?').join(', ');
+            await connection.execute({
+                sql: `DELETE FROM products_2_params WHERE product_id IN (${targets})`, values: found, timeout,
+            });
+            const [removed] = await connection.execute<ResultSetHeader>({
+                sql: `DELETE FROM products WHERE id IN (${targets}) AND BINARY nr_kat = ?`, values: [...found, sku], timeout,
+            });
+            if (removed.affectedRows !== found.length) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się usunąć wszystkich wpisów Bolmy.');
+            }
+        }
         await connection.commit();
         connection.release();
     } catch (error) {
+        await connection.rollback().catch(() => undefined);
         connection.destroy();
         throw error;
     }

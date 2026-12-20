@@ -2,20 +2,20 @@ import { appWinston } from '../../config/logger/appWinston';
 import { AppError, ErrorNames } from '../../errors/errorHandler';
 import { CarGenerationRepository } from '../carGeneration/repositories/carGenerationRepository';
 import { CarModelRepository } from '../carModel/repositories/carModelRepository';
-import { createBolmaProduct, deleteBolmaProduct, readBolmaCategories } from './adapters/bolmaProduct.adapter';
+import { createBolmaProducts, deleteBolmaProducts, readBolmaCategories } from './adapters/bolmaProduct.adapter';
 import type { BolmaPublicationDTO } from './schemas/bolma.schema';
 import type { BolmaProductInput } from './types/bolma.product.types';
 import type { BolmaCategoryOptions } from './types/bolma.response.types';
 import { canonicalBrand, normalizeName, readCatalog } from './vehicleCatalog';
 
 export class BolmaService {
-    private static async getVehicle(carModelId: string, carGenerationId?: string | null) {
+    private static async getVehicle(carModelId: string, carGenerationId?: string | null, catalog = readCatalog()) {
         const [model, generation] = await Promise.all([
             CarModelRepository.findById(carModelId),
             carGenerationId ? CarGenerationRepository.findById(carGenerationId) : null,
         ]);
         if (!model || (carGenerationId && generation?.carModel.id !== model.id)) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Sprawdź główny model i roczniki pojazdu dla Bolmy.');
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Sprawdź model i roczniki pojazdu dla Bolmy.');
         }
         const brand = model.carBrand.name;
         const modelName = normalizeName(model.name);
@@ -23,7 +23,7 @@ export class BolmaService {
         const shortYear = generation ? ` ${String(generation.startProduction).slice(-2)}-${String(generation.endProduction ?? '').slice(-2)}` : '';
         const modelCategory = model.name + year;
         const modelTitles = new Set([normalizeName(modelCategory), normalizeName(model.name + shortYear)]);
-        const sourceIds = new Set(readCatalog().filter((vehicle) => vehicle.brand === canonicalBrand(brand) && vehicle.model === modelName
+        const sourceIds = new Set(catalog.filter((vehicle) => vehicle.brand === canonicalBrand(brand) && vehicle.model === modelName
             && vehicle.startProduction === (generation?.startProduction ?? null)
             && vehicle.endProduction === (generation?.endProduction ?? null)).flatMap(({ sourceIds }) => sourceIds));
         return { brand, modelCategory, modelTitles, sourceIds };
@@ -52,21 +52,28 @@ export class BolmaService {
         return { categories, branches, matchedCategoryId: matches.length === 1 ? matches[0] : null };
     }
 
-    static async createProduct(publication: BolmaPublicationDTO, product: BolmaProductInput) {
+    static async createProducts(publication: BolmaPublicationDTO, product: BolmaProductInput) {
         const title = product.title?.trim();
-        if (!product.carModelId || !title) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Do dodania produktu do Bolmy podaj nazwę produktu i główny model pojazdu.');
+        if (!title) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Do dodania produktu do Bolmy podaj nazwę produktu.');
         }
-        const vehicle = await this.getVehicle(product.carModelId, product.carGenerationId);
         const department = product.department?.trim().toUpperCase();
         if (product.sku.length > 50 || product.warehouseLocation.length > 1000 || !department || department.length > 2) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Bolma wymaga SKU do 50 znaków, lokalizacji do 1000 znaków i skrótu działu do 2 znaków.');
         }
+        const catalog = readCatalog();
+        const vehicles = await Promise.all(publication.fitments.map(async (fitment) => {
+            const vehicle = await this.getVehicle(fitment.carModelId, fitment.carGenerationId, catalog);
+            // Creating a dedicated category must not reuse a shared legacy category.
+            if (fitment.category.action === 'create') {
+                for (const id of vehicle.sourceIds) {
+                    if (catalog.filter((entry) => entry.sourceIds.includes(id)).length > 1) vehicle.sourceIds.delete(id);
+                }
+            }
+            return { ...fitment, ...vehicle };
+        }));
         try {
-            return await createBolmaProduct(publication, {
-                ...vehicle, sku: product.sku, title, vehicle: `${vehicle.brand} ${vehicle.modelCategory}`.toUpperCase(),
-                warehouseLocation: product.warehouseLocation, department, quantity: product.quantity,
-            });
+            return await createBolmaProducts({ ...product, title, department }, vehicles, publication);
         } catch (error) {
             if (error instanceof AppError) throw error;
             appWinston.error(`Nie udało się zapisać produktu ${product.sku} w Bolmie.`, error);
@@ -74,11 +81,12 @@ export class BolmaService {
         }
     }
 
-    static async deleteProduct(id: string): Promise<void> {
+    static async deleteProducts(ids: string[], sku: string): Promise<void> {
         try {
-            await deleteBolmaProduct(id);
+            await deleteBolmaProducts(ids, sku);
         } catch (error) {
-            appWinston.error(`Nie udało się potwierdzić usunięcia rekordu ${id} z Bolmy.`, error);
+            if (error instanceof AppError) throw error;
+            appWinston.error(`Nie udało się potwierdzić usunięcia wpisów ${ids.join(', ')} z Bolmy.`, error);
             throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się potwierdzić usunięcia produktu z Bolmy. Ponów operację.');
         }
     }

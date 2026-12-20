@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma, type ListingPublicationStatus, type MarketplaceIntegrationChannel } from '@prisma/client';
 import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
 import type { MarketplaceListingDeletionResult, MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
+import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
 import type { ProductListingSyncJobData } from '../types/product.types';
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
@@ -201,7 +202,7 @@ export class ProductRepository {
     static create(
         productData: CreateProductDTO,
         integrations: { id: string; channel: MarketplaceIntegrationChannel; settings: MarketplaceListingDraftSettings }[] = [],
-        bolmaListing?: { externalId: string; categoryId: string },
+        bolmaListings: BolmaProductListing[] = [],
     ) {
         return prisma.$transaction(async (tx) => {
             const { productFitments, ...data } = productData;
@@ -210,18 +211,24 @@ export class ProductRepository {
                 data: { ...data, isLegacy: false, isManagedByBehemot: data.isManagedByBehemot ?? true, contentVersion: PRODUCT_CONTENT_VERSIONS.INITIAL, productFitments: { create: fitments.map(({ id: _id, ...fitment }) => fitment) } },
                 select: productSelect,
             });
-            if (bolmaListing) {
-                const primary = product.productFitments.find((fitment) => fitment.isPrimary);
-                if (!primary) throw new AppError(ErrorNames.CONFLICT, 409, 'Brak głównego dopasowania produktu dla Bolmy.');
-                await tx.productBolmaListing.create({ data: {
-                    ...bolmaListing, productId: product.id,
-                    fitments: { create: { productFitmentId: primary.id } },
-                } });
+            if (bolmaListings.length) {
+                const listings = bolmaListings.map(({ externalId, categoryId, carModelId, carGenerationId }) => {
+                    const fitment = product.productFitments.find(({ carModel, carGeneration }) =>
+                        carModel?.id === carModelId && (carGeneration?.id ?? null) === carGenerationId);
+                    if (!fitment) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie znaleziono dopasowania produktu dla wpisu Bolmy.');
+                    return { id: randomUUID(), productId: product.id, externalId, categoryId, productFitmentId: fitment.id };
+                });
+                await tx.productBolmaListing.createMany({
+                    data: listings.map(({ productFitmentId: _, ...listing }) => listing),
+                });
+                await tx.productBolmaListingFitment.createMany({
+                    data: listings.map(({ id, productFitmentId }) => ({ bolmaListingId: id, productFitmentId })),
+                });
             }
             const drafts = product.productFitments.flatMap((fitment) => integrations.map(({ id, channel, settings }) => ({
                 id: randomUUID(), productId: product.id, integrationId: id, channel, productFitmentId: fitment.id, settings,
             })));
-            if (!drafts.length && !bolmaListing) return { product, drafts };
+            if (!drafts.length && !bolmaListings.length) return { product, drafts };
             if (drafts.length) {
                 await tx.productExternalListing.createMany({
                     data: drafts.map(({ productFitmentId: _fitmentId, settings, ...draft }) => ({
@@ -420,8 +427,8 @@ export class ProductRepository {
         });
     }
 
-    static findBolmaProductLink(externalId: string) {
-        return prisma.productBolmaListing.findUnique({ where: { externalId }, select: { id: true } });
+    static findBolmaProductLink(externalIds: string[]) {
+        return prisma.productBolmaListing.findFirst({ where: { externalId: { in: externalIds } }, select: { id: true } });
     }
 
     static softDeleteWithRelations(
