@@ -290,7 +290,7 @@ export class ProductService {
             const department = await ProductRepository.findActiveDepartment(product.departmentId);
             const bolmaListings = await BolmaService.createProducts(publication, {
                 sku: product.sku, title: product.customName, warehouseLocation: product.warehouseLocation,
-                department: department?.shortcut, quantity: product.quantity ?? 0,
+                department: department?.shortcut, grossPrice: product.price, quantity: product.quantity ?? 0,
             });
             try {
                 await ensureActive();

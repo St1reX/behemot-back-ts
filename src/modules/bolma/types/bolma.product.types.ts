@@ -5,6 +5,7 @@ export interface BolmaProductInput {
     title: string | null;
     warehouseLocation: string;
     department?: string;
+    grossPrice: number;
     quantity: number;
 }
 

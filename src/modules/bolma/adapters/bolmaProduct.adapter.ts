@@ -21,17 +21,16 @@ export async function checkBolmaConnection(): Promise<void> {
 }
 
 export async function readBolmaSourceRows(): Promise<RowDataPacket[]> {
+    const sourceFilter = "p.status = 1 AND LEFT(p.id_kat, 6) IN ('001001', '001004')";
     const [rows] = await bolmaDatabasePool.query<RowDataPacket[]>({
         sql: `SELECT CAST(p.id AS CHAR) AS id, p.nr_kat, p.tytul, p.id_kat, p.pozycja_magazynowa, p.department_sign
-            FROM products p WHERE p.status = ? ORDER BY p.id ASC`,
-        values: [1],
+            FROM products p WHERE ${sourceFilter} ORDER BY p.id ASC`,
         timeout,
     });
     const [params] = await bolmaDatabasePool.query<RowDataPacket[]>({
         sql: `SELECT CAST(pp.product_id AS CHAR) AS product_id, pp.param_id, pp.value
             FROM products_2_params pp JOIN products p ON p.id = pp.product_id
-            WHERE p.status = ? AND pp.param_id IN (1, 2, 4) ORDER BY pp.id ASC`,
-        values: [1],
+            WHERE ${sourceFilter} AND pp.param_id IN (1, 2, 4) ORDER BY pp.id ASC`,
         timeout,
     });
     const paramsByProduct = new Map<string, { param_id: unknown; value: unknown }[]>();
@@ -154,10 +153,10 @@ export async function createBolmaProducts(
             categories.add(categoryId);
             const [inserted] = await connection.execute<ResultSetHeader>({
                 sql: `INSERT INTO products
-                      (id_kat, tytul, opis, nr_kat, tresc, data, photo, pozycja_magazynowa, department_sign, quantity)
-                      VALUES (?, ?, ?, ?, '', CURRENT_TIMESTAMP, '', ?, ?, ?)`,
+                      (id_kat, tytul, opis, nr_kat, tresc, data, photo, pozycja_magazynowa, department_sign, klasa, quantity)
+                      VALUES (?, ?, ?, ?, '', CURRENT_TIMESTAMP, '', ?, ?, ?, ?)`,
                 values: [categoryId, product.title, `${vehicle.brand} ${vehicle.modelCategory}`.toUpperCase(), product.sku,
-                    product.warehouseLocation, product.department, product.quantity], timeout,
+                    product.warehouseLocation, product.department, product.grossPrice.toFixed(2), product.quantity], timeout,
             });
             await connection.execute({
                 sql: 'INSERT INTO products_2_params (product_id, param_id, value) VALUES (?, 1, ?), (?, 2, ?)',

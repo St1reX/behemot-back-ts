@@ -33,7 +33,7 @@ Warianty silnika, nadwozia i wyposażenia pozostają w nazwach modeli. Tylko ide
 
 ## Zasady zapisu produktów
 
-Źródłem są `products` o `status = 1` i parametry `products_2_params` o ID 1, 2, 4. Importer grupuje wpisy według przyciętego SKU. Z rekordu o najwyższym numerycznym ID pobiera dane wspólne, a z całej grupy zbiera unikalne dopasowania. Pierwsze dopasowanie z najnowszego rozpoznanego wpisu jest główne. Każdy wpis zachowuje własne ID Bolmy i ID kategorii, także gdy brakuje mapowania pojazdu. Jedna kategoria historyczna może wskazywać kilka pojazdów.
+Import obejmuje wyłącznie aktywne produkty (`status = 1`) z gałęzi `001001` i `001004` oraz ich parametry `products_2_params` o ID 1, 2, 4. Importer grupuje wpisy według przyciętego SKU. Z rekordu o najwyższym numerycznym ID pobiera dane wspólne, a z całej grupy zbiera unikalne dopasowania. Pierwsze dopasowanie z najnowszego rozpoznanego wpisu jest główne. Każdy wpis zachowuje własne ID Bolmy i ID kategorii, także gdy brakuje mapowania pojazdu. Jedna kategoria historyczna może wskazywać kilka pojazdów.
 
 Postęp i raport liczą jeden wynik na SKU. Wiersze bez SKU są pomijane i raportowane osobno. Raport zawiera wszystkie ID źródłowe oraz ostrzeżenia o rozbieżnościach danych wspólnych. Zmiany powiązań istniejącego SKU wymagają weryfikacji i są raportowane jako konflikt.
 
