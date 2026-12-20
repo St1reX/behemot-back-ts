@@ -29,7 +29,7 @@ export class EmagOffersApiClient {
         await requestEmag(baseUrl, username, password, 'offer/save', { data: [{ id, ...patch }] }, EmagResponseSchema);
     }
 
-    static async updateProduct(baseUrl: string, username: string, password: string, externalId: string, product: EmagProductSave | (EmagOfferPatch & {
+    static async updateProduct(baseUrl: string, username: string, password: string, externalId: string, product: EmagProductSave | { status: 2 } | (EmagOfferPatch & {
         sale_price: number; min_sale_price: number; max_sale_price: number;
     })) {
         const id = EmagOfferIdSchema.parse(externalId);

@@ -55,18 +55,16 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         if (!listing.externalId && offer.part_number !== normalizeEmagPartNumber(listing.sku)) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się potwierdzić, że oferta eMAG należy do tego produktu.');
         }
-        if (offer.status !== 1) return { kind: 'publication', publicationStatus: offer.status === 2 ? 'ENDED' : 'INACTIVE' };
+        if (offer.status === 2) return { kind: 'publication', publicationStatus: 'ENDED' };
 
         return async () => {
-            const result = await this.setListingPublication(context, externalId, 'ENDED').catch((error: unknown) => {
-                if (error instanceof AppError && error.statusCode === 404) return null;
-                throw error;
-            });
-            if (!result) return { kind: 'deleted' };
-            if (result.publicationStatus !== 'INACTIVE' && result.publicationStatus !== 'ENDED') {
-                throw new AppError(ErrorNames.CONFLICT, 409, 'eMAG nie potwierdził wyłączenia oferty. Ponów usuwanie produktu.');
+            await EmagOffersApiClient.updateProduct(baseUrl, username, password, externalId, { status: 2 });
+            for (let attempt = 0; attempt < 3; attempt++) {
+                if (attempt > 0) await delay(1_000);
+                const current = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
+                if (current.status === 2) return { kind: 'publication', publicationStatus: 'ENDED' };
             }
-            return { kind: 'publication', publicationStatus: result.publicationStatus };
+            throw new AppError(ErrorNames.CONFLICT, 409, 'eMAG nie potwierdził statusu End of Life (2). Ponów usuwanie produktu.');
         };
     }
 
