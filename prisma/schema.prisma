@@ -318,7 +318,6 @@ model Product {
   imagesUrls            String[]
   descriptionImagesUrls String[]
   includePhotosInDescription Boolean?
-  bolmaProductId String? @unique
   price                 Decimal? @db.Decimal(6, 2)
   quantity              Int?
 
@@ -357,6 +356,7 @@ model Product {
   productFitments        ProductFitment[]
   productCrossReferences ProductCrossReference[]
   externalListings       ProductExternalListing[]
+  bolmaListings          ProductBolmaListing[]
 }
 
 model ProductFitment {
@@ -380,6 +380,43 @@ model ProductFitment {
 
   // A fitment can be linked to multiple listings on the same integration account.
   externalListings ProductExternalListingFitment[]
+  bolmaListings    ProductBolmaListingFitment[]
+}
+
+model ProductBolmaListing {
+  id String @id @default(uuid())
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+
+  externalId String @unique
+  categoryId String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+
+  fitments ProductBolmaListingFitment[]
+
+  @@index([productId])
+  @@index([categoryId])
+}
+
+model ProductBolmaListingFitment {
+  id String @id @default(uuid())
+
+  bolmaListingId String
+  bolmaListing   ProductBolmaListing @relation(fields: [bolmaListingId], references: [id])
+
+  productFitmentId String
+  productFitment   ProductFitment @relation(fields: [productFitmentId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+
+  @@unique([bolmaListingId, productFitmentId])
+  @@index([productFitmentId])
 }
 
 model ProductExternalListing {

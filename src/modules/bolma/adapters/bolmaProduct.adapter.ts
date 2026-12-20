@@ -96,11 +96,11 @@ export async function createBolmaProduct(
         warehouseLocation: string; department: string; quantity: number;
         modelTitles: ReadonlySet<string>; sourceIds: ReadonlySet<string>;
     },
-): Promise<string> {
+) {
     const selection = publication.category;
     const branchId = selection.action === 'create' ? selection.branchId : selection.categoryId.slice(0, 6);
     const connection = await bolmaDatabasePool.getConnection();
-    let committingProductId: number | undefined;
+    let pending: { externalId: string; categoryId: string } | undefined;
     try {
         await connection.beginTransaction();
         const [roots] = await connection.execute<(RowDataPacket & BolmaCategory)[]>({
@@ -154,19 +154,19 @@ export async function createBolmaProduct(
             sql: 'INSERT INTO products_2_params (product_id, param_id, value) VALUES (?, 1, ?), (?, 2, ?)',
             values: [inserted.insertId, `${publication.length} cm`, inserted.insertId, `${publication.weight} kg`], timeout,
         });
-        committingProductId = inserted.insertId;
+        pending = { externalId: String(inserted.insertId), categoryId };
         await connection.commit();
         connection.release();
-        return String(inserted.insertId);
+        return pending;
     } catch (error) {
         connection.destroy();
-        if (committingProductId !== undefined) {
+        if (pending) {
             // A lost response to COMMIT may still leave both the product and its parameters saved.
             const result = await bolmaDatabasePool.execute<RowDataPacket[]>({
                 sql: 'SELECT id FROM products WHERE id = ? AND nr_kat = ?',
-                values: [committingProductId, product.sku], timeout,
+                values: [pending.externalId, product.sku], timeout,
             }).catch(() => undefined);
-            if (result?.[0].length) return String(committingProductId);
+            if (result?.[0].length) return pending;
         }
         throw error;
     }

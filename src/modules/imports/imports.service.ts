@@ -70,7 +70,15 @@ export class ImportsService {
                 progress('loading');
                 await ensureActive();
                 const rows = await readBolmaSourceRows();
-                total = rows.length;
+                const groups = new Map<string | number, typeof rows>();
+                for (const [index, row] of rows.entries()) {
+                    const sku = typeof row.nr_kat === 'string' ? row.nr_kat.trim() : '';
+                    const key = sku || index;
+                    const group = groups.get(key);
+                    if (group) group.push(row);
+                    else groups.set(key, [row]);
+                }
+                total = groups.size;
                 const vehicles = readCatalog();
                 progress('vehicles', 0, vehicles.length);
                 const records = await BolmaVehicleRepository.synchronize(vehicles, userId, ensureActive, (checked) => {
@@ -82,22 +90,14 @@ export class ImportsService {
                 await ensureActive();
                 const dictionaries = await BolmaImportRepository.readDictionaries(vehicles);
                 progress('updating');
-                const latestRecordIndexBySku = new Map<string, number>();
-                for (const [index, row] of rows.entries()) {
-                    const sku = typeof row.nr_kat === 'string' ? row.nr_kat.trim() : '';
-                    if (sku) latestRecordIndexBySku.set(sku, index);
-                }
-                for (const [index, raw] of rows.entries()) {
+                for (const [key, group] of groups) {
                     await ensureActive();
-                    const sku = typeof raw.nr_kat === 'string' ? raw.nr_kat.trim() || null : null;
+                    const sku = typeof key === 'string' ? key : null;
                     let result: ProductImportResult;
                     try {
-                        const latestIndex = sku ? latestRecordIndexBySku.get(sku) : undefined;
-                        if (latestIndex !== undefined && latestIndex !== index) {
-                            result = { status: 'skipped', message: `Powielone SKU. Pominięto starszy rekord; wybrano ID Bolmy ${rows[latestIndex].id}.` };
-                        } else {
-                            result = await BolmaImportRepository.importRecord(parseBolmaProductRow(raw), dictionaries, userId);
-                        }
+                        result = sku
+                            ? await BolmaImportRepository.importRecord(group.map(parseBolmaProductRow), dictionaries, userId)
+                            : { status: 'skipped', message: 'Brak SKU.' };
                     } catch (error) {
                         const conflict = error instanceof Prisma.PrismaClientKnownRequestError
                             && (error.code === 'P2002' || error.code === 'P2034');
@@ -106,7 +106,7 @@ export class ImportsService {
                             : error instanceof Error ? error.message : String(error) };
                     }
                     // A failed report write stops the run; it must never be reported as a rolled-back product.
-                    await report.record({ recordNumber: index + 1, sourceId: raw.id == null ? null : String(raw.id), sku, result });
+                    await report.record({ recordNumber: processed + 1, sourceId: group.map(({ id }) => id).join(', '), sku, result });
                     counts[result.status]++;
                     processed++;
                     if (Date.now() - lastProgressAt >= 200 || processed === total) progress('updating');

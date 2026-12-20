@@ -283,18 +283,18 @@ export class ProductService {
             await ensureActive();
             const primary = product.productFitments?.find(({ isPrimary }) => isPrimary);
             const department = await ProductRepository.findActiveDepartment(product.departmentId);
-            const bolmaProductId = await BolmaService.createProduct(publication, {
+            const bolmaListing = await BolmaService.createProduct(publication, {
                 sku: product.sku, title: product.customName, warehouseLocation: product.warehouseLocation,
                 carModelId: primary?.carModelId, carGenerationId: primary?.carGenerationId,
                 department: department?.shortcut, quantity: product.quantity ?? 0,
             });
             try {
-                return await ProductRepository.create({ ...product, bolmaProductId }, integrations);
+                return await ProductRepository.create(product, integrations, bolmaListing);
             } catch (error) {
                 try {
-                    if (!await ProductRepository.findBolmaProductLink(bolmaProductId)) await BolmaService.deleteProduct(bolmaProductId);
+                    if (!await ProductRepository.findBolmaProductLink(bolmaListing.externalId)) await BolmaService.deleteProduct(bolmaListing.externalId);
                 } catch (cleanupError) {
-                    appWinston.error(`Nie udało się uzgodnić zapisu produktu ${product.sku} z rekordem Bolmy ${bolmaProductId}.`, cleanupError);
+                    appWinston.error(`Nie udało się uzgodnić zapisu produktu ${product.sku} z rekordem Bolmy ${bolmaListing.externalId}.`, cleanupError);
                 }
                 throw error;
             }
@@ -468,19 +468,6 @@ export class ProductService {
         return updates.length ? this.getProduct(existingProduct.id) : updatedProductResponse;
     }
 
-    private static async removeBolmaLink({ id, bolmaProductId }: ProductResponse): Promise<void> {
-        if (!bolmaProductId) return;
-        await BolmaService.deleteProduct(bolmaProductId);
-        const result = await ProductRepository.clearBolmaProductId(id, bolmaProductId);
-        if (result.count) {
-            await createAuditLog({
-                entityName: ENTITIES.PRODUCT, entityId: id, action: ACTIONS.UPDATE, operationStatus: OperationStatus.SUCCESS,
-                comment: 'Usunięto produkt z katalogu Bolmy.',
-                dataBefore: { bolmaProductId }, dataAfter: { bolmaProductId: null },
-            });
-        }
-    }
-
     static async deleteProduct(productId: string, canDeleteExternalListings: boolean): Promise<DeleteProductResponse> {
         if (this.deletingProducts.has(productId)) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Usuwanie tego produktu już trwa.');
@@ -496,7 +483,7 @@ export class ProductService {
     private static async deleteProductFromIntegrations(existingProduct: ProductResponse, canDeleteExternalListings: boolean) {
         const productId = existingProduct.id;
         const listings = existingProduct.externalListings;
-        if ((listings.length || existingProduct.bolmaProductId) && !canDeleteExternalListings) {
+        if ((listings.length || existingProduct.bolmaListings.length) && !canDeleteExternalListings) {
             throw new AppError(ErrorNames.FORBIDDEN, 403, 'Usunięcie produktów i ofert z katalogów zewnętrznych wymaga uprawnień do edycji integracji.');
         }
         if (listings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
@@ -551,7 +538,13 @@ export class ProductService {
             }
         }
 
-        await this.removeBolmaLink(existingProduct);
+        for (const { externalId } of existingProduct.bolmaListings) {
+            await BolmaService.deleteProduct(externalId);
+            await createAuditLog({
+                entityName: ENTITIES.PRODUCT, entityId: productId, action: ACTIONS.UPDATE, operationStatus: OperationStatus.SUCCESS,
+                comment: 'Usunięto wpis z katalogu Bolmy.', dataBefore: { externalId }, dataAfter: null,
+            });
+        }
         return confirmedListings;
     }
 

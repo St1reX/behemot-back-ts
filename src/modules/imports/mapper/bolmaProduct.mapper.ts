@@ -92,9 +92,22 @@ function uniqueMatch<T>(items: T[], label: string): T {
     return items[0];
 }
 
-export function mapBolmaProduct(row: BolmaProductRow, dictionaries: BolmaImportDictionaries) {
+export function mapBolmaProduct(rows: BolmaProductRow[], dictionaries: BolmaImportDictionaries) {
+    // Source rows are ordered by numeric products.id ascending.
+    const row = rows[rows.length - 1];
     const measurements = mapBolmaMeasurements(row.params);
     const warnings = [...measurements.warnings];
+    for (const other of rows.slice(0, -1)) {
+        const previous = mapBolmaMeasurements(other.params);
+        warnings.push(...previous.warnings.map((message) => `ID ${other.id}: ${message}`));
+        const differences = [];
+        if (other.tytul !== row.tytul) differences.push('nazwa');
+        if (other.department_sign !== row.department_sign) differences.push('dział');
+        if (other.pozycja_magazynowa !== row.pozycja_magazynowa) differences.push('lokalizacja');
+        if (previous.data.length !== measurements.data.length) differences.push('długość');
+        if (previous.data.weight !== measurements.data.weight) differences.push('waga');
+        if (differences.length) warnings.push(`ID ${other.id}: różnice względem wybranego ID ${row.id} (${differences.join(', ')}).`);
+    }
     let departmentId: string | null = null;
     let departmentLabel: string | null = null;
     if (row.department_sign) {
@@ -107,8 +120,17 @@ export function mapBolmaProduct(row: BolmaProductRow, dictionaries: BolmaImportD
         warnings.push('Brak działu w źródle.');
     }
 
-    const vehicles = dictionaries.vehicles.filter((vehicle) => row.id_kat && vehicle.sourceIds.includes(row.id_kat));
-    if (!vehicles.length) warnings.push(`Brak mapowania kategorii ${row.id_kat ?? '(brak)'}; produkt bez fitmentu.`);
+    const vehicles: BolmaImportDictionaries['vehicles'] = [];
+    const listings = [...rows].reverse().map(({ id, id_kat }) => {
+        if (!id_kat) throw new Error(`Brak identyfikatora kategorii dla wpisu Bolmy ${id}.`);
+        const matches = dictionaries.vehicles.filter((vehicle) => vehicle.sourceIds.includes(id_kat));
+        if (!matches.length) warnings.push(`ID ${id}: brak mapowania kategorii ${id_kat}. Wpis bez dopasowania.`);
+        const fitmentIndexes = matches.map((vehicle) => {
+            const index = vehicles.indexOf(vehicle);
+            return index < 0 ? vehicles.push(vehicle) - 1 : index;
+        });
+        return { externalId: id, categoryId: id_kat, fitmentIndexes };
+    });
     const productFitments = vehicles.map((vehicle, index) => {
         const brand = uniqueMatch(dictionaries.brands.filter((item) => canonicalBrand(item.name) === vehicle.brand), vehicle.brand);
         const model = vehicle.model === null ? null : uniqueMatch(brand.models.filter((item) =>
@@ -133,6 +155,7 @@ export function mapBolmaProduct(row: BolmaProductRow, dictionaries: BolmaImportD
             departmentId,
             productFitments,
         }),
+        listings,
         warnings,
         departmentLabel,
         fitmentLabels: vehicles.map((vehicle) => [vehicle.brand, vehicle.model,

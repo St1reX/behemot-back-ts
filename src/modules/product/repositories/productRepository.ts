@@ -17,7 +17,13 @@ const productSelect = {
     imagesUrls: true,
     descriptionImagesUrls: true,
     includePhotosInDescription: true,
-    bolmaProductId: true,
+    bolmaListings: {
+        where: { deletedAt: null },
+        select: {
+            id: true, externalId: true, categoryId: true,
+            fitments: { where: { deletedAt: null }, select: { productFitmentId: true } },
+        },
+    },
     price: true,
     quantity: true,
     customName: true,
@@ -193,8 +199,9 @@ export class ProductRepository {
     }
 
     static create(
-        productData: CreateProductDTO & { bolmaProductId?: string },
+        productData: CreateProductDTO,
         integrations: { id: string; channel: MarketplaceIntegrationChannel; settings: MarketplaceListingDraftSettings }[] = [],
+        bolmaListing?: { externalId: string; categoryId: string },
     ) {
         return prisma.$transaction(async (tx) => {
             const { productFitments, ...data } = productData;
@@ -203,19 +210,29 @@ export class ProductRepository {
                 data: { ...data, isLegacy: false, isManagedByBehemot: data.isManagedByBehemot ?? true, contentVersion: PRODUCT_CONTENT_VERSIONS.INITIAL, productFitments: { create: fitments.map(({ id: _id, ...fitment }) => fitment) } },
                 select: productSelect,
             });
+            if (bolmaListing) {
+                const primary = product.productFitments.find((fitment) => fitment.isPrimary);
+                if (!primary) throw new AppError(ErrorNames.CONFLICT, 409, 'Brak głównego dopasowania produktu dla Bolmy.');
+                await tx.productBolmaListing.create({ data: {
+                    ...bolmaListing, productId: product.id,
+                    fitments: { create: { productFitmentId: primary.id } },
+                } });
+            }
             const drafts = product.productFitments.flatMap((fitment) => integrations.map(({ id, channel, settings }) => ({
                 id: randomUUID(), productId: product.id, integrationId: id, channel, productFitmentId: fitment.id, settings,
             })));
-            if (!drafts.length) return { product, drafts };
-            await tx.productExternalListing.createMany({
-                data: drafts.map(({ productFitmentId: _fitmentId, settings, ...draft }) => ({
-                    ...draft, syncStatus: 'PENDING',
-                    marketplaceSnapshot: { draftCreation: { attemptId: draft.id, settings, submissionStarted: false } },
-                })),
-            });
-            await tx.productExternalListingFitment.createMany({
-                data: drafts.map(({ id, productFitmentId }) => ({ externalListingId: id, productFitmentId })),
-            });
+            if (!drafts.length && !bolmaListing) return { product, drafts };
+            if (drafts.length) {
+                await tx.productExternalListing.createMany({
+                    data: drafts.map(({ productFitmentId: _fitmentId, settings, ...draft }) => ({
+                        ...draft, syncStatus: 'PENDING',
+                        marketplaceSnapshot: { draftCreation: { attemptId: draft.id, settings, submissionStarted: false } },
+                    })),
+                });
+                await tx.productExternalListingFitment.createMany({
+                    data: drafts.map(({ id, productFitmentId }) => ({ externalListingId: id, productFitmentId })),
+                });
+            }
             return { product: await tx.product.findUniqueOrThrow({ where: { id: product.id }, select: productSelect }), drafts };
         });
     }
@@ -346,7 +363,13 @@ export class ProductRepository {
                     productFitmentId: { in: removedIds }, deletedAt: null, externalListing: { deletedAt: null },
                 } });
                 if (linked) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie można usunąć dopasowania powiązanego z ofertą zewnętrzną.');
-                await tx.productFitment.updateMany({ where: { id: { in: removedIds } }, data: { deletedAt: new Date(), isPrimary: false } });
+                if (removedIds.length) {
+                    const deletedAt = new Date();
+                    await tx.productBolmaListingFitment.updateMany({
+                        where: { productFitmentId: { in: removedIds }, deletedAt: null }, data: { deletedAt },
+                    });
+                    await tx.productFitment.updateMany({ where: { id: { in: removedIds } }, data: { deletedAt, isPrimary: false } });
+                }
                 // Clear primary flags before changing the primary fitment (partial unique index).
                 await tx.productFitment.updateMany({ where: { productId, deletedAt: null }, data: { isPrimary: false } });
                 // Temporarily retire retained rows to allow exchanging vehicle assignments without collisions.
@@ -397,15 +420,8 @@ export class ProductRepository {
         });
     }
 
-    static clearBolmaProductId(productId: string, bolmaProductId: string) {
-        return prisma.product.updateMany({
-            where: { id: productId, bolmaProductId, deletedAt: null },
-            data: { bolmaProductId: null },
-        });
-    }
-
-    static findBolmaProductLink(bolmaProductId: string) {
-        return prisma.product.findUnique({ where: { bolmaProductId }, select: { id: true } });
+    static findBolmaProductLink(externalId: string) {
+        return prisma.productBolmaListing.findUnique({ where: { externalId }, select: { id: true } });
     }
 
     static softDeleteWithRelations(
@@ -438,6 +454,10 @@ export class ProductRepository {
                     where: { id: { in: listingIds }, deletedAt: null }, data: { deletedAt },
                 });
             }
+            await tx.productBolmaListingFitment.updateMany({
+                where: { bolmaListing: { productId }, deletedAt: null }, data: { deletedAt },
+            });
+            await tx.productBolmaListing.updateMany({ where: { productId, deletedAt: null }, data: { deletedAt } });
             const fitments = await tx.productFitment.findMany({ where: { productId, deletedAt: null } });
             const crossReferences = await tx.productCrossReference.findMany({ where: { productId, deletedAt: null } });
             await tx.productFitment.updateMany({
@@ -465,7 +485,6 @@ export class ProductRepository {
                 },
                 data: {
                     deletedAt,
-                    bolmaProductId: null,
                 },
             });
             return { fitments, crossReferences };

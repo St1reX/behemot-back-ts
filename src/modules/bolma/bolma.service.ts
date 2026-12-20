@@ -52,7 +52,7 @@ export class BolmaService {
         return { categories, branches, matchedCategoryId: matches.length === 1 ? matches[0] : null };
     }
 
-    static async createProduct(publication: BolmaPublicationDTO, product: BolmaProductInput): Promise<string> {
+    static async createProduct(publication: BolmaPublicationDTO, product: BolmaProductInput) {
         const title = product.title?.trim();
         if (!product.carModelId || !title) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Do dodania produktu do Bolmy podaj nazwę produktu i główny model pojazdu.');

@@ -116,7 +116,9 @@ export class ProductFitmentRepository {
             } });
             if (linked) throw new AppError(ErrorNames.CONFLICT, 409, 'Dopasowanie jest powiązane z ofertą zewnętrzną.');
             await tx.product.updateMany({ where: { id: fitment.productId, deletedAt: null }, data: { contentVersion: { increment: 1 } } });
-            return tx.productFitment.update({ where: { id: productFitmentId, deletedAt: null }, data: { deletedAt: new Date() } });
+            const deletedAt = new Date();
+            await tx.productBolmaListingFitment.updateMany({ where: { productFitmentId, deletedAt: null }, data: { deletedAt } });
+            return tx.productFitment.update({ where: { id: productFitmentId, deletedAt: null }, data: { deletedAt } });
         });
     }
 

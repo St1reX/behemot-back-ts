@@ -48,7 +48,9 @@ const docs = createCrudDocs({
     ...fields,
     ean: { ...fields.ean, nullable: true },
     includePhotosInDescription: { type: 'boolean', nullable: true },
-    bolmaProductId: { ...text, nullable: true, readOnly: true },
+    bolmaListings: { type: 'array', readOnly: true, items: object({
+      id: uuid, externalId: text, categoryId: text, fitmentIds: { type: 'array', items: uuid },
+    }) },
     isLegacy: { type: 'boolean', readOnly: true, description: 'Imported product origin. Retained after panel edits.' },
     contentVersion: { type: 'integer', minimum: 0, readOnly: true },
     priceInListingContent: { type: 'boolean', readOnly: true, description: 'The listing template embeds the price in its title or description.' },

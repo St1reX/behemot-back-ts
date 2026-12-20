@@ -20,6 +20,9 @@ export function mapProductResponse(product: ProductWithListingData): ProductResp
         priceInListingContent: Boolean(product.listingTemplate && [
             product.listingTemplate.titleTemplate, product.listingTemplate.descriptionTemplate,
         ].some((template) => /{{\s*price\s*}}/.test(template))),
+        bolmaListings: product.bolmaListings.map(({ fitments, ...listing }) => ({
+            ...listing, fitmentIds: fitments.map(({ productFitmentId }) => productFitmentId),
+        })),
         externalListings: product.externalListings.map((row) => {
             const { fitments, marketplaceSnapshot, ...listing }: typeof row & { marketplaceSnapshot?: Prisma.JsonValue } = row;
             return {

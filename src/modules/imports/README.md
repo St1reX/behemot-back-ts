@@ -33,13 +33,15 @@ Warianty silnika, nadwozia i wyposażenia pozostają w nazwach modeli. Tylko ide
 
 ## Zasady zapisu produktów
 
-Źródłem są `products` o `status = 1` i parametry `products_2_params` o ID 1, 2, 4. SKU jest przycinane; dla powtórzeń wygrywa rekord o najwyższym numerycznym ID. Starsze rekordy i brak SKU są pomijane.
+Źródłem są `products` o `status = 1` i parametry `products_2_params` o ID 1, 2, 4. Importer grupuje wpisy według przyciętego SKU. Z rekordu o najwyższym numerycznym ID pobiera dane wspólne, a z całej grupy zbiera unikalne dopasowania. Pierwsze dopasowanie z najnowszego rozpoznanego wpisu jest główne. Każdy wpis zachowuje własne ID Bolmy i ID kategorii, także gdy brakuje mapowania pojazdu. Jedna kategoria historyczna może wskazywać kilka pojazdów.
+
+Postęp i raport liczą jeden wynik na SKU. Wiersze bez SKU są pomijane i raportowane osobno. Raport zawiera wszystkie ID źródłowe oraz ostrzeżenia o rozbieżnościach danych wspólnych. Zmiany powiązań istniejącego SKU wymagają weryfikacji i są raportowane jako konflikt.
 
 Nowe produkty mają `isLegacy = true` jako informację o pochodzeniu i importowaną wersję treści. Ręczna edycja zachowuje tę flagę, zwiększając wersję; dzięki istniejącemu wymaganiu wersji 0 kolejne importy nie nadpisują ręcznych zmian. Mapowane są nazwa, długość w cm, waga w kg, lokalizacja, dział i dopasowania do istniejącego katalogu pojazdów. Parametr długości całkowitej ma pierwszeństwo. Nieznany dział/kategoria daje ostrzeżenie; niejednoznaczny słownik lub niepoprawne dane dają błąd rekordu.
 
 Istniejące aktywne legacy o importowanej wersji treści mogą otrzymać wyłącznie pustą nazwę oraz brakującą lub niepoprawną (<= 0) długość/wagę. Produkty ręcznie edytowane w panelu (wersja treści większa od 0), usunięte i niejednoznaczne SKU pozostają bez zmian. Import nie usuwa rekordów, nie zmienia źródła, nie pobiera cen, stanów, zdjęć ani ofert.
 
-Produkt, dopasowania i audyt bieżącego użytkownika zapisują się w jednej transakcji `Serializable`. Cały import nie jest jedną transakcją. Błąd rekordu nie blokuje pozostałych, a przerwanie nie cofa wcześniejszych zapisów. Nie należy równocześnie zmieniać SKU ani słowników w panelu.
+Produkt, dopasowania, wpisy Bolmy, ich powiązania i audyt bieżącego użytkownika zapisują się w jednej transakcji `Serializable`. Cały import nie jest jedną transakcją. Błąd rekordu nie blokuje pozostałych, a przerwanie nie cofa wcześniejszych zapisów. Nie należy równocześnie zmieniać SKU ani słowników w panelu.
 
 ## Raport Bolmy i przerwania
 

@@ -61,7 +61,7 @@ export class ProductImportReport {
         const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ filename: `${path}.part`, useStyles: true });
         workbook.creator = 'Behemot';
         workbook.created = new Date(summary.startedAt);
-        const headers = ['Rekord', source === 'bolma' ? 'ID w Bolmie' : 'ID w Optimie', 'SKU', 'Wynik', 'Komunikat', 'ID produktu', 'Nazwa',
+        const headers = ['Rekord', source === 'bolma' ? 'ID wpisów w Bolmie' : 'ID w Optimie', 'SKU', 'Wynik', 'Komunikat', 'ID produktu', 'Nazwa',
             ...(source === 'bolma'
                 ? ['Długość [cm]', 'Waga [kg]', 'Lokalizacja', 'Dział', 'Dopasowania pojazdów']
                 : [`Cena ${OPTIMA_PRICE.label} [${OPTIMA_PRICE.currency}]`, 'Waga [kg]', 'Długość [cm]', 'Szerokość [cm]', 'Wysokość [cm]']),

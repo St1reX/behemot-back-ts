@@ -15,7 +15,7 @@ export interface ProductResponse {
     imagesUrls: string[];
     descriptionImagesUrls: string[];
     includePhotosInDescription: boolean | null;
-    bolmaProductId: string | null;
+    bolmaListings: { id: string; externalId: string; categoryId: string; fitmentIds: string[] }[];
     price: Prisma.Decimal | null;
     priceInListingContent: boolean;
     quantity: number | null;
