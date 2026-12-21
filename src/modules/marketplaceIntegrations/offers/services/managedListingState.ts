@@ -12,14 +12,14 @@ import type { ProductRecord } from '../../../product/types/product.types';
 type Product = Awaited<ReturnType<typeof ProductRepository.findAll>>[number];
 type Listing = Product['externalListings'][number];
 
-export function expectedListingState(product: Product, listing: Listing, includePhotos = false) {
+export function expectedListingState(product: Product, listing: Listing) {
     const fitmentId = listing.fitments[0]?.productFitmentId;
     const productFitments = fitmentId
         ? product.productFitments.filter(({ id }) => id === fitmentId).map((fitment) => ({ ...fitment, isPrimary: true }))
         : product.productFitments;
     const content = mapProductListingContent({ ...product, productFitments });
     const withPhotos = (listing.integration.channel === 'ALLEGRO' || listing.integration.channel === 'ERLI')
-        && (product.includePhotosInDescription ?? includePhotos);
+        && product.includePhotosInDescription === true;
 
     return {
         ...content,

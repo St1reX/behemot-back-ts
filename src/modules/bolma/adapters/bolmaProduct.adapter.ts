@@ -4,7 +4,7 @@ import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { canonicalBrand, normalizeName } from '../vehicleCatalog';
 import { bolmaDatabasePool } from '../config/database';
 import type { BolmaProductInput, BolmaProductListing, BolmaProductVehicle } from '../types/bolma.product.types';
-import type { BolmaProductUpdate, BolmaPublicationDTO } from '../schemas/bolma.schema';
+import type { BolmaProductUpdate } from '../schemas/bolma.schema';
 
 const timeout = env.BOLMA_PRODUCTS_CATALOG_MYSQL_CONNECT_TIMEOUT_MS;
 const categoryPattern = '^(001001|001004)([0-9]{3}){0,2}$';
@@ -132,7 +132,6 @@ async function resolveCategory(connection: PoolConnection, vehicle: BolmaProduct
 export async function createBolmaProducts(
     product: BolmaProductInput & { title: string; department: string },
     vehicles: BolmaProductVehicle[],
-    publication: Pick<BolmaPublicationDTO, 'length' | 'weight'>,
     existing: Pick<BolmaProductListing, 'externalId' | 'categoryId'>[],
 ): Promise<BolmaProductListing[]> {
     const connection = await bolmaDatabasePool.getConnection();
@@ -165,7 +164,7 @@ export async function createBolmaProducts(
             });
             await connection.execute({
                 sql: 'INSERT INTO products_2_params (product_id, param_id, value) VALUES (?, 1, ?), (?, 2, ?)',
-                values: [inserted.insertId, `${publication.length} cm`, inserted.insertId, `${publication.weight} kg`], timeout,
+                values: [inserted.insertId, `${product.length} cm`, inserted.insertId, `${product.weight} kg`], timeout,
             });
             listings.push({
                 externalId: String(inserted.insertId), categoryId,

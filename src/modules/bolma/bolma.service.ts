@@ -74,7 +74,7 @@ export class BolmaService {
             return { ...fitment, ...vehicle };
         }));
         try {
-            return await createBolmaProducts({ ...product, title, department }, vehicles, publication, existing);
+            return await createBolmaProducts({ ...product, title, department }, vehicles, existing);
         } catch (error) {
             if (error instanceof AppError) throw error;
             appWinston.error(`Nie udało się zapisać produktu ${product.sku} w Bolmie.`, error);

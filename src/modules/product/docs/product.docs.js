@@ -111,7 +111,6 @@ docs.schemas.EmagListingTranslations = object({
   RO: translatedListing, HU: translatedListing, BG: translatedListing,
 });
 const listingCreation = object({
-  includePhotosInDescription: { type: 'boolean', deprecated: true },
   integrations: { type: 'array', minItems: 1, items: draftSettings },
   emagTranslations: { type: 'array', minItems: 1, items: object({
     carModelId: uuid, carGenerationId: { ...uuid, nullable: true },
@@ -132,13 +131,12 @@ docs.schemas.ProductCreateInput = {
           object({ action: { ...text, enum: ['create'] }, branchId: { ...text, enum: ['001001', '001004'] } }),
         ] },
       }) },
-      length: dimension, weight,
     }),
     quantity: { type: 'integer', minimum: 0, maximum: 2147483647 },
     listingCreation,
   },
 };
-docs.paths['/product'].post.description = 'Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Selected accounts must have their required publication defaults configured. Supply shippingRateId for each account with requiresListingShippingRate. Saves the local product and queues one inactive listing draft per integration and fitment. Optional bolmaPublication requires INTEGRATION:UPDATE and creates one Bolma entry per product fitment. All fitments must be supplied with distinct categories. Length in cm and weight in kg are shared.';
+docs.paths['/product'].post.description = 'Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Selected accounts must have their required publication defaults configured. Supply shippingRateId for each account with requiresListingShippingRate. Saves the local product and queues one inactive listing draft per integration and fitment. Optional bolmaPublication requires INTEGRATION:UPDATE and creates one Bolma entry per product fitment. All fitments must be supplied with distinct categories. All entries use the product length in cm and weight in kg.';
 docs.paths['/product'].post.responses[502] = response('Bolma catalogue write failed.', ref('ErrorResponse'));
 docs.paths['/product'].post.requestBody = { required: true, content: {
   ...json(ref('ProductCreateInput')),
@@ -149,10 +147,7 @@ docs.paths['/product'].post.requestBody = { required: true, content: {
 } };
 docs.schemas.ProductInput.properties.includePhotosInDescription = docs.schemas.ProductCreateInput.properties.includePhotosInDescription;
 docs.schemas.ProductInput.properties.bolmaPublication = docs.schemas.ProductCreateInput.properties.bolmaPublication;
-docs.schemas.ProductInput.properties.listingCreation = {
-  type: 'object', required: ['integrations'],
-  properties: { integrations: listingCreation.properties.integrations, emagTranslations: listingCreation.properties.emagTranslations },
-};
+docs.schemas.ProductInput.properties.listingCreation = listingCreation;
 docs.schemas.ProductInput.properties.listingChanges = {
   type: 'array', description: 'One change per linked offer. Use the channel-specific parameter format of the listing editor.',
   items: object({

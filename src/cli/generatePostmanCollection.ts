@@ -168,13 +168,6 @@ const requestBodies: Record<string, ModuleRequestBodies> = {
             producerId: '{{producerId}}',
         },
     },
-    productFitment: {
-        default: {
-            productId: '{{productId}}',
-            carGenerationId: '{{carGenerationId}}',
-            isPrimary: false,
-        },
-    },
     productCrossReference: {
         default: {
             productId: '{{productId}}',
@@ -219,7 +212,6 @@ const collectionVariables: PostmanVariable[] = [
     { key: 'carGenerationId', value: '' },
     { key: 'productListingTemplateId', value: '' },
     { key: 'productId', value: '' },
-    { key: 'productFitmentId', value: '' },
     { key: 'productCrossReferenceId', value: '' },
     { key: 'verificationToken', value: '' },
     { key: 'roleId', value: '' },
@@ -238,7 +230,6 @@ const createdResourceIdVariables: Record<string, string> = {
     carGeneration: 'carGenerationId',
     productListingTemplate: 'productListingTemplateId',
     product: 'productId',
-    productFitment: 'productFitmentId',
     productCrossReference: 'productCrossReferenceId',
     role: 'roleId',
     user: 'userId',

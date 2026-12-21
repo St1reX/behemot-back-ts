@@ -6,7 +6,7 @@ import type { PendingListingUpdate, ProductDraftIntegration, ProductListingUpdat
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { ProductListingTemplateRepository } from '../../productListingTemplate/repositories/productListingTemplateRepository';
-import { validateProductFitments } from '../../productFitment/validateProductFitments';
+import { validateProductFitments } from './validateProductFitments';
 import { prisma } from '../../../config/database';
 import type { CreateProductDTO, UpdateProductDetailsDTO, UpdateProductDTO } from '../types/product.request.types';
 import { ProductListingRepository } from './productListingRepository';

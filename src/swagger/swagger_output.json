@@ -68,10 +68,6 @@
       "description": "PRODUCT_CROSS_REFERENCE management. The product/contractor/SKU combination and each non-null contractor EAN must be available among non-deleted cross-references."
     },
     {
-      "name": "Product fitments",
-      "description": "PRODUCT_FITMENT management. A product can have at most one primary fitment and one fitment for a given brand/model/generation combination. Supply at least one vehicle ID; parent IDs are normalized and validated. A fitment cannot be moved to another product."
-    },
-    {
       "name": "Product listing templates",
       "description": "PRODUCT_LISTING_TEMPLATE management. Name is trimmed and must be available among non-deleted templates. All template fields must contain text. Unknown or malformed placeholders are rejected. Rich text is sanitized before saving."
     },
@@ -10796,7 +10792,7 @@
             }
           }
         },
-        "description": "Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Selected accounts must have their required publication defaults configured. Supply shippingRateId for each account with requiresListingShippingRate. Saves the local product and queues one inactive listing draft per integration and fitment. Optional bolmaPublication requires INTEGRATION:UPDATE and creates one Bolma entry per product fitment. All fitments must be supplied with distinct categories. Length in cm and weight in kg are shared."
+        "description": "Optional listingCreation requires INTEGRATION:UPDATE, product quantity and at least one fitment. Selected accounts must have their required publication defaults configured. Supply shippingRateId for each account with requiresListingShippingRate. Saves the local product and queues one inactive listing draft per integration and fitment. Optional bolmaPublication requires INTEGRATION:UPDATE and creates one Bolma entry per product fitment. All fitments must be supplied with distinct categories. All entries use the product length in cm and weight in kg."
       }
     },
     "/product/{id}": {
@@ -12899,603 +12895,6 @@
           }
         ],
         "description": "",
-        "responses": {
-          "200": {
-            "description": "Record deleted.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MessageResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed JSON body.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Insufficient privileges.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource or related record not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Duplicate data or a relationship prevents this operation.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid request data.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/product-fitment": {
-      "get": {
-        "tags": [
-          "Product fitments"
-        ],
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
-        "summary": "List records (PRODUCT_FITMENT:READ)",
-        "responses": {
-          "200": {
-            "description": "Non-deleted records.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ProductFitment"
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed JSON body.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Insufficient privileges.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Product fitments"
-        ],
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
-        "summary": "Create a record (PRODUCT_FITMENT:CREATE)",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProductFitmentInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Record created.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProductFitment"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed JSON body.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Insufficient privileges.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource or related record not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Duplicate data or a relationship prevents this operation.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid request data.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/product-fitment/{id}": {
-      "get": {
-        "tags": [
-          "Product fitments"
-        ],
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
-        "summary": "Get a record (PRODUCT_FITMENT:READ)",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Record details.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProductFitment"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed JSON body.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Insufficient privileges.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource or related record not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Duplicate data or a relationship prevents this operation.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid request data.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "Product fitments"
-        ],
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
-        "summary": "Update a record (PRODUCT_FITMENT:UPDATE)",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "description": "All input fields are required, including nullable fields. A product can have at most one primary fitment and one fitment for a given brand/model/generation combination. Supply at least one vehicle ID; parent IDs are normalized and validated. A fitment cannot be moved to another product.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProductFitmentInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Record updated.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProductFitment"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed JSON body.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Insufficient privileges.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource or related record not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Duplicate data or a relationship prevents this operation.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid request data.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Product fitments"
-        ],
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
-        "summary": "Soft delete a record (PRODUCT_FITMENT:DELETE)",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "description": "Primary fitments and fitments linked to active external listings cannot be deleted directly.",
         "responses": {
           "200": {
             "description": "Record deleted.",
@@ -21361,6 +20760,192 @@
             },
             "description": "Optional full replacement of fitments, saved atomically with the product. Keep IDs of existing fitments. A non-empty list must have exactly one primary fitment."
           },
+          "includePhotosInDescription": {
+            "type": "boolean",
+            "description": "Include product photos in Allegro and ERLI listing descriptions."
+          },
+          "bolmaPublication": {
+            "type": "object",
+            "properties": {
+              "fitments": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "carModelId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "carGenerationId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "category": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "action": {
+                              "type": "string",
+                              "enum": [
+                                "select"
+                              ]
+                            },
+                            "categoryId": {
+                              "type": "string",
+                              "pattern": "^(001001|001004)[0-9]{6}$"
+                            }
+                          },
+                          "required": [
+                            "action",
+                            "categoryId"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "action": {
+                              "type": "string",
+                              "enum": [
+                                "create"
+                              ]
+                            },
+                            "branchId": {
+                              "type": "string",
+                              "enum": [
+                                "001001",
+                                "001004"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "action",
+                            "branchId"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "carModelId",
+                    "carGenerationId",
+                    "category"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "fitments"
+            ]
+          },
+          "listingCreation": {
+            "type": "object",
+            "properties": {
+              "integrations": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "integrationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "categoryId": {
+                      "type": "string"
+                    },
+                    "shippingRateId": {
+                      "type": "string"
+                    },
+                    "parameters": {
+                      "type": "array",
+                      "maxItems": 500,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "object",
+                            "properties": {
+                              "values": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "valuesIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "rangeValue": {
+                                "type": "object",
+                                "properties": {
+                                  "from": {
+                                    "type": "string"
+                                  },
+                                  "to": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "from",
+                                  "to"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "value"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "integrationId",
+                    "categoryId",
+                    "parameters"
+                  ]
+                }
+              },
+              "emagTranslations": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "carModelId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "carGenerationId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "translations": {
+                      "$ref": "#/components/schemas/EmagListingTranslations"
+                    }
+                  },
+                  "required": [
+                    "carModelId",
+                    "carGenerationId",
+                    "translations"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "integrations"
+            ]
+          },
           "listingChanges": {
             "type": "array",
             "description": "One change per linked offer. Use the channel-specific parameter format of the listing editor.",
@@ -21717,26 +21302,10 @@
                     "category"
                   ]
                 }
-              },
-              "length": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 9999.99,
-                "multipleOf": 0.01,
-                "exclusiveMinimum": true
-              },
-              "weight": {
-                "type": "number",
-                "minimum": 0,
-                "exclusiveMinimum": true,
-                "maximum": 9999.999,
-                "multipleOf": 0.001
               }
             },
             "required": [
-              "fitments",
-              "length",
-              "weight"
+              "fitments"
             ]
           },
           "quantity": {
@@ -21747,10 +21316,6 @@
           "listingCreation": {
             "type": "object",
             "properties": {
-              "includePhotosInDescription": {
-                "type": "boolean",
-                "deprecated": true
-              },
               "integrations": {
                 "type": "array",
                 "minItems": 1,
@@ -22195,190 +21760,6 @@
           "contractorId",
           "contractorSku",
           "contractorEan"
-        ]
-      },
-      "ProductFitment": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "product": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "sku": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "sku"
-            ]
-          },
-          "carBrand": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "name"
-            ],
-            "nullable": true
-          },
-          "carModel": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "name": {
-                "type": "string"
-              },
-              "carBrand": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "carBrand"
-            ],
-            "nullable": true
-          },
-          "carGeneration": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "startProduction": {
-                "type": "integer"
-              },
-              "endProduction": {
-                "type": "integer",
-                "nullable": true
-              },
-              "carModel": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "carBrand": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string",
-                        "format": "uuid"
-                      },
-                      "name": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "name"
-                    ]
-                  }
-                },
-                "required": [
-                  "id",
-                  "name",
-                  "carBrand"
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "startProduction",
-              "endProduction",
-              "carModel"
-            ],
-            "nullable": true
-          },
-          "isPrimary": {
-            "type": "boolean"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "product",
-          "carBrand",
-          "carModel",
-          "carGeneration",
-          "isPrimary",
-          "createdAt",
-          "updatedAt"
-        ]
-      },
-      "ProductFitmentInput": {
-        "type": "object",
-        "properties": {
-          "productId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "carBrandId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
-          },
-          "carModelId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
-          },
-          "carGenerationId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
-          },
-          "isPrimary": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "productId",
-          "isPrimary"
         ]
       },
       "ProductListingTemplate": {

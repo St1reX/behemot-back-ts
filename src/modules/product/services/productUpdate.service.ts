@@ -144,7 +144,7 @@ export class ProductUpdateService {
     ): Promise<ProductResponse> {
         const existingProduct = mapProductResponse(before);
         const bolmaUpdate = await ProductBolmaService.prepareUpdate(existingProduct, data, {
-            userId, publication: bolma?.publication,
+            userId,
             pendingUpdate: options.failedListings ? before.bolmaPendingUpdate : undefined,
         });
         const save = (bolmaListings?: BolmaProductListing[]) => ProductRepository.update(

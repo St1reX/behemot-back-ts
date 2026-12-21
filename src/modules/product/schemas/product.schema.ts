@@ -2,10 +2,17 @@ import { z } from 'zod';
 import { UuidSchema } from '../../../shared/schema/commonSchema';
 import { decimalSchema, dimensionSchema, weightSchema } from '../../../shared/schema/productMeasurements.schema';
 import { ProductSide } from '@prisma/client';
-import { ProductFitmentFieldsSchema } from '../../productFitment/schemas/productFitment.schema';
 import { EmagListingTranslationsSchema } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 import { MarketplaceListingDraftSettingsSchema, MarketplaceListingUpdateSchema } from '../../marketplaceIntegrations/offers/schemas/offersUpdate.schema';
 import { BolmaPublicationSchema } from '../../bolma/schemas/bolma.schema';
+
+export const ProductFitmentFieldsSchema = z.object({
+    id: UuidSchema.optional(),
+    carBrandId: UuidSchema.nullable().default(null),
+    carModelId: UuidSchema.nullable().default(null),
+    carGenerationId: UuidSchema.nullable().default(null),
+    isPrimary: z.boolean(),
+});
 
 const imageUrlSchema = z.string().url().refine((url) => /^https?:\/\//i.test(url), 'Użyj adresu HTTP lub HTTPS.');
 
@@ -66,7 +73,6 @@ export const PreviewProductListingSchema = CreateProductSchema.pick({
 export const UpdateProductSchema = CreateProductSchema.omit({ quantity: true });
 
 const ProductListingCreationSchema = z.object({
-    includePhotosInDescription: z.boolean().optional(),
     emagTranslations: z.array(PreviewProductListingSchema.pick({ carModelId: true, carGenerationId: true }).extend({
         translations: EmagListingTranslationsSchema,
     }).strict()).min(1).optional(),
@@ -122,7 +128,7 @@ const listingChanges = z.array(z.object({
 
 export const UpdateProductRequestSchema = z.preprocess(parseProductBody, UpdateProductSchema.extend({
     listingChanges: listingChanges.optional(),
-    listingCreation: ProductListingCreationSchema.omit({ includePhotosInDescription: true }).optional(),
+    listingCreation: ProductListingCreationSchema.optional(),
     bolmaPublication: BolmaPublicationSchema.optional(),
 }));
 

@@ -2,6 +2,8 @@ import type { BolmaPublicationDTO } from '../schemas/bolma.schema';
 
 export interface BolmaProductInput {
     sku: string;
+    length: number;
+    weight: number;
     title: string | null;
     warehouseLocation: string;
     department?: string;

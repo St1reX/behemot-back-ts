@@ -30,7 +30,7 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
             throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono dopasowania szkicu.');
         }
         const { title, description, listingContentError, sku, ean, grossPrice, quantity, producer, weight, images, descriptionImages } =
-            expectedListingState(product, listing, job.data.includePhotosInDescription);
+            expectedListingState(product, listing);
         if (!title || !description || !grossPrice || Number(grossPrice) <= 0 || quantity === null || !producer || !images.length) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422,
                 listingContentError ?? 'Uzupełnij tytuł, opis, cenę, stan, producenta i zdjęcia produktu.');

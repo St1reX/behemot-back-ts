@@ -29,8 +29,6 @@ export const BolmaPublicationSchema = z.object({
             }
         });
     }),
-    length: dimensionSchema,
-    weight: weightSchema,
 }).strict();
 
 export type BolmaPublicationDTO = z.infer<typeof BolmaPublicationSchema>;

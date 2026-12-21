@@ -2,6 +2,7 @@ import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { appWinston } from '../../../config/logger/appWinston';
 import { createAuditLog } from '../../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../../shared/constants/actions';
+import { dimensionSchema, weightSchema } from '../../../shared/schema/productMeasurements.schema';
 import { ENTITIES } from '../../../shared/constants/entities';
 import { BolmaService } from '../../bolma/bolma.service';
 import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
@@ -38,6 +39,7 @@ export class ProductBolmaService {
             const department = await ProductRepository.findActiveDepartment(product.departmentId);
             const bolmaListings = await BolmaService.createProducts(publication, {
                 sku: product.sku, title: product.customName, warehouseLocation: product.warehouseLocation,
+                length: product.length, weight: product.weight,
                 department: department?.shortcut, grossPrice: product.price, quantity: product.quantity ?? 0,
             }, existing);
             try {
@@ -58,9 +60,8 @@ export class ProductBolmaService {
     static async prepareUpdate(
         existingProduct: ProductResponse,
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
-        { userId, publication, pendingUpdate }: {
+        { userId, pendingUpdate }: {
             userId?: string;
-            publication?: BolmaPublicationDTO;
             pendingUpdate?: ProductRecord['bolmaPendingUpdate'];
         },
     ): Promise<BolmaProductUpdate | undefined> {
@@ -81,7 +82,7 @@ export class ProductBolmaService {
             changes.department = data.departmentId ? (await ProductRepository.findActiveDepartment(data.departmentId))?.shortcut ?? null : null;
         }
         for (const field of ['length', 'weight'] as const) {
-            if (data[field] !== undefined && data[field] !== existingProduct[field]?.toNumber()) changes[field] = publication?.[field] ?? data[field];
+            if (data[field] !== undefined && data[field] !== existingProduct[field]?.toNumber()) changes[field] = data[field];
         }
         if (!Object.keys(changes).length) return;
         if (!userId) throw new AppError(ErrorNames.FORBIDDEN, 403, 'Zmiana danych Bolmy wymaga uprawnień do edycji integracji.');
@@ -98,13 +99,15 @@ export class ProductBolmaService {
     }
 
     static async syncListings(
-        product: Pick<ProductResponse, 'id' | 'sku' | 'updatedAt'> & { bolmaListings: { externalId: string }[] },
+        product: Pick<ProductResponse, 'id' | 'sku' | 'updatedAt' | 'length' | 'weight'> & { bolmaListings: { externalId: string }[] },
         changes: unknown, userId?: string,
     ) {
         const ids = product.bolmaListings.map(({ externalId }) => externalId);
         let message: string | null = null;
         try {
             const update = BolmaProductUpdateSchema.parse(changes);
+            if (update.length !== undefined) update.length = dimensionSchema.parse(product.length?.toNumber());
+            if (update.weight !== undefined) update.weight = weightSchema.parse(product.weight?.toNumber());
             await BolmaService.updateProducts(ids, product.sku, update);
         } catch (error) {
             appWinston.error(`Nie udało się zaktualizować wpisów Bolmy dla produktu ${product.id}.`, error);

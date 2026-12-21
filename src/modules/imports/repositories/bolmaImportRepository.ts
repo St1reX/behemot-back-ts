@@ -5,7 +5,7 @@ import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import { PRODUCT_CONTENT_VERSIONS } from '../../product/constants/productVersions';
 import { ImportProductSchema } from '../../product/schemas/product.schema';
-import { validateProductFitments } from '../../productFitment/validateProductFitments';
+import { validateProductFitments } from '../../product/repositories/validateProductFitments';
 import { BolmaProductRow, BolmaImportDictionaries, mapBolmaProduct, mapBolmaMeasurements } from '../mapper/bolmaProduct.mapper';
 import type { ProductImportResult } from '../types/imports.types';
 import type { SeedVehicle } from '../../bolma/vehicleCatalog';

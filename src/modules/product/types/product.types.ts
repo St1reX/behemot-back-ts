@@ -51,7 +51,6 @@ export interface ProductListingDraftJobData {
     fitmentId: string;
     requestedByUserId?: string;
     settings: MarketplaceListingDraftSettings;
-    includePhotosInDescription?: boolean;
     emagTranslations?: Partial<EmagListingTranslations>;
     submissionStarted?: boolean;
     submissionAccepted?: boolean;

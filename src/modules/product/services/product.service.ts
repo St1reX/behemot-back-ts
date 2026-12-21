@@ -65,7 +65,6 @@ export class ProductService {
         const uploaded = await storeProductImages(files, productData.sku);
         const data = {
             ...productData,
-            includePhotosInDescription: productData.includePhotosInDescription ?? listingCreation?.includePhotosInDescription,
             imagesUrls: [...productData.imagesUrls, ...uploaded.imagesUrls],
             descriptionImagesUrls: [...productData.descriptionImagesUrls, ...uploaded.descriptionImagesUrls],
         };

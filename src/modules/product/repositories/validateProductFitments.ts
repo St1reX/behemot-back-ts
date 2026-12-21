@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { AppError, ErrorNames } from '../../errors/errorHandler';
-import { ProductFitmentFieldsSchema } from './schemas/productFitment.schema';
+import { AppError, ErrorNames } from '../../../errors/errorHandler';
+import { ProductFitmentFieldsSchema } from '../schemas/product.schema';
 
 type FitmentInput = z.infer<typeof ProductFitmentFieldsSchema>;
 
