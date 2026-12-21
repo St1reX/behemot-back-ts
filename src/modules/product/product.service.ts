@@ -118,15 +118,14 @@ export class ProductService {
         if (!integration) throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Konto jest wyłączone lub nie obsługuje tworzenia szkiców.');
         this.validateListingDraftSettings(integration, settings);
         if (input.price !== undefined && !product.price?.eq(input.price)) {
-            const existing = mapProductResponse(product);
-            const updates = await this.prepareListingUpdates(existing, input.price, [], userId);
+            const updates = await this.prepareListingUpdates(product, input.price, [], userId);
             await this.saveProductUpdate(product, { price: input.price }, { userId, updates, conflictId: listingId });
         }
-        const reserved = await ProductRepository.reserveListingDraftRetry(productId, settings, {
-            listingId, submissionStarted: draft.submissionStarted, submittedSku: draft.submittedSku, updatedAt: draft.updatedAt,
+        const reserved = await ProductRepository.reserveListingDraftRetry(productId, {
+            listingId, settings, submissionStarted: draft.submissionStarted, submittedSku: draft.submittedSku, updatedAt: draft.updatedAt,
         });
         await this.enqueueReservedListingDrafts([{
-            ...reserved, productId, settings, requestedByUserId: userId, submissionStarted: draft.submissionStarted,
+            ...reserved, requestedByUserId: userId,
             confirmMissingAllegroDraft: listing.channel === 'ALLEGRO' && input.confirmMissingAllegroDraft,
         }]);
         return this.getProduct(productId);
@@ -383,7 +382,7 @@ export class ProductService {
         });
     }
 
-    private static ensureProductEditable(product: ProductResponse, changes: UpdateProductDTO | UpdateProductDetailsDTO) {
+    private static ensureProductEditable(product: ProductResponse, changes: UpdateProductDTO | UpdateProductDetailsDTO, retryFailures = false) {
         if (product.deletionStatus) throw new AppError(ErrorNames.CONFLICT, 409, 'Rozpoczęto usuwanie produktu. Edycja jest zablokowana.');
         if (product.isLegacy || !product.isManagedByBehemot) return;
         if (changes.ean !== undefined && changes.ean !== product.ean) {
@@ -392,11 +391,8 @@ export class ProductService {
         if (product.bolmaSyncStatus === 'PENDING' || product.externalListings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Poczekaj na zakończenie synchronizacji ofert przed edycją produktu.');
         }
-        if (product.bolmaSyncStatus === 'FAILED') {
-            throw new AppError(ErrorNames.CONFLICT, 409, 'Przed edycją produktu ponów aktualizację wpisów Bolmy.');
-        }
-        if (product.externalListings.some(({ syncStatus }) => syncStatus === 'FAILED')) {
-            throw new AppError(ErrorNames.CONFLICT, 409, 'Przed edycją produktu rozwiąż konflikty na wszystkich ofertach.');
+        if (!retryFailures && (product.bolmaSyncStatus === 'FAILED' || product.externalListings.some(({ syncStatus }) => syncStatus === 'FAILED'))) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Użyj pełnej edycji produktu z uprawnieniami do integracji, aby ponowić nieudane operacje.');
         }
     }
 
@@ -408,7 +404,7 @@ export class ProductService {
     ): Promise<ProductResponse> {
         const record = await this.getProductRecord(productId);
         const existingProduct = mapProductResponse(record);
-        this.ensureProductEditable(existingProduct, productData);
+        this.ensureProductEditable(existingProduct, productData, Boolean(userId));
         const managed = !existingProduct.isLegacy && existingProduct.isManagedByBehemot;
         const added = managed ? productData.productFitments?.filter(({ id }) => !id) ?? [] : [];
         if ((added.length || listingCreation || bolmaPublication) && (!managed || !userId)) {
@@ -434,7 +430,19 @@ export class ProductService {
         await this.ensureProductRelationsExist(productData);
         await this.ensureProductDataIsAvailable(productData, productId);
 
-        const updates = await this.prepareListingUpdates(existingProduct, productData.price, listingChanges, userId);
+        const failed = managed ? record.externalListings.filter(({ syncStatus }) => syncStatus === 'FAILED') : [];
+        const draftRetries: ProductUpdateOptions['draftRetries'] = [];
+        for (const listing of failed) {
+            if (listing.externalId || !listing.integration.isEnabled || listing.fitments.length !== 1) continue;
+            const draft = ProductListingDraftSnapshotSchema.safeParse(listing.marketplaceSnapshot).data?.draftCreation
+                ?? await this.readListingDraftSettings(productId, listing.id);
+            if (!draft.settings || draft.settings.integrationId !== listing.integrationId) continue;
+            draftRetries.push({
+                listingId: listing.id, updatedAt: listing.updatedAt, settings: draft.settings,
+                submissionStarted: draft.submissionStarted, submittedSku: draft.submittedSku,
+            });
+        }
+        const updates = await this.prepareListingUpdates(record, productData.price, listingChanges, userId, { retryFailures: failed.length > 0 });
         const uploaded = await storeProductImages(files, productData.sku);
         const { productFitments, ...data } = productData;
         return this.saveProductUpdate(record, {
@@ -442,6 +450,7 @@ export class ProductService {
             imagesUrls: [...productData.imagesUrls, ...uploaded.imagesUrls],
             descriptionImagesUrls: [...productData.descriptionImagesUrls, ...uploaded.descriptionImagesUrls],
         }, {
+            failedListings: new Map(failed.map(({ id, updatedAt }) => [id, updatedAt])), draftRetries,
             userId, productFitments, updates, integrations, emagTranslations: listingCreation?.emagTranslations,
             bolma: bolmaPublication && { publication: bolmaPublication, product: { ...productData, quantity: existingProduct.quantity ?? 0 } },
         });
@@ -462,13 +471,14 @@ export class ProductService {
     }
 
     private static async prepareListingUpdates(
-        product: ProductResponse, price: number, changes: ProductListingChanges, userId?: string, retryPriceId?: string,
+        product: DraftProduct, price: number, changes: ProductListingChanges, userId?: string,
+        { retryFailures, retryPriceId }: { retryFailures?: boolean; retryPriceId?: string } = {},
     ) {
         const managed = !product.isLegacy && product.isManagedByBehemot;
         const linked = product.externalListings.filter(({ externalId }) => externalId);
         const priceChanged = managed && linked.length > 0 && !product.price?.eq(price);
         const updates = new Map<string, ProductListingUpdate['input']>();
-        if (!priceChanged && !changes.length && !retryPriceId) return updates;
+        if (!priceChanged && !changes.length && !retryPriceId && !retryFailures) return updates;
         if (!managed || !userId) throw new AppError(ErrorNames.FORBIDDEN, 403, 'Edycja ofert wymaga uprawnień do aktualizacji integracji.');
         if (priceChanged && price <= 0) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Cena oferty musi być dodatnia.');
         if (priceChanged && product.externalListings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
@@ -478,20 +488,29 @@ export class ProductService {
         for (const listing of linked) {
             const { id, channel, integrationId, integration } = listing;
             const change = inputs.get(id);
-            if (!priceChanged && !change && id !== retryPriceId) continue;
+            const retry = retryFailures && listing.syncStatus === 'FAILED' && integration.isEnabled && channel !== 'PRESTASHOP';
+            if (!retry && !priceChanged && !change && id !== retryPriceId) continue;
             inputs.delete(id);
             if (!integration.isEnabled || channel === 'PRESTASHOP' || listing.syncStatus === 'PENDING'
                 || (change && !(channel === 'ALLEGRO' && change.allegro || channel === 'ERLI' && change.erli || channel === 'EMAG' && change.emag))) {
                 throw new AppError(ErrorNames.CONFLICT, 409, `Nie można teraz edytować oferty na koncie ${integration.name}.`);
             }
             let pendingInput: ProductListingUpdate['input'] | undefined;
-            if (listing.canRetryUpdate) {
-                const previous = await ProductRepository.findListingUpdate(product.id, id);
-                const snapshot = ProductListingUpdateSnapshotSchema.safeParse(previous?.marketplaceSnapshot);
+            const saved = listing.marketplaceSnapshot;
+            if (listing.syncStatus === 'FAILED' && saved && typeof saved === 'object' && 'pendingUpdate' in saved) {
+                const snapshot = ProductListingUpdateSnapshotSchema.safeParse(saved);
                 if (!snapshot.success) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się odczytać poprzedniej aktualizacji. Odśwież produkt.');
                 pendingInput = snapshot.data.pendingUpdate.input;
             }
             const input = pendingInput && change ? mergeListingUpdate(pendingInput, change) : change ?? pendingInput;
+            if (retry && !change) {
+                // Retry in the worker so an unavailable account cannot stop updates on other accounts.
+                const resendPrice = priceChanged || input?.grossPrice !== undefined;
+                if (input || resendPrice || listing.lastSyncedContentVersion === null) {
+                    updates.set(id, { ...input, ...(resendPrice && { grossPrice: price.toFixed(2) }) });
+                }
+                continue;
+            }
             const options = await MarketplaceOffersService.getListingEditOptions(integrationId, id);
             const grossPrice = this.listingPriceUpdate(options, price, integration.name, priceChanged, id === retryPriceId || pendingInput?.grossPrice !== undefined);
             if (!grossPrice && !input) continue;
@@ -523,15 +542,14 @@ export class ProductService {
     static async retryListingUpdate(productId: string, listingId: string, userId: string, correction: RetryProductListingUpdateDTO) {
         if (correction.price !== undefined || correction.input) {
             const record = await this.getProductRecord(productId);
-            const product = mapProductResponse(record);
-            const target = product.externalListings.find(({ id }) => id === listingId);
-            if (product.isLegacy || !product.isManagedByBehemot || !target?.externalId || target.syncStatus !== 'FAILED') {
+            const target = record.externalListings.find(({ id }) => id === listingId);
+            if (record.isLegacy || !record.isManagedByBehemot || !target?.externalId || target.syncStatus !== 'FAILED') {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta nie ma konfliktu do rozwiązania. Odśwież produkt.');
             }
-            const price = correction.price ?? product.price?.toNumber();
+            const price = correction.price ?? record.price?.toNumber();
             if (!price) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Podaj dodatnią cenę produktu.');
             const changes = correction.input ? [{ listingId, input: correction.input }] : [];
-            const updates = await this.prepareListingUpdates(product, price, changes, userId, correction.price !== undefined ? listingId : undefined);
+            const updates = await this.prepareListingUpdates(record, price, changes, userId, { retryPriceId: correction.price !== undefined ? listingId : undefined });
             return this.saveProductUpdate(record, { price }, { userId, updates, conflictId: listingId });
         }
         const listing = await ProductRepository.findListingUpdate(productId, listingId);
@@ -623,6 +641,11 @@ export class ProductService {
         let bolmaUpdate: BolmaProductUpdate | undefined;
         if (!existingProduct.isLegacy && existingProduct.isManagedByBehemot && existingProduct.bolmaListings.length) {
             const changes: { [K in keyof BolmaProductUpdate]?: BolmaProductUpdate[K] | null } = {};
+            if (options.failedListings && before.bolmaSyncStatus === 'FAILED') {
+                const pending = BolmaProductUpdateSchema.safeParse(before.bolmaPendingUpdate);
+                if (!pending.success) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się odczytać oczekującej aktualizacji Bolmy.');
+                Object.assign(changes, pending.data);
+            }
             if (data.price !== undefined && data.price !== existingProduct.price?.toNumber()) changes.grossPrice = data.price;
             if (data.customName !== undefined && data.customName !== existingProduct.customName) changes.title = data.customName;
             if (data.warehouseLocation !== undefined && data.warehouseLocation !== existingProduct.warehouseLocation) {
@@ -672,13 +695,16 @@ export class ProductService {
         const result = bolma ? await this.withBolmaPublication(bolma.product, bolma.publication, existingProduct.bolmaListings, save) : await save();
         const updatedProduct = result.product;
         if (result.drafts.length) await this.enqueueNewDrafts(result, userId, emagTranslations);
+        if (result.retriedDrafts.length) {
+            await this.enqueueReservedListingDrafts(result.retriedDrafts.map((draft) => ({ ...draft, requestedByUserId: userId })));
+        }
         if (result.updates.length) {
             await this.enqueueListingUpdates(result.updates.map(({ listingId, integrationId, attemptId, requestedByUserId }) => ({
                 productId: updatedProduct.id, listingId, integrationId, attemptId, requestedByUserId, contentVersion: updatedProduct.contentVersion,
             })));
         }
         if (bolmaUpdate) await this.syncBolmaListings(updatedProduct, bolmaUpdate, userId);
-        const updatedProductResponse = result.updates.length || bolmaUpdate || result.drafts.length
+        const updatedProductResponse = result.updates.length || result.retriedDrafts.length || bolmaUpdate || result.drafts.length
             ? await this.getProduct(existingProduct.id) : mapProductResponse(updatedProduct);
 
         await createAuditLog({

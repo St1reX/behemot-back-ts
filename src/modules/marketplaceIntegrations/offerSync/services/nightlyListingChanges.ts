@@ -7,7 +7,7 @@ import type { MarketplaceListingsPage } from '../../offers/types/offers.types';
 import type { MarketplaceListingSnapshot } from '../../offers/mappers/marketplaceListingSnapshot';
 import type { NightlySyncRow } from '../types/nightlySync.types';
 
-type Product = NonNullable<Awaited<ReturnType<typeof ProductRepository.findById>>>;
+type Product = Awaited<ReturnType<typeof ProductRepository.findForNightlyOfferSync>>[number];
 type Listing = Product['externalListings'][number];
 
 export interface NightlyListingObservation {

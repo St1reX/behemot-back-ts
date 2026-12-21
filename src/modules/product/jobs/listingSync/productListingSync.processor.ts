@@ -15,16 +15,18 @@ export async function processProductListingSync(job: Job<ProductListingSyncJobDa
         const { pendingUpdate } = ProductListingUpdateSnapshotSchema.parse(listing.marketplaceSnapshot);
         if (pendingUpdate.contentVersion !== contentVersion || pendingUpdate.attemptId !== job.data.attemptId || listing.integrationId !== integrationId) return;
         const { content, ...input } = pendingUpdate.input;
-        await MarketplaceOffersService.updateListing(integrationId, listingId, requestedByUserId, input, {
-            content,
-            confirmation: job.data.confirmation,
-            waitForConfirmation: async (confirmation, delayMs) => {
-                await job.updateData({ ...job.data, confirmation });
-                const interval = job.attemptsStarted > 20 ? Math.max(delayMs, 30_000) : delayMs;
-                await job.moveToDelayed(Date.now() + interval, token);
-                throw new DelayedError();
-            },
-        });
+        if (content || Object.keys(input).length) {
+            await MarketplaceOffersService.updateListing(integrationId, listingId, requestedByUserId, input, {
+                content,
+                confirmation: job.data.confirmation,
+                waitForConfirmation: async (confirmation, delayMs) => {
+                    await job.updateData({ ...job.data, confirmation });
+                    const interval = job.attemptsStarted > 20 ? Math.max(delayMs, 30_000) : delayMs;
+                    await job.moveToDelayed(Date.now() + interval, token);
+                    throw new DelayedError();
+                },
+            });
+        }
         if (pendingUpdate.verifyDraft) {
             const product = await ProductRepository.findById(productId);
             const draft = product?.externalListings.find(({ id }) => id === listingId);

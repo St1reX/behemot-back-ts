@@ -154,7 +154,7 @@ export const ProductListingUpdateSnapshotSchema = z.object({
     pendingUpdate: z.object({
         attemptId: UuidSchema.optional(), input: ManagedListingUpdateSchema,
         contentVersion: z.number().int(), verifyDraft: z.boolean().optional(),
-    }),
+    }).refine(({ input, verifyDraft }) => verifyDraft || Object.keys(input).length > 0),
 });
 export type PendingListingUpdate = z.infer<typeof ProductListingUpdateSnapshotSchema>['pendingUpdate'];
 

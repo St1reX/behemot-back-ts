@@ -167,6 +167,7 @@ docs.schemas.ProductInput.properties.listingChanges = {
 };
 docs.paths['/product/{id}'].put.description = 'Managed non-legacy products keep their SKU and stock. Price changes require PLN pricing. Rendered titles and descriptions are recalculated per fitment, including embedded prices. Changes to content, images, price or listing settings on linked offers require INTEGRATION:UPDATE. Check syncStatus and lastError on each listing until confirmed.';
 docs.paths['/product/{id}'].put.description += ' New fitments require INTEGRATION:UPDATE and one shared set of draft settings per enabled Allegro, ERLI and eMAG account. Supply eMAG translations for new fitments only. Bolma can be enabled on edit. Include every unlinked fitment in bolmaPublication when enabling Bolma or adding fitments to a product already in Bolma.';
+docs.paths['/product/{id}'].put.description += ' With INTEGRATION:UPDATE, saving retries failed updates and draft creation on enabled accounts with saved settings, verifies linked drafts and retries pending Bolma changes.';
 docs.paths['/product/{id}'].put.requestBody.content['multipart/form-data'] = multipart;
 docs.paths['/product/{id}/listing-errors'] = {
   get: {
@@ -214,7 +215,7 @@ docs.paths['/product/{id}/listings/{listingId}/retry-update'] = {
   post: {
     tags: ['Products'], security: [{ cookieAuth: [] }],
     summary: 'Retry or correct a failed linked offer (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)',
-    description: 'An empty body retries the saved update. Supply input to replace the failed category or parameter changes. A changed price applies to every linked listing. Resending the current price targets this listing only.',
+    description: 'An empty body retries the saved update. Supply input to merge parameter corrections with pending changes. A new category supersedes the previous category parameters. A changed price applies to every linked listing. Resending the current price targets this listing only.',
     requestBody: { content: json({
       type: 'object', additionalProperties: false, properties: {
         price: dimension, input: docs.schemas.ProductInput.properties.listingChanges.items.properties.input,
@@ -247,7 +248,7 @@ docs.paths['/product/{id}'].patch = {
 };
 
 for (const method of ['put', 'patch']) {
-  docs.paths['/product/{id}'][method].description += ' SKU, EAN and quantity are fixed after creation for managed non-legacy products. Managed non-legacy products reject edits while any listing or Bolma update is PENDING or FAILED. Changes to Bolma fields require INTEGRATION:UPDATE and are applied to all linked entries. Check bolmaSyncStatus and bolmaLastError after saving.';
+  docs.paths['/product/{id}'][method].description += ' SKU, EAN and quantity are fixed after creation for managed non-legacy products. Managed non-legacy products reject edits while listing or Bolma operations are PENDING. Changes to Bolma fields require INTEGRATION:UPDATE and are applied to all linked entries. Check bolmaSyncStatus and bolmaLastError after saving.';
 }
 const bolmaOption = object({ id: text, label: text });
 docs.paths['/product/bolma-categories'] = {

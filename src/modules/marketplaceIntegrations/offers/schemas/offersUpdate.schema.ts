@@ -111,4 +111,4 @@ export const ManagedListingUpdateSchema = listingUpdate.extend({
         weight: weightSchema.optional(),
         producer: z.string().min(1).optional(),
     }).strict().refine((content) => Object.keys(content).length > 0).optional(),
-}).refine(hasChanges);
+});

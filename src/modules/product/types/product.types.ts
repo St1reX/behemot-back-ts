@@ -10,10 +10,20 @@ export interface ProductDraftIntegration {
     settings: MarketplaceListingDraftSettings;
 }
 
+export interface ProductDraftRetry {
+    listingId: string;
+    updatedAt: Date;
+    settings: MarketplaceListingDraftSettings;
+    submissionStarted: boolean;
+    submittedSku?: string;
+}
+
 export interface ProductUpdateOptions {
     integrations?: ProductDraftIntegration[];
     productFitments?: UpdateProductDTO['productFitments'];
     conflictId?: string;
+    failedListings?: Map<string, Date>;
+    draftRetries?: ProductDraftRetry[];
 }
 
 export interface ProductResponse {

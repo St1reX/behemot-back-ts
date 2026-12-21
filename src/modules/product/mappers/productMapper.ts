@@ -12,7 +12,8 @@ export function mapProductResponse(product: ProductWithListingData): ProductResp
     const primaryFitment =
         product.productFitments.find((productFitment) => productFitment.isPrimary) ?? null;
 
-    const { deletionStartedAt, deletionError, ...data } = product;
+    const { deletionStartedAt, deletionError, bolmaPendingUpdate: _pending, ...data }:
+        ProductWithListingData & { bolmaPendingUpdate?: Prisma.JsonValue } = product;
     const interrupted = deletionStartedAt && !deletionError && Date.now() - product.updatedAt.getTime() >= PRODUCT_OPERATION_TIMEOUT_MS;
     return {
         ...data,

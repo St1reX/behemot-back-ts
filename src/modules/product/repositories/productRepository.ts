@@ -5,7 +5,7 @@ import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrati
 import type { MarketplaceListingDeletionResult, MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
 import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
 import type { BolmaProductUpdate } from '../../bolma/schemas/bolma.schema';
-import type { ProductDraftIntegration, ProductListingSyncJobData, ProductListingUpdate, ProductUpdateOptions } from '../types/product.types';
+import type { ProductDraftRetry, ProductDraftIntegration, ProductListingSyncJobData, ProductListingUpdate, ProductUpdateOptions } from '../types/product.types';
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { ProductListingTemplateRepository } from '../../productListingTemplate/repositories/productListingTemplateRepository';
@@ -198,6 +198,7 @@ export class ProductRepository {
             },
             select: {
                 ...productSelect,
+                bolmaPendingUpdate: true,
                 externalListings: {
                     ...productSelect.externalListings,
                     select: { ...productSelect.externalListings.select, marketplaceSnapshot: true, updatedAt: true },
@@ -278,42 +279,44 @@ export class ProductRepository {
         });
     }
 
-    static reserveListingDraftRetry(
-        productId: string, settings: MarketplaceListingDraftSettings,
-        retry: { listingId: string; submissionStarted: boolean; submittedSku?: string; updatedAt: Date },
-    ) {
+    static reserveListingDraftRetry(productId: string, retry: ProductDraftRetry) {
         return prisma.$transaction(async (tx) => {
             const [locked] = await tx.$queryRaw<{ id: string }[]>`
                 SELECT id FROM "Product" WHERE id = ${productId} AND "deletedAt" IS NULL
                     AND "deletionStartedAt" IS NULL AND NOT "isLegacy" AND "isManagedByBehemot" FOR UPDATE
             `;
             if (!locked) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkice można przygotować dla aktywnego produktu zarządzanego przez Behemota.');
-            const listing = await tx.productExternalListing.findFirst({
-                where: {
-                    id: retry.listingId, productId, integrationId: settings.integrationId, deletedAt: null,
-                    externalId: null, syncStatus: 'FAILED', updatedAt: retry.updatedAt,
-                },
-                select: {
-                    id: true,
-                    fitments: { where: { deletedAt: null, productFitment: { deletedAt: null } }, select: { productFitmentId: true } },
-                },
-            });
-            if (!listing || listing.fitments.length !== 1) {
-                throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic nie jest dostępny do ponowienia. Odśwież produkt.');
-            }
-            const attemptId = randomUUID();
-            await tx.productExternalListing.update({
-                where: { id: listing.id },
-                data: {
-                    syncStatus: 'PENDING', lastError: null,
-                    marketplaceSnapshot: { draftCreation: {
-                        attemptId, settings, submissionStarted: retry.submissionStarted,
-                        ...(retry.submittedSku === undefined ? {} : { submittedSku: retry.submittedSku }),
-                    } },
-                },
-            });
-            return { listingId: listing.id, attemptId, fitmentId: listing.fitments[0].productFitmentId };
+            return this.reserveFailedDraft(tx, productId, retry);
         });
+    }
+
+    private static async reserveFailedDraft(tx: Prisma.TransactionClient, productId: string, retry: ProductDraftRetry) {
+        const { settings } = retry;
+        const listing = await tx.productExternalListing.findFirst({
+            where: {
+                id: retry.listingId, productId, integrationId: settings.integrationId, deletedAt: null,
+                externalId: null, syncStatus: 'FAILED', updatedAt: retry.updatedAt, integration: { isEnabled: true, deletedAt: null },
+            },
+            select: {
+                id: true,
+                fitments: { where: { deletedAt: null, productFitment: { deletedAt: null } }, select: { productFitmentId: true } },
+            },
+        });
+        if (!listing || listing.fitments.length !== 1) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic nie jest dostępny do ponowienia. Odśwież produkt.');
+        }
+        const attemptId = randomUUID();
+        await tx.productExternalListing.update({
+            where: { id: listing.id },
+            data: {
+                syncStatus: 'PENDING', lastError: null,
+                marketplaceSnapshot: { draftCreation: {
+                    attemptId, settings, submissionStarted: retry.submissionStarted,
+                    ...(retry.submittedSku === undefined ? {} : { submittedSku: retry.submittedSku }),
+                } },
+            },
+        });
+        return { listingId: listing.id, productId, attemptId, settings, submissionStarted: retry.submissionStarted, fitmentId: listing.fitments[0].productFitmentId };
     }
 
     static saveListingDraft(id: string, attemptId: string, version: number, draft: MarketplaceListingDraftResult, marketplaceSnapshot: Prisma.InputJsonObject) {
@@ -379,7 +382,7 @@ export class ProductRepository {
         productId: string,
         contentVersion: number,
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
-        { productFitments, conflictId, bolmaUpdate, integrations = [], bolmaListings = [] }:
+        { productFitments, conflictId, failedListings, draftRetries = [], bolmaUpdate, integrations = [], bolmaListings = [] }:
             ProductUpdateOptions & { bolmaUpdate?: BolmaProductUpdate; bolmaListings?: BolmaProductListing[] },
         prepareUpdates: (product: Prisma.ProductGetPayload<{ select: typeof productSelect }>) => ProductListingUpdate[],
     ) {
@@ -387,17 +390,20 @@ export class ProductRepository {
             const [current] = await tx.$queryRaw<{ contentVersion: number; managed: boolean }[]>`
                 SELECT "contentVersion", ("isManagedByBehemot" AND NOT "isLegacy") AS managed FROM "Product"
                 WHERE id = ${productId} AND "deletedAt" IS NULL
-                    AND "deletionStartedAt" IS NULL AND ("isLegacy" OR NOT "isManagedByBehemot" OR "bolmaSyncStatus" IS NULL OR "bolmaSyncStatus" = 'SYNCED')
+                    AND "deletionStartedAt" IS NULL AND ("isLegacy" OR NOT "isManagedByBehemot" OR "bolmaSyncStatus" IS NULL OR "bolmaSyncStatus" = 'SYNCED'
+                        OR ("bolmaSyncStatus" = 'FAILED' AND ${Boolean(failedListings && bolmaUpdate)}))
                 FOR UPDATE`;
             if (!current || (current.managed && current.contentVersion !== contentVersion) || (conflictId && !current.managed)) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Produkt zmienił się. Odśwież dane.');
             }
             if (current.managed) {
-                const blocked = await tx.$queryRaw<{ id: string; syncStatus: string }[]>`
-                    SELECT id, "syncStatus" FROM "ProductExternalListing"
+                const blocked = await tx.$queryRaw<{ id: string; syncStatus: string; updatedAt: Date }[]>`
+                    SELECT id, "syncStatus", "updatedAt" FROM "ProductExternalListing"
                     WHERE "productId" = ${productId} AND "deletedAt" IS NULL AND "syncStatus" IN ('FAILED', 'PENDING') FOR UPDATE`;
-                if (blocked.some(({ syncStatus }) => syncStatus === 'PENDING')
-                    || (conflictId ? !blocked.some(({ id }) => id === conflictId) : blocked.length > 0)) {
+                const changed = failedListings
+                    ? blocked.length !== failedListings.size || blocked.some(({ id, updatedAt }) => failedListings.get(id)?.getTime() !== updatedAt.getTime())
+                    : conflictId ? !blocked.some(({ id }) => id === conflictId) : blocked.length > 0;
+                if (changed || blocked.some(({ syncStatus }) => syncStatus === 'PENDING')) {
                     throw new AppError(ErrorNames.CONFLICT, 409, 'Stan synchronizacji ofert zmienił się. Odśwież produkt.');
                 }
             }
@@ -463,10 +469,12 @@ export class ProductRepository {
                         AND "syncStatus" <> 'PENDING'`;
                 if (!count) throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta jest niedostępna lub trwa jej synchronizacja.');
             }
-            if (updates.length && !integrations.length && !bolmaListings.length) {
-                return { product: await tx.product.findUniqueOrThrow({ where: { id: productId }, select: productSelect }), drafts: [], updates };
+            const retriedDrafts = [];
+            for (const draft of draftRetries) retriedDrafts.push(await this.reserveFailedDraft(tx, productId, draft));
+            if ((updates.length || draftRetries.length) && !integrations.length && !bolmaListings.length) {
+                return { product: await tx.product.findUniqueOrThrow({ where: { id: productId }, select: productSelect }), drafts: [], updates, retriedDrafts };
             }
-            return { ...await this.reserveListings(tx, product, addedFitments, integrations, bolmaListings), updates };
+            return { ...await this.reserveListings(tx, product, addedFitments, integrations, bolmaListings), updates, retriedDrafts };
         });
     }
 
