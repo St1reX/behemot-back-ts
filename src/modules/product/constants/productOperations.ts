@@ -1,0 +1,1 @@
+export const PRODUCT_OPERATION_TIMEOUT_MS = 5 * 60_000;

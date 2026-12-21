@@ -116,16 +116,29 @@ export class MarketplaceOffersService {
         }
     }
 
+    private static async withListingMutation<T>(listingId: string, productId: string, integrationId: string, externalId: string, run: () => Promise<T>) {
+        const startedAt = new Date();
+        const reserved = await MarketplaceOffersRepository.reserveMutation(listingId, productId, integrationId, externalId, startedAt);
+        if (!reserved.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta zmieniła się lub trwa inna operacja.');
+        try {
+            return await run();
+        } finally {
+            await MarketplaceOffersRepository.releaseMutation(listingId, startedAt);
+        }
+    }
+
     static async updateListingPublication(integrationId: string, listingId: string, userId: string, requestedStatus?: 'ACTIVE' | 'ENDED', operationId?: string): Promise<MarketplaceListingPublication> {
         try {
-            const { externalId, integration, adapter } = await this.loadLinkedOffer(integrationId, listingId);
+            const { productId, externalId, integration, adapter } = await this.loadLinkedOffer(integrationId, listingId);
             const context = buildMarketplaceConnectionContext(integration);
             let result: MarketplacePublicationResult;
             if (requestedStatus) {
                 if (!adapter.setListingPublication) {
                     throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Zmiana aktywności ofert tego kanału nie jest jeszcze obsługiwana.');
                 }
-                result = await adapter.setListingPublication(context, externalId, requestedStatus);
+                const publish = adapter.setListingPublication.bind(adapter);
+                result = await this.withListingMutation(listingId, productId, integrationId, externalId,
+                    () => publish(context, externalId, requestedStatus));
             } else {
                 if (!adapter.getListingPublication) {
                     throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Odczyt statusu publikacji ofert tego kanału nie jest jeszcze obsługiwany.');
@@ -200,7 +213,7 @@ export class MarketplaceOffersService {
     }
 
     static async updateListing(integrationId: string, listingId: string, userId: string, input: MarketplaceListingUpdate, sync?: ListingUpdateSync) {
-        const { externalId, integration, adapter, managed } = await this.loadLinkedOffer(integrationId, listingId);
+        const { productId, externalId, integration, adapter, managed } = await this.loadLinkedOffer(integrationId, listingId);
         if (managed !== Boolean(sync)) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Oferty zarządzane przez Behemota edytuj w formularzu produktu.');
         }
@@ -208,7 +221,9 @@ export class MarketplaceOffersService {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja ofert tego kanału nie jest jeszcze dostępna.');
         }
         const context = buildMarketplaceConnectionContext(integration);
-        const details = await adapter.updateListing(context, externalId, input, sync);
+        const update = adapter.updateListing.bind(adapter);
+        const details = await this.withListingMutation(listingId, productId, integrationId, externalId,
+            () => update(context, externalId, input, sync));
         const updated = details ?? await adapter.getListingDetails(context, externalId);
         const snapshot = marketplaceListingSnapshot(updated);
         if (managed && input.grossPrice !== undefined && (snapshot.currency !== 'PLN' || Number(snapshot.price) !== Number(input.grossPrice))) {
@@ -246,13 +261,15 @@ export class MarketplaceOffersService {
     }
 
     static async updateListingImage(integrationId: string, listingId: string, userId: string, change: { file: UploadedFile } | { imageId: string }) {
-        const { externalId, integration, adapter, managed } = await this.loadLinkedOffer(integrationId, listingId);
+        const { productId, externalId, integration, adapter, managed } = await this.loadLinkedOffer(integrationId, listingId);
         if (managed) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie można zmieniać zdjęć oferty zarządzanej przez Behemota.');
         if (!adapter.updateListingImage) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja zdjęć ofert tego kanału nie jest jeszcze dostępna.');
         }
         if ('file' in change) await validateImageSignature(change.file);
-        const images = await adapter.updateListingImage(buildMarketplaceConnectionContext(integration), externalId, change);
+        const update = adapter.updateListingImage.bind(adapter);
+        const images = await this.withListingMutation(listingId, productId, integrationId, externalId,
+            () => update(buildMarketplaceConnectionContext(integration), externalId, change));
         await createAuditLog({
             userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
             operationStatus: 'SUCCESS', dataBefore: null,
@@ -272,6 +289,6 @@ export class MarketplaceOffersService {
             throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono powiązanej oferty.');
         }
         const { integration, adapter } = await loadOffersIntegration(integrationId, listing.channel);
-        return { externalId: listing.externalId, integration, adapter, managed: !listing.product.isLegacy && listing.product.isManagedByBehemot };
+        return { productId: listing.productId, externalId: listing.externalId, integration, adapter, managed: !listing.product.isLegacy && listing.product.isManagedByBehemot };
     }
 }

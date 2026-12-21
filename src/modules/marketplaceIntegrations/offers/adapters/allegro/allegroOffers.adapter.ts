@@ -38,7 +38,10 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
             return current ? { id, current } : null;
         });
         if (!offer) return { kind: 'deleted' };
-        if (!offer.current.operationId && offer.current.publicationStatus === 'ENDED') {
+        if (offer.current.operationId || offer.current.publicationStatus === 'ACTIVATING') {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Allegro nadal zmienia status oferty. Ponów usuwanie po zakończeniu operacji.');
+        }
+        if (offer.current.publicationStatus === 'ENDED') {
             return { kind: 'publication', publicationStatus: 'ENDED' };
         }
 
@@ -66,7 +69,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
                 }
             }
             if (current.publicationStatus === 'ENDED') return { kind: 'publication', publicationStatus: 'ENDED' };
-            if (current.publicationStatus !== 'ACTIVE' && current.publicationStatus !== 'ACTIVATING') {
+            if (current.publicationStatus !== 'ACTIVE') {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Allegro nie potwierdziło aktualnego statusu oferty. Ponów usuwanie.');
             }
 

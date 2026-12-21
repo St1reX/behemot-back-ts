@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { PRODUCT_OPERATION_TIMEOUT_MS } from '../constants/productOperations';
 import { mapProductListingContent } from '../../productListingTemplate/mappers/productListingContentMapper';
 import type { ProductRepository } from '../repositories/productRepository';
 import { ProductResponse } from '../types/product.types';
@@ -11,9 +12,13 @@ export function mapProductResponse(product: ProductWithListingData): ProductResp
     const primaryFitment =
         product.productFitments.find((productFitment) => productFitment.isPrimary) ?? null;
 
+    const { deletionStartedAt, deletionError, ...data } = product;
+    const interrupted = deletionStartedAt && !deletionError && Date.now() - product.updatedAt.getTime() >= PRODUCT_OPERATION_TIMEOUT_MS;
     return {
-        ...product,
-        canRetryBolmaUpdate: !product.isLegacy && product.isManagedByBehemot && product.bolmaListings.length > 0
+        ...data,
+        deletionStatus: !deletionStartedAt ? null : deletionError || interrupted ? 'FAILED' : 'PENDING',
+        deletionError: interrupted ? 'Usuwanie zostało przerwane. Ponów operację.' : deletionError,
+        canRetryBolmaUpdate: !deletionStartedAt && !product.isLegacy && product.isManagedByBehemot && product.bolmaListings.length > 0
             && (product.bolmaSyncStatus === 'FAILED'
                 || (product.bolmaSyncStatus === 'PENDING' && Date.now() - product.updatedAt.getTime() >= 120_000)),
         listingTemplate: product.listingTemplate ? {

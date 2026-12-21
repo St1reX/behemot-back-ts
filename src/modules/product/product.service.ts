@@ -18,7 +18,7 @@ import { compareManagedListing } from '../marketplaceIntegrations/offerSync/serv
 import { MarketplaceAccountsService } from '../marketplaceIntegrations/accounts/accounts.service';
 import type { EmagListingTranslations } from '../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 import type { MarketplaceListingDraftSettings } from '../marketplaceIntegrations/offers/types/offers.request.types';
-import type { MarketplaceListingDeletionResult } from '../marketplaceIntegrations/offers/types/offers.types';
+import type { MarketplaceListingDeletion, MarketplaceListingDeletionResult } from '../marketplaceIntegrations/offers/types/offers.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../marketplaceIntegrations/providers/marketplaceConnection';
 import { productListingPlaceholders } from '../productListingTemplate/constants/productListingPlaceholders';
 import { mapProductListingContent } from '../productListingTemplate/mappers/productListingContentMapper';
@@ -33,7 +33,6 @@ import { storeProductImages } from './uploads/product.upload';
 type DraftProduct = NonNullable<Awaited<ReturnType<typeof ProductRepository.findById>>>;
 
 export class ProductService {
-    private static readonly deletingProducts = new Set<string>();
     static async getProducts(): Promise<ProductResponse[]> {
         const products = await ProductRepository.findAll();
 
@@ -167,7 +166,7 @@ export class ProductService {
             ? listing.syncStatus === 'FAILED' && listing.lastSyncedContentVersion === null
                 && !(listing.marketplaceSnapshot && typeof listing.marketplaceSnapshot === 'object' && 'pendingUpdate' in listing.marketplaceSnapshot)
             : listing.syncStatus === 'FAILED' || listing.syncStatus === 'PENDING';
-        if (product.isLegacy || !product.isManagedByBehemot || !canRetry || listing.channel === 'PRESTASHOP') {
+        if (product.deletionStartedAt || product.isLegacy || !product.isManagedByBehemot || !canRetry || listing.channel === 'PRESTASHOP') {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Ta oferta nie jest dostępna do ponowienia.');
         }
         return { product, listing };
@@ -383,6 +382,7 @@ export class ProductService {
     }
 
     private static ensureProductEditable(product: ProductResponse) {
+        if (product.deletionStatus) throw new AppError(ErrorNames.CONFLICT, 409, 'Rozpoczęto usuwanie produktu. Edycja jest zablokowana.');
         if (product.isLegacy || !product.isManagedByBehemot) return;
         if (product.bolmaSyncStatus === 'PENDING' || product.externalListings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Poczekaj na zakończenie synchronizacji ofert przed edycją produktu.');
@@ -542,7 +542,7 @@ export class ProductService {
         if (!listing || listing.syncStatus !== 'FAILED' || !snapshot.success) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Brak nieudanej aktualizacji do ponowienia.');
         }
-        const reserved = await ProductRepository.reserveListingUpdateRetry(listingId, listing.updatedAt);
+        const reserved = await ProductRepository.reserveListingUpdateRetry(productId, listingId, listing.updatedAt);
         if (!reserved.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta zmieniła się lub konto jest wyłączone.');
         await this.enqueueListingUpdates([{ ...snapshot.data.pendingUpdate, productId, listingId, requestedByUserId: userId, integrationId: listing.integrationId }]);
         return this.getProduct(productId);
@@ -660,29 +660,37 @@ export class ProductService {
     }
 
     static async deleteProduct(productId: string, canDeleteExternalListings: boolean): Promise<DeleteProductResponse> {
-        if (this.deletingProducts.has(productId)) {
-            throw new AppError(ErrorNames.CONFLICT, 409, 'Usuwanie tego produktu już trwa.');
+        const product = await this.getProduct(productId);
+        if (!product.isLegacy && (product.externalListings.length || product.bolmaListings.length || product.deletionStatus) && !canDeleteExternalListings) {
+            throw new AppError(ErrorNames.FORBIDDEN, 403, 'Usunięcie produktów i ofert z katalogów zewnętrznych wymaga uprawnień do edycji integracji.');
         }
-        this.deletingProducts.add(productId);
+        if (product.deletionStatus === 'PENDING') throw new AppError(ErrorNames.CONFLICT, 409, 'Usuwanie tego produktu już trwa.');
+        const startedAt = new Date();
+        await ProductRepository.reserveDeletion(productId, product.updatedAt, startedAt);
+        let keepBlocked = product.deletionStatus === 'FAILED';
         try {
-            return await this.deleteProductWithRelations(productId, canDeleteExternalListings);
-        } finally {
-            this.deletingProducts.delete(productId);
+            const current = await ProductRepository.findById(productId);
+            if (!current) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono produktu.');
+            if (current.isLegacy !== product.isLegacy || (!current.isLegacy && !canDeleteExternalListings
+                && (current.externalListings.length || current.bolmaListings.length))) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Powiązania produktu zmieniły się. Odśwież dane.');
+            }
+            const confirmed = current.isLegacy ? null : await this.deleteProductFromIntegrations(current, startedAt, () => {
+                keepBlocked = true;
+            });
+            return await this.deleteProductWithRelations(product, startedAt, confirmed);
+        } catch (error) {
+            const message = error instanceof AppError ? error.message : 'Nie potwierdzono usunięcia produktu. Ponów usuwanie.';
+            await ProductRepository.interruptDeletion(productId, startedAt, keepBlocked ? message : null);
+            throw error;
         }
     }
 
-    private static async deleteProductFromIntegrations(existingProduct: ProductResponse, canDeleteExternalListings: boolean) {
+    private static async deleteProductFromIntegrations(existingProduct: DraftProduct, startedAt: Date, markStarted: () => void) {
         const productId = existingProduct.id;
         const listings = existingProduct.externalListings;
-        if ((listings.length || existingProduct.bolmaListings.length) && !canDeleteExternalListings) {
-            throw new AppError(ErrorNames.FORBIDDEN, 403, 'Usunięcie produktów i ofert z katalogów zewnętrznych wymaga uprawnień do edycji integracji.');
-        }
-        if (existingProduct.bolmaSyncStatus === 'PENDING' || listings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
-            throw new AppError(ErrorNames.CONFLICT, 409, 'Synchronizacja ofert nadal trwa. Spróbuj usunąć produkt po zakończeniu zadań.');
-        }
-
         type Listing = (typeof listings)[number];
-        const deletions: { listing: Listing; remove: () => Promise<MarketplaceListingDeletionResult> }[] = [];
+        const deletions: { listing: Listing; remove: MarketplaceListingDeletion }[] = [];
         const confirmedListings: Pick<Listing, 'id' | 'externalId' | 'publicationStatus'>[] = [];
         let completed = 0;
         const recordResult = async (listing: Listing, result: MarketplaceListingDeletionResult, executed: boolean) => {
@@ -691,7 +699,7 @@ export class ProductService {
                 confirmedListings.push({ id, externalId, publicationStatus: result.publicationStatus });
                 if (!executed && publicationStatus === result.publicationStatus) return;
             }
-            await ProductRepository.saveListingDeletionResult(productId, { id, externalId }, result);
+            await ProductRepository.saveListingDeletionResult(startedAt, productId, { id, externalId }, result);
             completed++;
             await createAuditLog({
                 entityName: ENTITIES.PRODUCT, entityId: productId, action: ACTIONS.UPDATE, operationStatus: 'SUCCESS',
@@ -709,13 +717,21 @@ export class ProductService {
         };
         for (const listing of listings) {
             try {
+                const draft = !listing.externalId && listing.syncStatus === 'FAILED'
+                    ? ProductListingDraftSnapshotSchema.safeParse(listing.marketplaceSnapshot).data?.draftCreation : undefined;
+                if (draft && !draft.submissionStarted) {
+                    deletions.push({ listing, remove: { kind: 'deleted' } });
+                    continue;
+                }
+                await ProductRepository.renewDeletion(productId, startedAt);
                 const { integration, adapter } = await loadOffersIntegration(listing.integrationId, listing.channel);
                 if (!adapter.prepareListingDeletion) {
                     throw new AppError(ErrorNames.CONFLICT, 409, 'Trwałe usuwanie ofert tej integracji jest niedostępne.');
                 }
-                const deletion = await adapter.prepareListingDeletion(buildMarketplaceConnectionContext(integration), { ...listing, sku: existingProduct.sku });
-                if (typeof deletion === 'function') deletions.push({ listing, remove: deletion });
-                else await recordResult(listing, deletion, false);
+                const deletion = await adapter.prepareListingDeletion(buildMarketplaceConnectionContext(integration), {
+                    id: listing.id, externalId: listing.externalId, sku: draft?.submittedSku ?? existingProduct.sku,
+                });
+                deletions.push({ listing, remove: deletion });
             } catch (error) {
                 throw deletionError(listing, error);
             }
@@ -723,7 +739,10 @@ export class ProductService {
 
         for (const { listing, remove } of deletions) {
             try {
-                await recordResult(listing, await remove(), true);
+                await ProductRepository.renewDeletion(productId, startedAt);
+                if (typeof remove === 'function' || remove.kind === 'deleted') markStarted();
+                if (typeof remove === 'function') await recordResult(listing, await remove(), true);
+                else await recordResult(listing, remove, false);
             } catch (error) {
                 throw deletionError(listing, error);
             }
@@ -733,6 +752,8 @@ export class ProductService {
             const ids = existingProduct.bolmaListings.map(({ externalId }) => externalId);
             await withBolmaCatalogLock(() => false, async (_token, ensureActive) => {
                 await ensureActive();
+                await ProductRepository.renewDeletion(productId, startedAt);
+                markStarted();
                 await BolmaService.deleteProducts(ids, existingProduct.sku);
             });
             await createAuditLog({
@@ -743,12 +764,12 @@ export class ProductService {
         return confirmedListings;
     }
 
-    private static async deleteProductWithRelations(productId: string, canDeleteExternalListings: boolean): Promise<DeleteProductResponse> {
-        const existingProduct = await this.getProduct(productId);
-        const confirmedListings = existingProduct.isLegacy
-            ? null
-            : await this.deleteProductFromIntegrations(existingProduct, canDeleteExternalListings);
-        const { fitments, crossReferences } = await ProductRepository.softDeleteWithRelations(productId, new Date(), confirmedListings);
+    private static async deleteProductWithRelations(
+        existingProduct: ProductResponse, startedAt: Date,
+        confirmedListings: Pick<ProductResponse['externalListings'][number], 'id' | 'externalId' | 'publicationStatus'>[] | null,
+    ): Promise<DeleteProductResponse> {
+        const productId = existingProduct.id;
+        const { fitments, crossReferences } = await ProductRepository.softDeleteWithRelations(startedAt, productId, new Date(), confirmedListings);
 
         const relatedRecords = [
             [ENTITIES.PRODUCT_FITMENT, fitments],

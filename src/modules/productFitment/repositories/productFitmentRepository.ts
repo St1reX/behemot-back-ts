@@ -1,3 +1,4 @@
+import { ProductRepository } from '../../product/repositories/productRepository';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { validateProductFitments } from '../validateProductFitments';
 import { prisma } from '../../../config/database';
@@ -85,7 +86,7 @@ export class ProductFitmentRepository {
 
     static create(productFitmentData: CreateProductFitmentDTO) {
         return prisma.$transaction(async (tx) => {
-            await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${productFitmentData.productId} FOR UPDATE`;
+            await ProductRepository.lockEditableProduct(tx, productFitmentData.productId);
             const [fitment] = await validateProductFitments(tx, [productFitmentData]);
             const { id: _id, ...data } = fitment;
             await tx.product.updateMany({ where: { id: productFitmentData.productId, deletedAt: null }, data: { contentVersion: { increment: 1 } } });
@@ -95,7 +96,7 @@ export class ProductFitmentRepository {
 
     static update(productFitmentId: string, productFitmentData: UpdateProductFitmentDTO) {
         return prisma.$transaction(async (tx) => {
-            await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${productFitmentData.productId} FOR UPDATE`;
+            await ProductRepository.lockEditableProduct(tx, productFitmentData.productId);
             const [fitment] = await validateProductFitments(tx, [productFitmentData]);
             const { id: _id, ...data } = fitment;
             await tx.product.updateMany({ where: { id: productFitmentData.productId, deletedAt: null }, data: { contentVersion: { increment: 1 } } });
@@ -106,7 +107,7 @@ export class ProductFitmentRepository {
     static softDelete(productFitmentId: string) {
         return prisma.$transaction(async (tx) => {
             const existing = await tx.productFitment.findUniqueOrThrow({ where: { id: productFitmentId, deletedAt: null } });
-            await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${existing.productId} FOR UPDATE`;
+            await ProductRepository.lockEditableProduct(tx, existing.productId);
             const fitment = await tx.productFitment.findUniqueOrThrow({ where: { id: productFitmentId, deletedAt: null } });
             if (fitment.isPrimary) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Nie można usunąć głównego dopasowania produktu do pojazdu.');

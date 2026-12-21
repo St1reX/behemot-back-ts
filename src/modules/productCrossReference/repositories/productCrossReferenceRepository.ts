@@ -1,3 +1,4 @@
+import { ProductRepository } from '../../product/repositories/productRepository';
 import { prisma } from '../../../config/database';
 import {
     CreateProductCrossReferenceDTO,
@@ -68,9 +69,12 @@ export class ProductCrossReferenceRepository {
     }
 
     static create(productCrossReferenceData: CreateProductCrossReferenceDTO) {
-        return prisma.productCrossReference.create({
-            data: productCrossReferenceData,
-            select: productCrossReferenceSelect,
+        return prisma.$transaction(async (tx) => {
+            await ProductRepository.lockEditableProduct(tx, productCrossReferenceData.productId);
+            return tx.productCrossReference.create({
+                data: productCrossReferenceData,
+                select: productCrossReferenceSelect,
+            });
         });
     }
 
@@ -78,25 +82,38 @@ export class ProductCrossReferenceRepository {
         productCrossReferenceId: string,
         productCrossReferenceData: UpdateProductCrossReferenceDTO,
     ) {
-        return prisma.productCrossReference.update({
-            where: {
-                id: productCrossReferenceId,
-                deletedAt: null,
-            },
-            data: productCrossReferenceData,
-            select: productCrossReferenceSelect,
+        return prisma.$transaction(async (tx) => {
+            const existing = await tx.productCrossReference.findUniqueOrThrow({
+                where: { id: productCrossReferenceId, deletedAt: null }, select: { productId: true },
+            });
+            const ids = new Set([existing.productId, productCrossReferenceData.productId]);
+            for (const id of [...ids].sort()) await ProductRepository.lockEditableProduct(tx, id);
+            return tx.productCrossReference.update({
+                where: {
+                    id: productCrossReferenceId, productId: existing.productId,
+                    deletedAt: null,
+                },
+                data: productCrossReferenceData,
+                select: productCrossReferenceSelect,
+            });
         });
     }
 
     static softDelete(productCrossReferenceId: string) {
-        return prisma.productCrossReference.update({
-            where: {
-                id: productCrossReferenceId,
-                deletedAt: null,
-            },
-            data: {
-                deletedAt: new Date(),
-            },
+        return prisma.$transaction(async (tx) => {
+            const existing = await tx.productCrossReference.findUniqueOrThrow({
+                where: { id: productCrossReferenceId, deletedAt: null }, select: { productId: true },
+            });
+            await ProductRepository.lockEditableProduct(tx, existing.productId);
+            return tx.productCrossReference.update({
+                where: {
+                    id: productCrossReferenceId, productId: existing.productId,
+                    deletedAt: null,
+                },
+                data: {
+                    deletedAt: new Date(),
+                },
+            });
         });
     }
 

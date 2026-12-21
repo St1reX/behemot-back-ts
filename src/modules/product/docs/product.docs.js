@@ -49,6 +49,8 @@ const docs = createCrudDocs({
     ean: { ...fields.ean, nullable: true },
     includePhotosInDescription: { type: 'boolean', nullable: true },
     bolmaSyncStatus: { type: 'string', enum: ['PENDING', 'FAILED', 'SYNCED'], readOnly: true, nullable: true },
+    deletionStatus: { type: 'string', enum: ['PENDING', 'FAILED'], nullable: true, readOnly: true },
+    deletionError: { ...text, nullable: true, readOnly: true },
     bolmaLastError: { ...text, readOnly: true, nullable: true },
     canRetryBolmaUpdate: { type: 'boolean', readOnly: true, description: 'A failed update or a pending write older than two minutes can be retried.' },
     bolmaListings: { type: 'array', readOnly: true, items: object({
@@ -80,7 +82,7 @@ const docs = createCrudDocs({
     }) },
   },
   description: 'The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Existing vehicle assignments on Behemot-managed non-legacy products must be retained. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Editing a product does not enqueue marketplace updates. A product and its fitments may have multiple external listings on the same integration account and channel. Each external offer identity is unique within its integration account.',
-  deleteDescription: 'For imported products (isLegacy), soft-deletes the product and its local relations in Behemot only. Offers and products in external systems remain in place. For other products, Behemot deletes Allegro drafts, ends published Allegro offers, archives ERLI offers, marks eMAG offers and drafts as End of Life (status 2) and deletes PrestaShop offers and linked Bolma products before local deletion. Processing external links requires the integration update privilege. Confirmed outcomes are saved locally as they happen, including when a later operation fails. A retry rechecks the remaining links. Returns a conflict if an offer is still syncing or if a required external operation cannot be confirmed.',
+  deleteDescription: 'For imported products (isLegacy), soft-deletes the product and its local relations in Behemot only. Offers and products in external systems remain in place. For other products, Behemot deletes Allegro drafts, ends published Allegro offers, archives ERLI offers, marks eMAG offers and drafts as End of Life (status 2) and deletes PrestaShop offers and linked Bolma products before local deletion. Processing external links requires the integration update privilege. Confirmed outcomes are saved locally as they happen, including when a later operation fails. A retry rechecks the remaining links. Deletion blocks edits and publication. Retry DELETE after an interrupted or partially failed deletion (deletionStatus FAILED). Returns a conflict if an offer is still syncing or if a required external operation cannot be confirmed.',
 });
 
 const multipart = {

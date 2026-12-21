@@ -22,6 +22,8 @@ export interface ProductResponse {
     isLegacy: boolean;
     isManagedByBehemot: boolean;
     contentVersion: number;
+    deletionStatus: 'PENDING' | 'FAILED' | null;
+    deletionError: string | null;
     bolmaSyncStatus: IntegrationSyncStatus | null;
     bolmaLastError: string | null;
     canRetryBolmaUpdate: boolean;

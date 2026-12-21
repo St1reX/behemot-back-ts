@@ -1,7 +1,28 @@
 import type { ListingPublicationStatus, MarketplaceIntegrationChannel, Prisma } from '@prisma/client';
+import { PRODUCT_OPERATION_TIMEOUT_MS } from '../../../product/constants/productOperations';
 import { prisma } from '../../../../config/database';
+import { ProductRepository } from '../../../product/repositories/productRepository';
 
 export class MarketplaceOffersRepository {
+    static reserveMutation(id: string, productId: string, integrationId: string, externalId: string, startedAt: Date) {
+        return prisma.$transaction(async (tx) => {
+            await ProductRepository.lockEditableProduct(tx, productId);
+            return tx.productExternalListing.updateMany({
+                where: {
+                    id, productId, integrationId, externalId, deletedAt: null,
+                    OR: [{ mutationStartedAt: null }, { mutationStartedAt: { lte: new Date(startedAt.getTime() - PRODUCT_OPERATION_TIMEOUT_MS) } }],
+                },
+                data: { mutationStartedAt: startedAt },
+            });
+        });
+    }
+
+    static releaseMutation(id: string, mutationStartedAt: Date) {
+        return prisma.productExternalListing.updateMany({
+            where: { id, mutationStartedAt }, data: { mutationStartedAt: null },
+        });
+    }
+
     static findCategoryCatalogue(channel: MarketplaceIntegrationChannel, scope: string) {
         return prisma.marketplaceListingCategoryCatalogue.findUnique({
             where: { channel_scope: { channel, scope } },
@@ -27,7 +48,7 @@ export class MarketplaceOffersRepository {
         return prisma.productExternalListing.findMany({
             where: {
                 id: { in: listingIds }, integrationId, productId, externalId: { not: null },
-                deletedAt: null, product: { deletedAt: null }, integration: { deletedAt: null, isEnabled: true },
+                deletedAt: null, product: { deletedAt: null, deletionStartedAt: null }, integration: { deletedAt: null, isEnabled: true },
             },
             select: { id: true, publicationStatus: true },
         });
@@ -38,7 +59,7 @@ export class MarketplaceOffersRepository {
         if (externalUrl !== undefined) changes.push({ externalUrl: { not: externalUrl } });
         if (externalUrl) changes.push({ externalUrl: null });
         return prisma.productExternalListing.updateMany({
-            where: { id: listingId, integrationId, externalId, OR: changes, deletedAt: null, product: { deletedAt: null }, integration: { deletedAt: null } },
+            where: { id: listingId, integrationId, externalId, OR: changes, deletedAt: null, product: { deletedAt: null, deletionStartedAt: null }, integration: { deletedAt: null } },
             data: { publicationStatus, externalUrl },
         });
     }
@@ -62,7 +83,7 @@ export class MarketplaceOffersRepository {
     static findLinkedListing(integrationId: string, listingId: string) {
         return prisma.productExternalListing.findFirst({
             where: { id: listingId, integrationId, deletedAt: null, product: { deletedAt: null }, integration: { deletedAt: null } },
-            select: { externalId: true, channel: true, product: { select: { isLegacy: true, isManagedByBehemot: true } } },
+            select: { productId: true, externalId: true, channel: true, product: { select: { isLegacy: true, isManagedByBehemot: true } } },
         });
     }
 }

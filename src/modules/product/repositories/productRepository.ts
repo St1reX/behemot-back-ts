@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { PRODUCT_OPERATION_TIMEOUT_MS } from '../constants/productOperations';
 import { Prisma, type ListingPublicationStatus } from '@prisma/client';
 import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
 import type { MarketplaceListingDeletionResult, MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
@@ -16,6 +17,8 @@ const productSelect = {
     isLegacy: true,
     isManagedByBehemot: true,
     contentVersion: true,
+    deletionStartedAt: true,
+    deletionError: true,
     bolmaSyncStatus: true,
     bolmaLastError: true,
     imagesUrls: true,
@@ -170,7 +173,7 @@ export class ProductRepository {
         };
         return prisma.product.findMany({
             where: {
-                deletedAt: null, id: afterId ? { gt: afterId } : undefined,
+                deletedAt: null, deletionStartedAt: null, id: afterId ? { gt: afterId } : undefined,
                 externalListings: { some: activeListings },
             },
             select: {
@@ -280,7 +283,7 @@ export class ProductRepository {
         return prisma.$transaction(async (tx) => {
             const [locked] = await tx.$queryRaw<{ id: string }[]>`
                 SELECT id FROM "Product" WHERE id = ${productId} AND "deletedAt" IS NULL
-                    AND NOT "isLegacy" AND "isManagedByBehemot" FOR UPDATE
+                    AND "deletionStartedAt" IS NULL AND NOT "isLegacy" AND "isManagedByBehemot" FOR UPDATE
             `;
             if (!locked) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkice można przygotować dla aktywnego produktu zarządzanego przez Behemota.');
             const listing = await tx.productExternalListing.findFirst({
@@ -329,7 +332,7 @@ export class ProductRepository {
         return prisma.productExternalListing.updateMany({
             where: {
                 id: listingId, externalId, updatedAt, deletedAt: null, syncStatus: status, lastSyncedContentVersion: null,
-                product: { deletedAt: null, contentVersion: version, isLegacy: false, isManagedByBehemot: true },
+                product: { deletedAt: null, deletionStartedAt: null, contentVersion: version, isLegacy: false, isManagedByBehemot: true },
                 integration: { isEnabled: true, deletedAt: null },
             },
             data: error ? { syncStatus: 'FAILED', lastError: error, ...(status === 'PENDING' && { marketplaceSnapshot: snapshot }) } : {
@@ -381,7 +384,7 @@ export class ProductRepository {
             const [current] = await tx.$queryRaw<{ contentVersion: number; managed: boolean }[]>`
                 SELECT "contentVersion", ("isManagedByBehemot" AND NOT "isLegacy") AS managed FROM "Product"
                 WHERE id = ${productId} AND "deletedAt" IS NULL
-                    AND ("isLegacy" OR NOT "isManagedByBehemot" OR "bolmaSyncStatus" IS NULL OR "bolmaSyncStatus" = 'SYNCED')
+                    AND "deletionStartedAt" IS NULL AND ("isLegacy" OR NOT "isManagedByBehemot" OR "bolmaSyncStatus" IS NULL OR "bolmaSyncStatus" = 'SYNCED')
                 FOR UPDATE`;
             if (!current || (current.managed && current.contentVersion !== contentVersion) || (conflictId && !current.managed)) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Produkt zmienił się. Odśwież dane.');
@@ -460,13 +463,54 @@ export class ProductRepository {
         });
     }
 
+    static reserveDeletion(productId: string, updatedAt: Date, startedAt: Date) {
+        return prisma.$transaction(async (tx) => {
+            await this.lockProductForDeletion(tx, productId);
+            const busy = await tx.productExternalListing.findFirst({
+                where: { productId, deletedAt: null, OR: [
+                    { syncStatus: 'PENDING' },
+                    { mutationStartedAt: { gt: new Date(startedAt.getTime() - PRODUCT_OPERATION_TIMEOUT_MS) } },
+                ] },
+                select: { id: true },
+            });
+            if (busy) throw new AppError(ErrorNames.CONFLICT, 409, 'Poczekaj na zakończenie synchronizacji, edycji lub publikacji ofert.');
+            const reserved = await tx.product.updateMany({
+                where: {
+                    id: productId, deletedAt: null, updatedAt,
+                    OR: [
+                        { deletionStartedAt: null }, { deletionError: { not: null } },
+                        { updatedAt: { lte: new Date(startedAt.getTime() - PRODUCT_OPERATION_TIMEOUT_MS) } },
+                    ],
+                },
+                data: { deletionStartedAt: startedAt, deletionError: null },
+            });
+            if (!reserved.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Produkt zmienił się. Odśwież dane przed usunięciem.');
+        });
+    }
+
+    static async renewDeletion(id: string, deletionStartedAt: Date) {
+        const renewed = await prisma.product.updateMany({
+            where: { id, deletionStartedAt, deletionError: null, deletedAt: null },
+            data: { updatedAt: new Date() },
+        });
+        if (!renewed.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Usuwanie przejęło inne zlecenie.');
+    }
+
+    static interruptDeletion(id: string, deletionStartedAt: Date, deletionError: string | null) {
+        return prisma.product.updateMany({
+            where: { id, deletionStartedAt, deletedAt: null },
+            data: { deletionError, ...(!deletionError && { deletionStartedAt: null }) },
+        });
+    }
+
     static saveListingDeletionResult(
+        startedAt: Date,
         productId: string,
         listing: { id: string; externalId: string | null },
         result: MarketplaceListingDeletionResult,
     ) {
         return prisma.$transaction(async (tx) => {
-            await this.lockProductForDeletion(tx, productId);
+            await this.lockProductForDeletion(tx, productId, startedAt);
             const deletedAt = new Date();
             const updated = await tx.productExternalListing.updateMany({
                 where: { ...listing, productId, deletedAt: null, syncStatus: { not: 'PENDING' } },
@@ -487,7 +531,7 @@ export class ProductRepository {
     static reserveBolmaRetry(id: string, updatedAt: Date) {
         return prisma.product.updateManyAndReturn({
             where: {
-                id, updatedAt, deletedAt: null, isManagedByBehemot: true, isLegacy: false, bolmaListings: { some: { deletedAt: null } },
+                id, updatedAt, deletedAt: null, deletionStartedAt: null, isManagedByBehemot: true, isLegacy: false, bolmaListings: { some: { deletedAt: null } },
                 bolmaSyncStatus: { in: ['FAILED', 'PENDING'] },
             },
             data: { bolmaSyncStatus: 'PENDING', bolmaLastError: null },
@@ -508,12 +552,13 @@ export class ProductRepository {
     }
 
     static softDeleteWithRelations(
+        startedAt: Date,
         productId: string,
         deletedAt: Date,
         confirmedListings: { id: string; externalId: string | null; publicationStatus: ListingPublicationStatus }[] | null,
     ) {
         return prisma.$transaction(async (tx) => {
-            await this.lockProductForDeletion(tx, productId);
+            await this.lockProductForDeletion(tx, productId, startedAt);
 
             const listings = await tx.productExternalListing.findMany({
                 where: { productId, deletedAt: null },
@@ -574,10 +619,13 @@ export class ProductRepository {
         });
     }
 
-    private static async lockProductForDeletion(tx: Prisma.TransactionClient, productId: string) {
-        const products = await tx.$queryRaw<{ bolmaSyncStatus: string | null }[]>`
-            SELECT "bolmaSyncStatus" FROM "Product" WHERE id = ${productId} AND "deletedAt" IS NULL FOR UPDATE`;
+    private static async lockProductForDeletion(tx: Prisma.TransactionClient, productId: string, startedAt?: Date) {
+        const products = await tx.$queryRaw<{ bolmaSyncStatus: string | null; deletionStartedAt: Date | null }[]>`
+            SELECT "bolmaSyncStatus", "deletionStartedAt" FROM "Product" WHERE id = ${productId} AND "deletedAt" IS NULL FOR UPDATE`;
         if (!products.length) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono produktu.');
+        if (startedAt && products[0].deletionStartedAt?.getTime() !== startedAt.getTime()) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Usuwanie przejęło inne zlecenie.');
+        }
         if (products[0].bolmaSyncStatus === 'PENDING') throw new AppError(ErrorNames.CONFLICT, 409, 'Trwa aktualizacja wpisów Bolmy.');
     }
 
@@ -677,10 +725,19 @@ export class ProductRepository {
         });
     }
 
-    static reserveListingUpdateRetry(listingId: string, updatedAt: Date) {
-        return prisma.productExternalListing.updateMany({
-            where: { id: listingId, updatedAt, deletedAt: null, syncStatus: 'FAILED', integration: { isEnabled: true, deletedAt: null } },
-            data: { syncStatus: 'PENDING', lastError: null },
+    static async lockEditableProduct(tx: Prisma.TransactionClient, productId: string) {
+        const [product] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Product" WHERE id = ${productId}
+            AND "deletedAt" IS NULL AND "deletionStartedAt" IS NULL FOR UPDATE`;
+        if (!product) throw new AppError(ErrorNames.CONFLICT, 409, 'Produkt jest usuwany lub już nie istnieje.');
+    }
+
+    static reserveListingUpdateRetry(productId: string, listingId: string, updatedAt: Date) {
+        return prisma.$transaction(async (tx) => {
+            await this.lockEditableProduct(tx, productId);
+            return tx.productExternalListing.updateMany({
+                where: { id: listingId, productId, updatedAt, deletedAt: null, syncStatus: 'FAILED', integration: { isEnabled: true, deletedAt: null } },
+                data: { syncStatus: 'PENDING', lastError: null },
+            });
         });
     }
 

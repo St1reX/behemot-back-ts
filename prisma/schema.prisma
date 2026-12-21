@@ -314,6 +314,8 @@ model Product {
   isLegacy Boolean @default(false)
   isManagedByBehemot Boolean @default(false)
   contentVersion Int @default(1)
+  deletionStartedAt DateTime?
+  deletionError     String?
   bolmaSyncStatus IntegrationSyncStatus?
   bolmaLastError String?
   bolmaPendingUpdate Json?
@@ -431,6 +433,7 @@ model ProductExternalListing {
   channel    MarketplaceIntegrationChannel
   externalId String?
   externalUrl String?
+  mutationStartedAt DateTime?
   publicationStatus ListingPublicationStatus @default(UNKNOWN)
   lastImportedAt DateTime?
   integrationId String
