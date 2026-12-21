@@ -5,8 +5,12 @@ import { ErliExternalAttributesSchema, type ErliExternalAttribute, type ErliOffe
 import { getErliOfferCategory } from './erliOfferParameters';
 import type { ErliOfferPatch } from './erliOfferUpdate';
 
+function normalizeHeadings(html: string) {
+    return html.replace(/<(\/?)h[123]>/g, '<$1h2>');
+}
+
 function normalizeDescriptionText(content: string) {
-    return sanitizeListingHtml(content, false, ['h1']).replace(/<(\/?)strong>/g, '<$1b>').trim();
+    return normalizeHeadings(sanitizeListingHtml(content, false, ['h1'])).replace(/<(\/?)strong>/g, '<$1b>').trim();
 }
 
 function matchesImage(image: ErliOfferDetails['images'][number], url: string) {
@@ -29,7 +33,7 @@ function matchesDescription(offer: ErliOfferDetails, description: NonNullable<Er
     if (typeof description === 'string') {
         return description.length === 0
             ? sections.length === 0 && !offer.externalDescription?.trim()
-            : sanitizeListingHtml(offer.externalDescription ?? '', true, ['h1']).trim() === description.trim();
+            : normalizeHeadings(sanitizeListingHtml(offer.externalDescription ?? '', true, ['h1'])).trim() === normalizeHeadings(description).trim();
     }
     if (description.sections.length !== sections.length) return false;
     if (sections.length === 0) return !offer.externalDescription?.trim();
@@ -46,35 +50,36 @@ function matchesDescription(offer: ErliOfferDetails, description: NonNullable<Er
     });
 }
 
-function matchesParameter(actual: ErliOfferDetails['attributes'][number] | undefined, expected: ErliExternalAttribute | undefined) {
-    if (!expected) return !actual || (Array.isArray(actual.values) && actual.values.length === 0);
-    if (!actual) return false;
-    if (expected.type === 'dictionary') {
-        return isDeepStrictEqual([...(actual.valueIds ?? [])].sort(), expected.values.map(({ id }) => id).sort());
+function matchesParameter(saved: ErliExternalAttribute, expected: ErliExternalAttribute) {
+    if (saved.type !== expected.type) return false;
+    if (saved.type === 'dictionary' && expected.type === 'dictionary') {
+        return isDeepStrictEqual(saved.values.map(({ id }) => id).sort(), expected.values.map(({ id }) => id).sort());
     }
-    if (expected.type === 'range') {
-        return !Array.isArray(actual.values) && actual.values.from === expected.values.from && actual.values.to === expected.values.to;
-    }
-    return Array.isArray(actual.values) && isDeepStrictEqual(actual.values.map(String).sort(), expected.values.map(String).sort());
+    if (saved.type === 'range' || expected.type === 'range') return isDeepStrictEqual(saved.values, expected.values);
+    return isDeepStrictEqual([...saved.values].sort(), [...expected.values].sort());
 }
 
-export function confirmsErliOfferPatch(offer: ErliOfferDetails, patch: ErliOfferPatch, parameters?: ErliParameterUpdate) {
-    if (patch.weight !== undefined && offer.weight !== patch.weight) return false;
-    if (patch.name !== undefined && offer.name !== patch.name) return false;
-    if (patch.sku !== undefined && (offer.sku ?? '') !== patch.sku) return false;
-    if (patch.price !== undefined && offer.price !== patch.price) return false;
-    if (patch.stock !== undefined && offer.stock !== patch.stock) return false;
-    if (patch.images && !matchesGallery(offer, patch.images)) return false;
-    if (patch.description !== undefined && !matchesDescription(offer, patch.description)) return false;
-    if (!parameters) return true;
-    if (getErliOfferCategory(offer)?.id !== parameters.categoryId) return false;
-    const externalAttributes = ErliExternalAttributesSchema.safeParse(offer.externalAttributes);
-    if (!externalAttributes.success) return false;
-    return parameters.changes.every(({ id, value }) => {
-        const actual = offer.attributes.find((attribute) => attribute.id === id);
-        const saved = externalAttributes.data?.find((attribute) => attribute.id === id && attribute.source === 'marketplace');
-        if (!value) return !saved && matchesParameter(actual, undefined);
-        const expected = patch.externalAttributes?.find((attribute) => attribute.id === id && attribute.source === 'marketplace');
-        return Boolean(saved && expected && matchesParameter(actual, expected));
-    });
+export function getErliConfirmationError(
+    offer: ErliOfferDetails, patch: ErliOfferPatch, parameters?: ErliParameterUpdate, parameterNames?: Record<string, string>,
+) {
+    const fields: string[] = [];
+    if (patch.weight !== undefined && offer.weight !== patch.weight) fields.push('waga');
+    if (patch.name !== undefined && offer.name !== patch.name) fields.push('tytuł');
+    if (patch.sku !== undefined && (offer.sku ?? '') !== patch.sku) fields.push('SKU');
+    if (patch.price !== undefined && offer.price !== patch.price) fields.push('cena');
+    if (patch.stock !== undefined && offer.stock !== patch.stock) fields.push('stan magazynowy');
+    if (patch.images && !matchesGallery(offer, patch.images)) fields.push('galeria');
+    if (patch.description !== undefined && !matchesDescription(offer, patch.description)) fields.push('opis');
+    if (parameters) {
+        if (getErliOfferCategory(offer)?.id !== parameters.categoryId) fields.push('kategoria');
+        const externalAttributes = ErliExternalAttributesSchema.safeParse(offer.externalAttributes);
+        for (const { id, value } of parameters.changes) {
+            const saved = externalAttributes.data?.find((attribute) => attribute.id === id && attribute.source === 'marketplace');
+            const expected = patch.externalAttributes?.find((attribute) => attribute.id === id && attribute.source === 'marketplace');
+            if (externalAttributes.success && (value ? saved && expected && matchesParameter(saved, expected) : !saved)) continue;
+            const name = parameterNames?.[id] ?? offer.attributes.find((attribute) => attribute.id === id)?.name ?? id;
+            fields.push(`parametr „${name}”`);
+        }
+    }
+    return fields.length ? `ERLI nie potwierdziło zmian w polach: ${fields.join(', ')}.` : undefined;
 }

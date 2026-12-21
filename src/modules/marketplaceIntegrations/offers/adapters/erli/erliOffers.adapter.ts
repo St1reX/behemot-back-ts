@@ -11,7 +11,7 @@ import { ErliExternalAttributesSchema, ErliOffersQuerySchema, type ErliOfferDeta
 import { mapErliListingEditOptions, mapErliOfferDetails, mapErliOfferPreview, mapErliPublicationStatus } from './erliOffers.mapper';
 import { buildErliOfferPatch, erliProductDescription } from './editing/erliOfferUpdate';
 import { buildErliParameterPatch, loadErliCategoryParameters, mapErliCategoryAttributeDefinition } from './editing/erliOfferParameters';
-import { confirmsErliOfferPatch } from './editing/erliOfferConfirmation';
+import { getErliConfirmationError } from './editing/erliOfferConfirmation';
 
 const confirmationTimeoutMs = 40_000;
 const confirmationIntervalMs = 3_000;
@@ -243,28 +243,32 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         }
         if (sync?.confirmation?.channel === 'ERLI') {
             if (offer.archived) throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta ERLI została zarchiwizowana.');
-            if (confirmsErliOfferPatch(offer, sync.confirmation.patch, parameters)) return mapErliOfferDetails(offer);
-            return sync.waitForConfirmation(sync.confirmation, confirmationIntervalMs);
+            const error = getErliConfirmationError(offer, sync.confirmation.patch, parameters, sync.confirmation.parameterNames);
+            if (!error) return mapErliOfferDetails(offer);
+            return sync.waitForConfirmation(sync.confirmation, confirmationIntervalMs, error);
         }
         const offerPatch = buildErliOfferPatch(offer, input, sync?.content);
         if (!parameters && Object.keys(offerPatch).length === 0) {
             if (sync) return mapErliOfferDetails(offer);
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazane wartości są już zapisane w ofercie ERLI.');
         }
-        const externalAttributes = parameters ? await buildErliParameterPatch(baseUrl, apiKey, offer, parameters) : undefined;
-        const patch = { ...offerPatch, externalAttributes };
-        if (sync && confirmsErliOfferPatch(offer, patch, parameters)) return mapErliOfferDetails(offer);
+        const parameterPatch = parameters ? await buildErliParameterPatch(baseUrl, apiKey, offer, parameters) : undefined;
+        const patch = { ...offerPatch, externalAttributes: parameterPatch?.externalAttributes };
+        const parameterNames = parameterPatch?.parameterNames;
+        if (sync && !getErliConfirmationError(offer, patch, parameters, parameterNames)) return mapErliOfferDetails(offer);
         await ErliOffersApiClient.updateOffer(baseUrl, apiKey, externalId, patch);
-        if (sync) return sync.waitForConfirmation({ channel: 'ERLI', patch }, confirmationIntervalMs);
+        if (sync) return sync.waitForConfirmation({ channel: 'ERLI', patch, parameterNames }, confirmationIntervalMs);
 
         const deadline = Date.now() + confirmationTimeoutMs;
         let remainingMs = confirmationTimeoutMs;
+        let confirmationError: string | undefined;
         while (remainingMs > 0) {
             try {
                 const current = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId, {
                     timeoutMs: Math.min(10_000, remainingMs),
                 });
-                if (confirmsErliOfferPatch(current, patch, parameters)) return mapErliOfferDetails(current);
+                confirmationError = getErliConfirmationError(current, patch, parameters, parameterNames);
+                if (!confirmationError) return mapErliOfferDetails(current);
             } catch (error) {
                 if (!(error instanceof AppError)) throw error;
                 if (error.statusCode !== 502) {
@@ -277,7 +281,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
             remainingMs = deadline - Date.now();
         }
         throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502,
-            'ERLI przyjęło zapis, ale nowe wartości nie są jeszcze widoczne w API. Sprawdź aktualne dane oferty przed ponowieniem zapisu.');
+            confirmationError ?? 'ERLI przyjęło zapis, ale nie udało się odczytać danych oferty. Sprawdź aktualne dane przed ponowieniem zapisu.');
     }
 
     async getListings(context: MarketplaceConnectionContext, options: MarketplaceListingsPageOptions = {}): Promise<MarketplaceListingsPage> {

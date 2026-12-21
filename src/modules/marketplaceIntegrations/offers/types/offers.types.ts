@@ -18,13 +18,13 @@ export interface MarketplacePublicationResult extends MarketplaceListingPublicat
 
 export type ListingUpdateConfirmation =
     | { channel: 'ALLEGRO'; operationId?: string; content?: Awaited<ReturnType<typeof prepareAllegroContent>> }
-    | { channel: 'ERLI'; patch: ErliOfferPatch }
+    | { channel: 'ERLI'; patch: ErliOfferPatch; parameterNames?: Record<string, string> }
     | { channel: 'EMAG'; salePrice?: number; vatId?: string | null; documentation?: Pick<EmagProductSave, 'name' | 'description' | 'images' | 'brand'> };
 
 export interface ListingUpdateSync {
     content?: ManagedListingUpdate['content'];
     confirmation?: ListingUpdateConfirmation;
-    waitForConfirmation: (confirmation: ListingUpdateConfirmation, delayMs: number) => Promise<never>;
+    waitForConfirmation: (confirmation: ListingUpdateConfirmation, delayMs: number, timeoutMessage?: string) => Promise<never>;
 }
 
 export interface MarketplaceOffersAdapter {

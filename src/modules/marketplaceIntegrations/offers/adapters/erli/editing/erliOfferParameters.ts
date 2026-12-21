@@ -104,14 +104,15 @@ function parameterNumber(field: ErliListingParameter, input: string) {
 
 export async function buildErliParameterPatch(baseUrl: string, apiKey: string, offer: ErliOfferDetails, update: ErliParameterUpdate) {
     const { options, externalAttributes } = await loadErliCategoryParameters(baseUrl, apiKey, offer);
+    const fields = new Map(options.fields.map((field) => [field.id, field]));
+    const parameterNames = Object.fromEntries(update.changes.map(({ id }) => [id, fields.get(id)?.name ?? id]));
     if (update.categoryId === options.category.id && update.version !== options.version && update.changes.every(({ id, value }) => {
-        const field = options.fields.find((item) => item.id === id);
+        const field = fields.get(id);
         return field && JSON.stringify(field.value) === JSON.stringify(value);
-    })) return externalAttributes;
+    })) return { externalAttributes, parameterNames };
     if (update.categoryId !== options.category.id || update.version !== options.version) {
         invalid('Kategoria lub parametry oferty zmieniły się w ERLI. Otwórz edytor ponownie.');
     }
-    const fields = new Map(options.fields.map((field) => [field.id, field]));
     const changes = new Map<string, ErliExternalAttribute | null>();
     const usedIndexes = new Set(externalAttributes.map(({ index }) => index));
     if (offer.externalVariantGroup?.source !== 'marketplace') {
@@ -178,5 +179,5 @@ export async function buildErliParameterPatch(baseUrl: string, apiKey: string, o
     for (const attribute of changes.values()) {
         if (attribute) merged.push(attribute);
     }
-    return merged;
+    return { externalAttributes: merged, parameterNames };
 }

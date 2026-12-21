@@ -21,11 +21,11 @@ export async function processProductListingSync(job: Job<ProductListingSyncJobDa
             await MarketplaceOffersService.updateListing(integrationId, listingId, requestedByUserId, input, {
                 content,
                 confirmation: job.data.confirmation,
-                waitForConfirmation: async (confirmation, delayMs) => {
+                waitForConfirmation: async (confirmation, delayMs, timeoutMessage) => {
                     const now = Date.now();
                     const confirmationDeadline = job.data.confirmationDeadline ?? now + PRODUCT_OPERATION_TIMEOUT_MS;
                     if (now >= confirmationDeadline) {
-                        throw new UnrecoverableError('Marketplace nie potwierdził aktualizacji oferty w wyznaczonym czasie.');
+                        throw new UnrecoverableError(timeoutMessage ?? 'Marketplace nie potwierdził aktualizacji oferty w wyznaczonym czasie.');
                     }
                     await job.updateData({ ...job.data, confirmation, confirmationDeadline });
                     const interval = job.attemptsStarted > 20 ? Math.max(delayMs, 30_000) : delayMs;
