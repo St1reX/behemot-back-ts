@@ -8,8 +8,9 @@ import { withBolmaCatalogLock } from '../../bolma/bolma.lock';
 import type { MarketplaceListingDeletion, MarketplaceListingDeletionResult } from '../../marketplaceIntegrations/offers/types/offers.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../marketplaceIntegrations/providers/marketplaceConnection';
 import { ProductDeletionRepository } from '../repositories/productDeletionRepository';
-import { ProductListingDraftSnapshotSchema } from '../schemas/product.schema';
-import type { ConfirmedListing, DeleteProductResponse, ProductRecord, ProductResponse } from '../types/product.types';
+import { ProductListingDraftSnapshotSchema } from '../schemas/productListingSnapshot.schema';
+import type { DeleteProductResponse, ProductResponse } from '../types/product.response.types';
+import type { ConfirmedListing, ProductRecord } from '../types/product.types';
 import { ProductService } from './product.service';
 
 export class ProductDeletionService {

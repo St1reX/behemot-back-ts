@@ -1,0 +1,98 @@
+import type { MarketplaceIntegrationChannel, IntegrationSyncStatus, ListingPublicationStatus, ProductSide, Prisma } from '@prisma/client';
+
+export interface ProductResponse {
+    id: string;
+    isLegacy: boolean;
+    isManagedByBehemot: boolean;
+    contentVersion: number;
+    deletionStatus: 'PENDING' | 'FAILED' | null;
+    deletionError: string | null;
+    bolmaSyncStatus: IntegrationSyncStatus | null;
+    bolmaLastError: string | null;
+    canRetryBolmaUpdate: boolean;
+    title: string | null;
+    summary: string | null;
+    description: string | null;
+    listingContentError: string | null;
+    imagesUrls: string[];
+    descriptionImagesUrls: string[];
+    includePhotosInDescription: boolean | null;
+    bolmaListings: { id: string; externalId: string; categoryId: string; fitmentIds: string[] }[];
+    price: Prisma.Decimal | null;
+    priceInListingContent: boolean;
+    quantity: number | null;
+    customName: string | null;
+    customSummary: string | null;
+    customDescription: string | null;
+    internalNote: string | null;
+    side: ProductSide | null;
+    weight: Prisma.Decimal | null;
+    length: Prisma.Decimal | null;
+    width: Prisma.Decimal | null;
+    height: Prisma.Decimal | null;
+    sku: string;
+    ean: string | null;
+    oem: string[];
+    warehouseLocation: string | null;
+    warehouse: {
+        id: string;
+        name: string;
+    } | null;
+    listingTemplate: {
+        id: string;
+        name: string;
+    } | null;
+    department: {
+        id: string;
+        name: string;
+        shortcut: string;
+    } | null;
+    producer: {
+        id: string;
+        name: string;
+    } | null;
+    primaryFitment: ProductResponseFitment | null;
+    productFitments: ProductResponseFitment[];
+    externalListings: {
+        id: string;
+        integrationId: string;
+        fitmentIds: string[];
+        integration: { id: string; name: string; isEnabled: boolean };
+        lastSyncedContentVersion: number | null;
+        canRetryUpdate?: boolean;
+        channel: MarketplaceIntegrationChannel;
+        externalId: string | null;
+        externalUrl: string | null;
+        publicationStatus: ListingPublicationStatus;
+        lastImportedAt: Date | null;
+        syncStatus: IntegrationSyncStatus;
+        lastSyncedAt: Date | null;
+        lastError: string | null;
+    }[];
+    createdAt: Date;
+    updatedAt: Date;
+}
+
+export interface ProductResponseFitment {
+    id: string;
+    isPrimary: boolean;
+    carBrand: { id: string; name: string } | null;
+    carModel: { id: string; name: string; carBrand: { id: string; name: string } } | null;
+    carGeneration: {
+        id: string;
+        startProduction: number;
+        endProduction: number | null;
+        carModel: {
+            id: string;
+            name: string;
+            carBrand: {
+                id: string;
+                name: string;
+            };
+        };
+    } | null;
+}
+
+export interface DeleteProductResponse {
+    message: string;
+}

@@ -20,9 +20,20 @@ import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrati
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../marketplaceIntegrations/providers/marketplaceConnection';
 import { mapProductResponse } from '../mappers/productMapper';
 import { ProductRepository } from '../repositories/productRepository';
-import { CreateProductDTO, ProductListingCreationDTO, ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema, type ProductListingChanges, type ProductListingEdit, RetryProductListingDTO, RetryProductListingUpdateDTO, UpdateProductDetailsDTO, UpdateProductDTO } from '../schemas/product.schema';
+import { hasPendingListingUpdate, ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema } from '../schemas/productListingSnapshot.schema';
+import type {
+    CreateProductDTO,
+    ProductListingChanges,
+    ProductListingCreationDTO,
+    ProductListingEdit,
+    RetryProductListingDTO,
+    RetryProductListingUpdateDTO,
+    UpdateProductDetailsDTO,
+    UpdateProductDTO,
+} from '../types/product.request.types';
+import type { ProductResponse } from '../types/product.response.types';
 import { enqueueProductListingDrafts, enqueueProductListingUpdates, getInitialProductListingDraftJobData, getProductListingDraftJobState } from '../jobs/productListing.queue';
-import type { ProductRecord, ProductResponse, ProductListingDraftJobData, ProductListingSyncJobData, ProductListingUpdate, ProductUpdateOptions } from '../types/product.types';
+import type { ProductRecord, ProductListingDraftJobData, ProductListingSyncJobData, ProductListingUpdate, ProductUpdateOptions } from '../types/product.types';
 import { storeProductImages } from '../uploads/product.upload';
 
 export class ProductService {
@@ -156,7 +167,7 @@ export class ProductService {
         if (!listing) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono oferty dla tego produktu.');
         const canRetry = listing.externalId
             ? listing.syncStatus === 'FAILED' && listing.lastSyncedContentVersion === null
-                && !(listing.marketplaceSnapshot && typeof listing.marketplaceSnapshot === 'object' && 'pendingUpdate' in listing.marketplaceSnapshot)
+                && !hasPendingListingUpdate(listing.marketplaceSnapshot)
             : listing.syncStatus === 'FAILED' || listing.syncStatus === 'PENDING';
         if (product.deletionStartedAt || product.isLegacy || !product.isManagedByBehemot || !canRetry || listing.channel === 'PRESTASHOP') {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Ta oferta nie jest dostępna do ponowienia.');
@@ -443,7 +454,7 @@ export class ProductService {
             }
             let pendingInput: ProductListingUpdate['input'] | undefined;
             const saved = listing.marketplaceSnapshot;
-            if (listing.syncStatus === 'FAILED' && saved && typeof saved === 'object' && 'pendingUpdate' in saved) {
+            if (listing.syncStatus === 'FAILED' && hasPendingListingUpdate(saved)) {
                 const snapshot = ProductListingUpdateSnapshotSchema.safeParse(saved);
                 if (!snapshot.success) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się odczytać poprzedniej aktualizacji. Odśwież produkt.');
                 pendingInput = snapshot.data.pendingUpdate.input;

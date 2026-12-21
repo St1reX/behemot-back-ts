@@ -16,7 +16,7 @@ import {
     UpdateProductDetailsSchema,
     UpdateProductRequestSchema,
 } from './schemas/product.schema';
-import { DeleteProductResponse, ProductResponse } from './types/product.types';
+import type { DeleteProductResponse, ProductResponse } from './types/product.response.types';
 import type { ProductListingTemplatePreviewResponse } from '../productListingTemplate/types/productListingTemplate.types';
 import { cleanupFailedImageUpload, parseProductUploads } from './uploads/product.upload';
 import { ACTIONS } from '../../shared/constants/actions';

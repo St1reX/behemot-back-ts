@@ -2,7 +2,7 @@ import { DelayedError, Job, UnrecoverableError } from 'bullmq';
 import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import { MarketplaceOffersService } from '../../../marketplaceIntegrations/offers/offers.service';
 import { loadOffersIntegration } from '../../../marketplaceIntegrations/providers/marketplaceConnection';
-import { ProductListingUpdateSnapshotSchema } from '../../schemas/product.schema';
+import { ProductListingUpdateSnapshotSchema } from '../../schemas/productListingSnapshot.schema';
 import { ProductService } from '../../services/product.service';
 import { ProductRepository } from '../../repositories/productRepository';
 import type { ProductListingSyncJobData } from '../../types/product.types';

@@ -7,7 +7,7 @@ import { productListingPlaceholders } from '../../productListingTemplate/constan
 import { mapProductListingContent } from '../../productListingTemplate/mappers/productListingContentMapper';
 import type { ProductListingTemplatePreviewResponse } from '../../productListingTemplate/types/productListingTemplate.types';
 import { ProductRepository } from '../repositories/productRepository';
-import type { PreviewProductListingDTO } from '../schemas/product.schema';
+import type { PreviewProductListingDTO } from '../types/product.request.types';
 
 export class ProductPreviewService {
     static async previewProductListing(product: PreviewProductListingDTO): Promise<ProductListingTemplatePreviewResponse> {

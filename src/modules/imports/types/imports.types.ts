@@ -1,4 +1,4 @@
-import type { ImportProductDTO } from '../../product/schemas/product.schema';
+import type { ImportProductDTO } from '../../product/types/product.request.types';
 import type { SeedVehicle } from '../../bolma/vehicleCatalog';
 
 export interface BolmaVehicleSyncRecord {

@@ -11,7 +11,7 @@ import { expectedListingState } from '../../../marketplaceIntegrations/offerSync
 import { sanitizeListingHtml } from '../../../productListingTemplate/utils/rendering/listingHtml';
 import { ProductRepository } from '../../repositories/productRepository';
 import { ProductService } from '../../services/product.service';
-import { ProductListingDraftSnapshotSchema } from '../../schemas/product.schema';
+import { ProductListingDraftSnapshotSchema } from '../../schemas/productListingSnapshot.schema';
 import type { ProductListingDraftJobData } from '../../types/product.types';
 
 export async function processProductListingCreation(job: Job<ProductListingDraftJobData>, token?: string) {

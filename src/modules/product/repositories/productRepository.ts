@@ -4,13 +4,13 @@ import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrati
 import type { MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
 import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
 import type { BolmaProductUpdate } from '../../bolma/schemas/bolma.schema';
-import type { ProductDraftRetry, ProductDraftIntegration, ProductListingSyncJobData, ProductListingUpdate, ProductUpdateOptions } from '../types/product.types';
+import type { PendingListingUpdate, ProductDraftRetry, ProductDraftIntegration, ProductListingSyncJobData, ProductListingUpdate, ProductUpdateOptions } from '../types/product.types';
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { ProductListingTemplateRepository } from '../../productListingTemplate/repositories/productListingTemplateRepository';
 import { validateProductFitments } from '../../productFitment/validateProductFitments';
 import { prisma } from '../../../config/database';
-import { CreateProductDTO, type PendingListingUpdate, UpdateProductDetailsDTO, UpdateProductDTO } from '../schemas/product.schema';
+import type { CreateProductDTO, UpdateProductDetailsDTO, UpdateProductDTO } from '../types/product.request.types';
 
 const productSelect = {
     id: true,

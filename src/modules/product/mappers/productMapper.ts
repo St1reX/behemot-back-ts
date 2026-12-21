@@ -2,7 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { PRODUCT_OPERATION_TIMEOUT_MS } from '../constants/productOperations';
 import { mapProductListingContent } from '../../productListingTemplate/mappers/productListingContentMapper';
 import type { ProductRepository } from '../repositories/productRepository';
-import { ProductResponse } from '../types/product.types';
+import { hasPendingListingUpdate } from '../schemas/productListingSnapshot.schema';
+import type { ProductResponse } from '../types/product.response.types';
 
 type ProductWithListingData = Awaited<ReturnType<typeof ProductRepository.findAll>>[number];
 
@@ -37,8 +38,7 @@ export function mapProductResponse(product: ProductWithListingData): ProductResp
             return {
                 ...listing, fitmentIds: fitments.map(({ productFitmentId }) => productFitmentId),
                 externalUrl: listing.channel === 'ERLI' && listing.publicationStatus !== 'ACTIVE' ? null : listing.externalUrl,
-                canRetryUpdate: listing.syncStatus === 'FAILED' && Boolean(marketplaceSnapshot && typeof marketplaceSnapshot === 'object'
-                    && 'pendingUpdate' in marketplaceSnapshot),
+                canRetryUpdate: listing.syncStatus === 'FAILED' && hasPendingListingUpdate(marketplaceSnapshot),
             };
         }),
         title,

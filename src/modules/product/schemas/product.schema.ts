@@ -4,7 +4,7 @@ import { decimalSchema, dimensionSchema, weightSchema } from '../../../shared/sc
 import { ProductSide } from '@prisma/client';
 import { ProductFitmentFieldsSchema } from '../../productFitment/schemas/productFitment.schema';
 import { EmagListingTranslationsSchema } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
-import { ManagedListingUpdateSchema, MarketplaceListingDraftSettingsSchema, MarketplaceListingUpdateSchema } from '../../marketplaceIntegrations/offers/schemas/offersUpdate.schema';
+import { MarketplaceListingDraftSettingsSchema, MarketplaceListingUpdateSchema } from '../../marketplaceIntegrations/offers/schemas/offersUpdate.schema';
 import { BolmaPublicationSchema } from '../../bolma/schemas/bolma.schema';
 
 const imageUrlSchema = z.string().url().refine((url) => /^https?:\/\//i.test(url), 'Użyj adresu HTTP lub HTTPS.');
@@ -43,8 +43,6 @@ export const CreateProductSchema = z.object({
     }),
 }).strict();
 
-export type CreateProductDTO = z.infer<typeof CreateProductSchema>;
-
 export const PreviewProductListingSchema = CreateProductSchema.pick({
     sku: true,
     ean: true,
@@ -66,11 +64,7 @@ export const PreviewProductListingSchema = CreateProductSchema.pick({
     carGenerationId: UuidSchema.nullable(),
 });
 
-export type PreviewProductListingDTO = z.infer<typeof PreviewProductListingSchema>;
-
 export const UpdateProductSchema = CreateProductSchema.omit({ quantity: true });
-
-export type UpdateProductDTO = z.infer<typeof UpdateProductSchema>;
 
 const ProductListingCreationSchema = z.object({
     includePhotosInDescription: z.boolean().optional(),
@@ -81,26 +75,12 @@ const ProductListingCreationSchema = z.object({
         .refine((integrations) => new Set(integrations.map(({ integrationId }) => integrationId)).size === integrations.length),
 }).strict();
 
-export type ProductListingCreationDTO = z.infer<typeof ProductListingCreationSchema>;
-
 export const ProductListingParamsSchema = z.object({ id: UuidSchema, listingId: UuidSchema });
 export const RetryProductListingSchema = z.object({
     confirmMissingAllegroDraft: z.boolean().optional(),
     settings: MarketplaceListingDraftSettingsSchema.optional(),
     price: decimalSchema.positive().optional(),
 }).strict();
-export type RetryProductListingDTO = z.infer<typeof RetryProductListingSchema>;
-
-export const ProductListingDraftSnapshotSchema = z.object({
-    category: z.string().nullable().optional(),
-    confirmedFields: z.object({ category: z.boolean().optional() }).optional(),
-    draftCreation: z.object({
-        attemptId: UuidSchema,
-        settings: MarketplaceListingDraftSettingsSchema,
-        submissionStarted: z.boolean(),
-        submittedSku: z.string().optional(),
-    }),
-});
 
 // JSON requests already contain the product; multipart carries it in the data field.
 function parseProductBody(body: unknown, context: z.RefinementCtx) {
@@ -135,28 +115,17 @@ export const RetryProductListingUpdateSchema = z.object({
     price: decimalSchema.positive().optional(),
     input: listingInput.optional(),
 }).strict();
-export type RetryProductListingUpdateDTO = z.infer<typeof RetryProductListingUpdateSchema>;
 
 const listingChanges = z.array(z.object({
     listingId: UuidSchema,
     input: listingInput,
 }).strict()).refine((changes) => new Set(changes.map(({ listingId }) => listingId)).size === changes.length);
 
-export type ProductListingChanges = z.infer<typeof listingChanges>;
 export const UpdateProductRequestSchema = z.preprocess(parseProductBody, UpdateProductSchema.extend({
     listingChanges: listingChanges.optional(),
     listingCreation: ProductListingCreationSchema.omit({ includePhotosInDescription: true }).optional(),
     bolmaPublication: BolmaPublicationSchema.optional(),
 }));
-export type ProductListingEdit = Pick<z.infer<typeof UpdateProductRequestSchema>, 'listingChanges' | 'listingCreation' | 'bolmaPublication'>;
-
-export const ProductListingUpdateSnapshotSchema = z.object({
-    pendingUpdate: z.object({
-        attemptId: UuidSchema.optional(), input: ManagedListingUpdateSchema,
-        contentVersion: z.number().int(), verifyDraft: z.boolean().optional(),
-    }).refine(({ input, verifyDraft }) => verifyDraft || Object.keys(input).length > 0),
-});
-export type PendingListingUpdate = z.infer<typeof ProductListingUpdateSnapshotSchema>['pendingUpdate'];
 
 export const UpdateProductDetailsSchema = CreateProductSchema.pick({
     customName: true,
@@ -175,8 +144,6 @@ export const UpdateProductDetailsSchema = CreateProductSchema.pick({
     departmentId: UuidSchema.nullable(),
     producerId: UuidSchema.nullable(),
 }).partial().refine((data) => Object.keys(data).length > 0, 'Podaj co najmniej jedno pole do zmiany.');
-
-export type UpdateProductDetailsDTO = z.infer<typeof UpdateProductDetailsSchema>;
 
 // Internal import contract; it is deliberately not exposed by product routes.
 export const ImportProductSchema = CreateProductSchema.omit({ isManagedByBehemot: true, includePhotosInDescription: true }).extend({
@@ -199,5 +166,3 @@ export const ImportProductSchema = CreateProductSchema.omit({ isManagedByBehemot
     internalNote: z.string().nullable().default(null),
     ean: CreateProductSchema.shape.ean.nullable().default(null),
 });
-
-export type ImportProductDTO = z.infer<typeof ImportProductSchema>;
