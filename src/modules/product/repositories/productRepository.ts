@@ -307,14 +307,17 @@ export class ProductRepository {
         });
     }
 
-    static saveDraftVerification(listingId: string, externalId: string, updatedAt: Date, version: number, snapshot: Prisma.InputJsonObject, error?: string) {
+    static saveDraftVerification(
+        listingId: string, externalId: string, updatedAt: Date, version: number, snapshot: Prisma.InputJsonObject,
+        error?: string, status: 'FAILED' | 'PENDING' = 'FAILED',
+    ) {
         return prisma.productExternalListing.updateMany({
             where: {
-                id: listingId, externalId, updatedAt, deletedAt: null, syncStatus: 'FAILED', lastSyncedContentVersion: null,
+                id: listingId, externalId, updatedAt, deletedAt: null, syncStatus: status, lastSyncedContentVersion: null,
                 product: { deletedAt: null, contentVersion: version, isLegacy: false, isManagedByBehemot: true },
                 integration: { isEnabled: true, deletedAt: null },
             },
-            data: error ? { lastError: error } : {
+            data: error ? { syncStatus: 'FAILED', lastError: error, ...(status === 'PENDING' && { marketplaceSnapshot: snapshot }) } : {
                 syncStatus: 'SYNCED', lastError: null, lastSyncedAt: new Date(), lastSyncedContentVersion: version,
                 publicationStatus: 'INACTIVE', marketplaceSnapshot: snapshot,
             },
@@ -354,12 +357,28 @@ export class ProductRepository {
 
     static update(
         productId: string,
+        contentVersion: number,
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
         productFitments?: UpdateProductDTO['productFitments'],
         updates: Omit<ProductListingSyncJobData, 'contentVersion'>[] = [],
+        conflictId?: string,
     ) {
         return prisma.$transaction(async (tx) => {
-            await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${productId} FOR UPDATE`;
+            const [current] = await tx.$queryRaw<{ contentVersion: number; managed: boolean }[]>`
+                SELECT "contentVersion", ("isManagedByBehemot" AND NOT "isLegacy") AS managed FROM "Product"
+                WHERE id = ${productId} AND "deletedAt" IS NULL FOR UPDATE`;
+            if (!current || (current.managed && current.contentVersion !== contentVersion) || (conflictId && !current.managed)) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Produkt zmienił się. Odśwież dane.');
+            }
+            if (current.managed) {
+                const blocked = await tx.$queryRaw<{ id: string; syncStatus: string }[]>`
+                    SELECT id, "syncStatus" FROM "ProductExternalListing"
+                    WHERE "productId" = ${productId} AND "deletedAt" IS NULL AND "syncStatus" IN ('FAILED', 'PENDING') FOR UPDATE`;
+                if (blocked.some(({ syncStatus }) => syncStatus === 'PENDING')
+                    || (conflictId ? !blocked.some(({ id }) => id === conflictId) : blocked.length > 0)) {
+                    throw new AppError(ErrorNames.CONFLICT, 409, 'Stan synchronizacji ofert zmienił się. Odśwież produkt.');
+                }
+            }
             if (productFitments !== undefined) {
                 const fitments = await validateProductFitments(tx, productFitments);
                 const existing = await tx.productFitment.findMany({
@@ -402,8 +421,8 @@ export class ProductRepository {
             const product = await tx.product.update({
                 where: { id: productId, deletedAt: null }, data: { ...data, contentVersion: { increment: 1 } }, select: productSelect,
             });
-            for (const { listingId, input } of updates) {
-                const pendingUpdate = JSON.stringify({ input, contentVersion: product.contentVersion });
+            for (const { listingId, input, verifyDraft } of updates) {
+                const pendingUpdate = JSON.stringify({ input, contentVersion: product.contentVersion, verifyDraft });
                 const count = await tx.$executeRaw`
                     UPDATE "ProductExternalListing" SET "syncStatus" = 'PENDING', "lastError" = NULL, "updatedAt" = CURRENT_TIMESTAMP,
                         "marketplaceSnapshot" = COALESCE("marketplaceSnapshot", '{}'::jsonb) || jsonb_build_object('pendingUpdate', ${pendingUpdate}::jsonb)

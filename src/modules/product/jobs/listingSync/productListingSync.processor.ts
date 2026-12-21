@@ -1,6 +1,8 @@
 import { DelayedError, Job, UnrecoverableError } from 'bullmq';
-import { AppError } from '../../../../errors/errorHandler';
+import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import { MarketplaceOffersService } from '../../../marketplaceIntegrations/offers/offers.service';
+import { loadOffersIntegration } from '../../../marketplaceIntegrations/providers/marketplaceConnection';
+import { ProductService } from '../../product.service';
 import { ProductRepository } from '../../repositories/productRepository';
 import type { ProductListingSyncJobData } from '../../types/product.types';
 
@@ -18,7 +20,21 @@ export async function processProductListingSync(job: Job<ProductListingSyncJobDa
                 throw new DelayedError();
             },
         });
-        await ProductRepository.confirmListingUpdate(listingId, contentVersion);
+        if (job.data.verifyDraft) {
+            const product = await ProductRepository.findById(productId);
+            const draft = product?.externalListings.find(({ id }) => id === listingId);
+            if (!product || !draft?.externalId || draft.syncStatus !== 'PENDING') return;
+            const connection = await loadOffersIntegration(integrationId, draft.channel);
+            const result = await ProductService.verifyListingDraft(product, draft, draft.externalId, connection);
+            const previous = draft.marketplaceSnapshot;
+            const { pendingUpdate: _confirmed, ...remaining } = previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {};
+            const saved = await ProductRepository.saveDraftVerification(
+                listingId, draft.externalId, draft.updatedAt, product.contentVersion, result.error ? remaining : result.snapshot, result.error, 'PENDING',
+            );
+            if (!saved.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic zmienił się podczas weryfikacji.');
+        } else {
+            await ProductRepository.confirmListingUpdate(listingId, contentVersion);
+        }
     } catch (error) {
         if (error instanceof DelayedError) throw error;
         const retryable = error instanceof AppError && (error.statusCode === 429 || (job.data.confirmation && error.statusCode >= 500));

@@ -10,6 +10,7 @@ import {
     PreviewProductListingSchema,
     ProductListingParamsSchema,
     RetryProductListingSchema,
+    RetryProductListingUpdateSchema,
     UpdateProductDetailsSchema,
     UpdateProductRequestSchema,
 } from './schemas/product.schema';
@@ -122,7 +123,8 @@ export class ProductController {
     static async retryListingUpdate(req: Request, res: Response<ProductResponse>, next: NextFunction) {
         try {
             const { id, listingId } = ProductListingParamsSchema.parse(req.params);
-            res.status(200).json(await ProductService.retryListingUpdate(id, listingId, req.user!.id));
+            const input = RetryProductListingUpdateSchema.parse(req.body ?? {});
+            res.status(200).json(await ProductService.retryListingUpdate(id, listingId, req.user!.id, input));
         } catch (error) {
             next(error);
         }

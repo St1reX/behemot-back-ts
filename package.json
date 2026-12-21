@@ -6,6 +6,9 @@
     "scripts": {
         "test": "echo \"Error: no test specified\" && exit 1",
         "dev": "node node_modules/concurrently/dist/bin/index.js --kill-others-on-fail \"node node_modules/nodemon/bin/nodemon.js src/server.ts\" \"node node_modules/nodemon/bin/nodemon.js src/worker.ts\"",
+        "start": "concurrently --kill-others-on-fail \"npm run start:api\" \"npm run start:worker\"",
+        "start:api": "node dist/src/server.js",
+        "start:worker": "node dist/src/worker.js",
         "prisma:full": "prisma generate && prisma migrate deploy",
         "dev:api": "node node_modules/nodemon/bin/nodemon.js src/server.ts",
         "dev:worker": "node node_modules/nodemon/bin/nodemon.js src/worker.ts",

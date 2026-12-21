@@ -24,7 +24,7 @@ import { mapProductListingContent } from '../productListingTemplate/mappers/prod
 import type { ProductListingTemplatePreviewResponse } from '../productListingTemplate/types/productListingTemplate.types';
 import { mapProductResponse } from './mappers/productMapper';
 import { ProductRepository } from './repositories/productRepository';
-import { CreateProductDTO, PreviewProductListingDTO, ProductListingCreationDTO, ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema, type ProductListingChanges, RetryProductListingDTO, UpdateProductDetailsDTO, UpdateProductDTO } from './schemas/product.schema';
+import { CreateProductDTO, PreviewProductListingDTO, ProductListingCreationDTO, ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema, type ProductListingChanges, RetryProductListingDTO, RetryProductListingUpdateDTO, UpdateProductDetailsDTO, UpdateProductDTO } from './schemas/product.schema';
 import { enqueueProductListingDrafts, enqueueProductListingUpdates, getInitialProductListingDraftJobData, getProductListingDraftJobState } from './jobs/productListing.queue';
 import { DeleteProductResponse, ProductResponse, type ProductListingDraftJobData, type ProductListingSyncJobData } from './types/product.types';
 import { storeProductImages } from './uploads/product.upload';
@@ -73,6 +73,7 @@ export class ProductService {
         const draft = await this.readListingDraftSettings(productId, listingId);
         return {
             hasSettings: draft.settings?.integrationId === listing.integrationId,
+            settings: draft.settings?.integrationId === listing.integrationId ? draft.settings : null,
             allegroReference: listing.channel === 'ALLEGRO' && draft.submissionStarted ? `BHM-${listing.id}` : null,
         };
     }
@@ -80,6 +81,9 @@ export class ProductService {
     static async retryListingDraft(productId: string, listingId: string, input: RetryProductListingDTO, userId?: string) {
         const { product, listing } = await this.getManagedListingForRetry(productId, listingId);
         if (listing.externalId) {
+            if (input.settings || input.price !== undefined) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic ma już identyfikator. Odśwież produkt i popraw powiązaną ofertę.');
+            }
             const connection = await loadOffersIntegration(listing.integrationId, listing.channel);
             const { error, snapshot } = await this.verifyListingDraft(product, listing, listing.externalId, connection);
             const saved = await ProductRepository.saveDraftVerification(listingId, listing.externalId, listing.updatedAt, product.contentVersion, snapshot, error);
@@ -104,13 +108,18 @@ export class ProductService {
             if (!abandoned.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic się zmienił. Odśwież produkt.');
             draft = await this.readListingDraftSettings(productId, listingId);
         }
-        const settings = draft.settings;
+        const settings = input.settings ?? draft.settings;
         if (!settings || settings.integrationId !== listing.integrationId) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Brakuje zapisanych ustawień szkicu. Poproś administratora o pomoc.');
         }
         const [integration] = await ProductRepository.findDraftIntegrations([settings.integrationId]);
         if (!integration) throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Konto jest wyłączone lub nie obsługuje tworzenia szkiców.');
         this.validateListingDraftSettings(integration, settings);
+        if (input.price !== undefined && !product.price?.eq(input.price)) {
+            const existing = mapProductResponse(product);
+            const updates = await this.prepareListingUpdates(existing, input.price, [], userId);
+            await this.saveProductUpdate(existing, { price: input.price }, undefined, updates, listingId);
+        }
         const reserved = await ProductRepository.reserveListingDraftRetry(productId, settings, {
             listingId, submissionStarted: draft.submissionStarted, submittedSku: draft.submittedSku, updatedAt: draft.updatedAt,
         });
@@ -133,10 +142,11 @@ export class ProductService {
         const { details, contentLanguage, draftError } = result;
         const snapshot = marketplaceListingSnapshot(details);
         const draft = ProductListingDraftSnapshotSchema.safeParse(listing.marketplaceSnapshot);
+        const category = draft.data?.confirmedFields?.category ? draft.data.category : draft.data?.draftCreation.settings.categoryId;
         const differences = compareManagedListing(product, {
             listing: {
                 ...listing, publicationStatus: 'INACTIVE',
-                marketplaceSnapshot: draft.success ? { category: draft.data.draftCreation.settings.categoryId } : null,
+                marketplaceSnapshot: category ? { category } : null,
             },
             details, contentLanguage, snapshot, remote: undefined, account: listing.integration.name, verifyDraft: true,
         });
@@ -354,6 +364,16 @@ export class ProductService {
         });
     }
 
+    private static ensureProductEditable(product: ProductResponse) {
+        if (product.isLegacy || !product.isManagedByBehemot) return;
+        if (product.externalListings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Poczekaj na zakończenie synchronizacji ofert przed edycją produktu.');
+        }
+        if (product.externalListings.some(({ syncStatus }) => syncStatus === 'FAILED')) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Przed edycją produktu rozwiąż konflikty na wszystkich ofertach.');
+        }
+    }
+
     static async updateProduct(
         productId: string,
         productData: UpdateProductDTO,
@@ -362,12 +382,10 @@ export class ProductService {
         userId?: string,
     ): Promise<ProductResponse> {
         const existingProduct = await this.getProduct(productId);
+        this.ensureProductEditable(existingProduct);
         const managed = !existingProduct.isLegacy && existingProduct.isManagedByBehemot;
         if (managed && (productData.sku !== existingProduct.sku || productData.isManagedByBehemot === false)) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nie można zmienić SKU ani sposobu zarządzania produktem.');
-        }
-        if (managed && existingProduct.externalListings.some(({ externalId, syncStatus }) => !externalId && syncStatus === 'PENDING')) {
-            throw new AppError(ErrorNames.CONFLICT, 409, 'Poczekaj na zakończenie tworzenia szkiców przed edycją produktu.');
         }
         if (managed && existingProduct.externalListings.some(({ externalId }) => externalId)) {
             const locked = {
@@ -399,12 +417,14 @@ export class ProductService {
         }, productFitments, updates);
     }
 
-    private static async prepareListingUpdates(product: ProductResponse, price: number, changes: ProductListingChanges, userId?: string) {
+    private static async prepareListingUpdates(
+        product: ProductResponse, price: number, changes: ProductListingChanges, userId?: string, retryPriceId?: string,
+    ) {
         const managed = !product.isLegacy && product.isManagedByBehemot;
         const linked = product.externalListings.filter(({ externalId }) => externalId);
         const priceChanged = managed && linked.length > 0 && !product.price?.eq(price);
         const updates: Omit<ProductListingSyncJobData, 'contentVersion'>[] = [];
-        if (!priceChanged && !changes.length) return updates;
+        if (!priceChanged && !changes.length && !retryPriceId) return updates;
         if (!managed || !userId) throw new AppError(ErrorNames.FORBIDDEN, 403, 'Edycja ofert wymaga uprawnień do aktualizacji integracji.');
         if (priceChanged && product.priceInListingContent) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Szablon zawiera cenę w treści oferty. Zmiana samej ceny spowodowałaby rozbieżność.');
@@ -417,18 +437,20 @@ export class ProductService {
         for (const listing of linked) {
             const { id, channel, integrationId, integration } = listing;
             const input = inputs.get(id);
-            if (!priceChanged && !input) continue;
+            if (!priceChanged && !input && id !== retryPriceId) continue;
             inputs.delete(id);
             if (!integration.isEnabled || channel === 'PRESTASHOP' || listing.syncStatus === 'PENDING'
                 || (input && !(channel === 'ALLEGRO' && input.allegro || channel === 'ERLI' && input.erli || channel === 'EMAG' && input.emag))) {
                 throw new AppError(ErrorNames.CONFLICT, 409, `Nie można teraz edytować oferty na koncie ${integration.name}.`);
             }
-            let updatePrice = priceChanged;
-            if (!updatePrice && listing.canRetryUpdate) {
+            let pendingInput: ProductListingSyncJobData['input'] | undefined;
+            if (listing.canRetryUpdate) {
                 const previous = await ProductRepository.findListingUpdate(product.id, id);
                 const snapshot = ProductListingUpdateSnapshotSchema.safeParse(previous?.marketplaceSnapshot);
-                updatePrice = snapshot.success && snapshot.data.pendingUpdate.input.grossPrice !== undefined;
+                if (!snapshot.success) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się odczytać poprzedniej aktualizacji. Odśwież produkt.');
+                pendingInput = snapshot.data.pendingUpdate.input;
             }
+            const updatePrice = priceChanged || id === retryPriceId || pendingInput?.grossPrice !== undefined;
             const options = await MarketplaceOffersService.getListingEditOptions(integrationId, id);
             if (updatePrice && (!('price' in options) || options.price?.currency !== 'PLN'
                 || ('lockedFields' in options && (options.archived || options.lockedFields.includes('grossPrice'))))) {
@@ -454,13 +476,26 @@ export class ProductService {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Parametry ERLI są niedostępne lub zmieniły się. Odśwież formularz.');
             }
             updates.push({ productId: product.id, listingId: id, integrationId, requestedByUserId: userId,
-                input: { ...input, ...(updatePrice && { grossPrice: price.toFixed(2) }) } });
+                verifyDraft: listing.syncStatus === 'FAILED' && listing.lastSyncedContentVersion === null,
+                input: { ...(input ?? pendingInput), ...(updatePrice && { grossPrice: price.toFixed(2) }) } });
         }
         if (inputs.size) throw new AppError(ErrorNames.CONFLICT, 409, 'Wybrana oferta nie jest powiązana z produktem.');
         return updates;
     }
 
-    static async retryListingUpdate(productId: string, listingId: string, userId: string) {
+    static async retryListingUpdate(productId: string, listingId: string, userId: string, correction: RetryProductListingUpdateDTO) {
+        if (correction.price !== undefined || correction.input) {
+            const product = await this.getProduct(productId);
+            const target = product.externalListings.find(({ id }) => id === listingId);
+            if (product.isLegacy || !product.isManagedByBehemot || !target?.externalId || target.syncStatus !== 'FAILED') {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta nie ma konfliktu do rozwiązania. Odśwież produkt.');
+            }
+            const price = correction.price ?? product.price?.toNumber();
+            if (!price) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Podaj dodatnią cenę produktu.');
+            const changes = correction.input ? [{ listingId, input: correction.input }] : [];
+            const updates = await this.prepareListingUpdates(product, price, changes, userId, correction.price !== undefined ? listingId : undefined);
+            return this.saveProductUpdate(product, { price }, undefined, updates, listingId);
+        }
         const listing = await ProductRepository.findListingUpdate(productId, listingId);
         const snapshot = ProductListingUpdateSnapshotSchema.safeParse(listing?.marketplaceSnapshot);
         if (!listing || listing.syncStatus !== 'FAILED' || !snapshot.success) {
@@ -483,6 +518,7 @@ export class ProductService {
 
     static async updateProductDetails(productId: string, productData: UpdateProductDetailsDTO): Promise<ProductResponse> {
         const existingProduct = await this.getProduct(productId);
+        this.ensureProductEditable(existingProduct);
         if (!existingProduct.isLegacy && existingProduct.isManagedByBehemot && existingProduct.externalListings.some(({ externalId }) => externalId)
             && Object.keys(productData).some((field) => field !== 'internalNote' && field !== 'warehouseId')) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Zmień dane powiązanych ofert w edycji produktu.');
@@ -502,8 +538,9 @@ export class ProductService {
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
         productFitments?: UpdateProductDTO['productFitments'],
         updates: Omit<ProductListingSyncJobData, 'contentVersion'>[] = [],
+        conflictId?: string,
     ): Promise<ProductResponse> {
-        const updatedProduct = await ProductRepository.update(existingProduct.id, data, productFitments, updates);
+        const updatedProduct = await ProductRepository.update(existingProduct.id, existingProduct.contentVersion, data, productFitments, updates, conflictId);
         if (updates.length) {
             await this.enqueueListingUpdates(updates.map((update) => ({ ...update, contentVersion: updatedProduct.contentVersion })));
         }

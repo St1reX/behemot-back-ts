@@ -86,10 +86,14 @@ export type ProductListingCreationDTO = z.infer<typeof ProductListingCreationSch
 export const ProductListingParamsSchema = z.object({ id: UuidSchema, listingId: UuidSchema });
 export const RetryProductListingSchema = z.object({
     confirmMissingAllegroDraft: z.boolean().optional(),
+    settings: MarketplaceListingDraftSettingsSchema.optional(),
+    price: decimalSchema.positive().optional(),
 }).strict();
 export type RetryProductListingDTO = z.infer<typeof RetryProductListingSchema>;
 
 export const ProductListingDraftSnapshotSchema = z.object({
+    category: z.string().nullable().optional(),
+    confirmedFields: z.object({ category: z.boolean().optional() }).optional(),
     draftCreation: z.object({
         attemptId: UuidSchema,
         settings: MarketplaceListingDraftSettingsSchema,
@@ -120,14 +124,22 @@ export const CreateProductRequestSchema = z.preprocess(parseProductBody, CreateP
     listingCreation: ProductListingCreationSchema.optional(),
     bolmaPublication: BolmaPublicationSchema.optional(),
 }));
+const listingInput = MarketplaceListingUpdateSchema.refine((input) => {
+    if (Object.keys(input).length !== 1) return false;
+    if (input.allegro) return !input.allegro.description && !(input.allegro.categoryId && input.allegro.parameters);
+    if (input.erli) return Boolean(input.erli.parameters) && Object.keys(input.erli).length === 1;
+    return Boolean(input.emag?.parameters) && Object.keys(input.emag ?? {}).length === 2;
+}, 'Wybierz wyłącznie kategorię lub parametry oferty.');
+
+export const RetryProductListingUpdateSchema = z.object({
+    price: decimalSchema.positive().optional(),
+    input: listingInput.optional(),
+}).strict();
+export type RetryProductListingUpdateDTO = z.infer<typeof RetryProductListingUpdateSchema>;
+
 const listingChanges = z.array(z.object({
     listingId: UuidSchema,
-    input: MarketplaceListingUpdateSchema.refine((input) => {
-        if (Object.keys(input).length !== 1) return false;
-        if (input.allegro) return !input.allegro.description && !(input.allegro.categoryId && input.allegro.parameters);
-        if (input.erli) return Boolean(input.erli.parameters) && Object.keys(input.erli).length === 1;
-        return Boolean(input.emag?.parameters) && Object.keys(input.emag ?? {}).length === 2;
-    }, 'Wybierz wyłącznie kategorię lub parametry oferty.'),
+    input: listingInput,
 }).strict()).refine((changes) => new Set(changes.map(({ listingId }) => listingId)).size === changes.length);
 
 export type ProductListingChanges = z.infer<typeof listingChanges>;
@@ -136,7 +148,7 @@ export const UpdateProductRequestSchema = z.preprocess(parseProductBody, UpdateP
 }));
 
 export const ProductListingUpdateSnapshotSchema = z.object({
-    pendingUpdate: z.object({ input: MarketplaceListingUpdateSchema, contentVersion: z.number().int() }),
+    pendingUpdate: z.object({ input: MarketplaceListingUpdateSchema, contentVersion: z.number().int(), verifyDraft: z.boolean().optional() }),
 });
 
 export const UpdateProductDetailsSchema = CreateProductSchema.pick({

@@ -102,6 +102,7 @@ export interface ProductListingSyncJobData {
     requestedByUserId: string;
     contentVersion: number;
     input: MarketplaceListingUpdate;
+    verifyDraft?: boolean;
     confirmation?: ListingUpdateConfirmation;
 }
 

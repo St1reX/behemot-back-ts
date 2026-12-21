@@ -172,7 +172,7 @@ docs.paths['/product/{id}/listings/{listingId}/draft-settings'] = {
     summary: 'Check saved draft settings (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)',
     parameters: [idParameter(), { in: 'path', name: 'listingId', required: true, schema: uuid }],
     responses: { ...errors, 200: response('Draft settings availability and Allegro reference.', object({
-      hasSettings: { type: 'boolean' }, allegroReference: { ...text, nullable: true },
+      hasSettings: { type: 'boolean' }, settings: { ...draftSettings, nullable: true }, allegroReference: { ...text, nullable: true },
     })) },
   },
 };
@@ -183,7 +183,9 @@ docs.paths['/product/{id}/listings/{listingId}/retry'] = {
     description: 'For a linked draft this only reads the existing offer. Check syncStatus and lastError in the product response.',
     parameters: [idParameter(), { in: 'path', name: 'listingId', required: true, schema: uuid }],
     requestBody: { required: true, content: json({
-      type: 'object', additionalProperties: false, properties: { confirmMissingAllegroDraft: { type: 'boolean' } },
+      type: 'object', additionalProperties: false, properties: {
+        confirmMissingAllegroDraft: { type: 'boolean' }, settings: draftSettings, price: dimension,
+      },
     }) },
     responses: { ...errors, 200: response('Product with current listing statuses.', ref('Product')) },
   },
@@ -191,7 +193,13 @@ docs.paths['/product/{id}/listings/{listingId}/retry'] = {
 docs.paths['/product/{id}/listings/{listingId}/retry-update'] = {
   post: {
     tags: ['Products'], security: [{ cookieAuth: [] }],
-    summary: 'Retry a failed offer update (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)',
+    summary: 'Retry or correct a failed linked offer (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)',
+    description: 'An empty body retries the saved update. Supply input to replace the failed category or parameter changes. A changed price applies to every linked listing. Resending the current price targets this listing only.',
+    requestBody: { content: json({
+      type: 'object', additionalProperties: false, properties: {
+        price: dimension, input: docs.schemas.ProductInput.properties.listingChanges.items.properties.input,
+      },
+    }) },
     parameters: [idParameter(), { in: 'path', name: 'listingId', required: true, schema: uuid }],
     responses: { ...errors, 200: response('Product with current listing statuses.', ref('Product')) },
   },
@@ -218,6 +226,9 @@ docs.paths['/product/{id}'].patch = {
   responses: { ...errors, 200: response('Product updated.', ref('Product')) },
 };
 
+for (const method of ['put', 'patch']) {
+  docs.paths['/product/{id}'][method].description += ' Managed non-legacy products reject edits while any listing is PENDING or FAILED. Resolve failed listings with retry or retry-update.';
+}
 const bolmaOption = object({ id: text, label: text });
 docs.paths['/product/bolma-categories'] = {
   get: {
