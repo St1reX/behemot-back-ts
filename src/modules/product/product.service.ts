@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { UploadedFile } from '../../types/upload.types';
 import { OperationStatus } from '@prisma/client';
 import { AppError, ErrorNames } from '../../errors/errorHandler';
@@ -14,6 +15,7 @@ import { CarGenerationRepository } from '../carGeneration/repositories/carGenera
 import { CarModelRepository } from '../carModel/repositories/carModelRepository';
 import { MarketplaceOffersService } from '../marketplaceIntegrations/offers/offers.service';
 import { marketplaceListingSnapshot } from '../marketplaceIntegrations/offers/mappers/marketplaceListingSnapshot';
+import { mergeListingUpdate } from '../marketplaceIntegrations/offerSync/services/managedListingState';
 import { compareManagedListing } from '../marketplaceIntegrations/offerSync/services/nightlyListingChanges';
 import { MarketplaceAccountsService } from '../marketplaceIntegrations/accounts/accounts.service';
 import type { EmagListingTranslations } from '../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
@@ -27,7 +29,7 @@ import { mapProductResponse } from './mappers/productMapper';
 import { ProductRepository } from './repositories/productRepository';
 import { CreateProductDTO, PreviewProductListingDTO, ProductListingCreationDTO, ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema, type ProductListingChanges, type ProductListingEdit, RetryProductListingDTO, RetryProductListingUpdateDTO, UpdateProductDetailsDTO, UpdateProductDTO } from './schemas/product.schema';
 import { enqueueProductListingDrafts, enqueueProductListingUpdates, getInitialProductListingDraftJobData, getProductListingDraftJobState } from './jobs/productListing.queue';
-import type { DeleteProductResponse, ProductResponse, ProductListingDraftJobData, ProductListingSyncJobData, ProductUpdateOptions } from './types/product.types';
+import type { DeleteProductResponse, ProductResponse, ProductListingDraftJobData, ProductListingSyncJobData, ProductListingUpdate, ProductUpdateOptions } from './types/product.types';
 import { storeProductImages } from './uploads/product.upload';
 
 type DraftProduct = NonNullable<Awaited<ReturnType<typeof ProductRepository.findById>>>;
@@ -461,13 +463,27 @@ export class ProductService {
         });
     }
 
+    private static listingPriceUpdate(
+        options: Awaited<ReturnType<typeof MarketplaceOffersService.getListingEditOptions>>,
+        price: number, account: string, priceChanged: boolean, retryPrice: boolean,
+    ) {
+        const current = 'price' in options ? options.price : null;
+        const differs = current?.currency === 'PLN' && Number(current.amount) !== price;
+        if (!retryPrice && !differs && (!priceChanged || current?.currency === 'PLN')) return;
+        if (current?.currency !== 'PLN' || ('lockedFields' in options && (options.archived || options.lockedFields.includes('grossPrice')))) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Konto ${account} nie pozwala na zmianę ceny w PLN.`);
+        }
+        if (price <= 0) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Cena oferty musi być dodatnia.');
+        return price.toFixed(2);
+    }
+
     private static async prepareListingUpdates(
         product: ProductResponse, price: number, changes: ProductListingChanges, userId?: string, retryPriceId?: string,
     ) {
         const managed = !product.isLegacy && product.isManagedByBehemot;
         const linked = product.externalListings.filter(({ externalId }) => externalId);
         const priceChanged = managed && linked.length > 0 && !product.price?.eq(price);
-        const updates: Omit<ProductListingSyncJobData, 'contentVersion'>[] = [];
+        const updates: ProductListingUpdate[] = [];
         if (!priceChanged && !changes.length && !retryPriceId) return updates;
         if (!managed || !userId) throw new AppError(ErrorNames.FORBIDDEN, 403, 'Edycja ofert wymaga uprawnień do aktualizacji integracji.');
         if (priceChanged && product.priceInListingContent) {
@@ -480,26 +496,24 @@ export class ProductService {
         const inputs = new Map(changes.map(({ listingId, input }) => [listingId, input]));
         for (const listing of linked) {
             const { id, channel, integrationId, integration } = listing;
-            const input = inputs.get(id);
-            if (!priceChanged && !input && id !== retryPriceId) continue;
+            const change = inputs.get(id);
+            if (!priceChanged && !change && id !== retryPriceId) continue;
             inputs.delete(id);
             if (!integration.isEnabled || channel === 'PRESTASHOP' || listing.syncStatus === 'PENDING'
-                || (input && !(channel === 'ALLEGRO' && input.allegro || channel === 'ERLI' && input.erli || channel === 'EMAG' && input.emag))) {
+                || (change && !(channel === 'ALLEGRO' && change.allegro || channel === 'ERLI' && change.erli || channel === 'EMAG' && change.emag))) {
                 throw new AppError(ErrorNames.CONFLICT, 409, `Nie można teraz edytować oferty na koncie ${integration.name}.`);
             }
-            let pendingInput: ProductListingSyncJobData['input'] | undefined;
+            let pendingInput: ProductListingUpdate['input'] | undefined;
             if (listing.canRetryUpdate) {
                 const previous = await ProductRepository.findListingUpdate(product.id, id);
                 const snapshot = ProductListingUpdateSnapshotSchema.safeParse(previous?.marketplaceSnapshot);
                 if (!snapshot.success) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się odczytać poprzedniej aktualizacji. Odśwież produkt.');
                 pendingInput = snapshot.data.pendingUpdate.input;
             }
-            const updatePrice = priceChanged || id === retryPriceId || pendingInput?.grossPrice !== undefined;
+            const input = pendingInput && change ? mergeListingUpdate(pendingInput, change) : change ?? pendingInput;
             const options = await MarketplaceOffersService.getListingEditOptions(integrationId, id);
-            if (updatePrice && (!('price' in options) || options.price?.currency !== 'PLN'
-                || ('lockedFields' in options && (options.archived || options.lockedFields.includes('grossPrice'))))) {
-                throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Konto ${integration.name} nie pozwala na zmianę ceny w PLN.`);
-            }
+            const grossPrice = this.listingPriceUpdate(options, price, integration.name, priceChanged, id === retryPriceId || pendingInput?.grossPrice !== undefined);
+            if (!grossPrice && !input) continue;
             if (input?.allegro && 'parameterGroups' in options) {
                 const { categoryId, parametersCategoryId, parameters } = input.allegro;
                 if ((categoryId && !options.categoryOptions.some(({ id }) => id === categoryId))
@@ -519,9 +533,9 @@ export class ProductService {
                 || options.categoryParameters?.version !== input.erli.parameters?.version)) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Parametry ERLI są niedostępne lub zmieniły się. Odśwież formularz.');
             }
-            updates.push({ productId: product.id, listingId: id, integrationId, requestedByUserId: userId,
+            updates.push({ attemptId: randomUUID(), listingId: id, integrationId, requestedByUserId: userId,
                 verifyDraft: listing.syncStatus === 'FAILED' && listing.lastSyncedContentVersion === null,
-                input: { ...(input ?? pendingInput), ...(updatePrice && { grossPrice: price.toFixed(2) }) } });
+                input: { ...input, ...(grossPrice && { grossPrice }) } });
         }
         if (inputs.size) throw new AppError(ErrorNames.CONFLICT, 409, 'Wybrana oferta nie jest powiązana z produktem.');
         return updates;
@@ -545,9 +559,16 @@ export class ProductService {
         if (!listing || listing.syncStatus !== 'FAILED' || !snapshot.success) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Brak nieudanej aktualizacji do ponowienia.');
         }
-        const reserved = await ProductRepository.reserveListingUpdateRetry(productId, listingId, listing.updatedAt);
+        const { price, contentVersion } = listing.product;
+        const { input, verifyDraft } = snapshot.data.pendingUpdate;
+        if (!price) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Podaj dodatnią cenę produktu.');
+        const options = await MarketplaceOffersService.getListingEditOptions(listing.integrationId, listingId);
+        const grossPrice = this.listingPriceUpdate(options, price.toNumber(), listing.integration.name, false, input.grossPrice !== undefined);
+        if (grossPrice) input.grossPrice = grossPrice;
+        const attemptId = randomUUID();
+        const reserved = await ProductRepository.reserveListingUpdateRetry(productId, listingId, listing, { input, verifyDraft, contentVersion, attemptId });
         if (!reserved.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta zmieniła się lub konto jest wyłączone.');
-        await this.enqueueListingUpdates([{ ...snapshot.data.pendingUpdate, productId, listingId, requestedByUserId: userId, integrationId: listing.integrationId }]);
+        await this.enqueueListingUpdates([{ attemptId, contentVersion, productId, listingId, requestedByUserId: userId, integrationId: listing.integrationId }]);
         return this.getProduct(productId);
     }
 
@@ -556,7 +577,7 @@ export class ProductService {
             await enqueueProductListingUpdates(updates);
         } catch (error) {
             appWinston.error('Nie udało się dodać aktualizacji ofert do kolejki.', error);
-            await ProductRepository.failListingUpdates(updates.map(({ listingId }) => listingId), 'Nie udało się dodać aktualizacji do kolejki.');
+            await ProductRepository.failListingUpdates(updates, 'Nie udało się dodać aktualizacji do kolejki.');
         }
     }
 
@@ -644,7 +665,9 @@ export class ProductService {
         const updatedProduct = result.product;
         if (result.drafts.length) await this.enqueueNewDrafts(result, userId, emagTranslations);
         if (options.updates?.length) {
-            await this.enqueueListingUpdates(options.updates.map((update) => ({ ...update, contentVersion: updatedProduct.contentVersion })));
+            await this.enqueueListingUpdates(options.updates.map(({ listingId, integrationId, attemptId, requestedByUserId }) => ({
+                productId: updatedProduct.id, listingId, integrationId, attemptId, requestedByUserId, contentVersion: updatedProduct.contentVersion,
+            })));
         }
         if (bolmaUpdate) await this.syncBolmaListings(updatedProduct, bolmaUpdate, userId);
         const updatedProductResponse = options.updates?.length || bolmaUpdate || result.drafts.length

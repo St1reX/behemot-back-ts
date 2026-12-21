@@ -23,7 +23,7 @@ export function createProductListingSyncWorker() {
         if (!job) return;
         void job.getState().then((state) => {
             if (state === 'failed') {
-                return ProductRepository.failListingUpdates([job.data.listingId], 'Zadanie aktualizacji oferty nie zostało zakończone.');
+                return ProductRepository.failListingUpdates([job.data], 'Zadanie aktualizacji oferty nie zostało zakończone.');
             }
         }).catch((error: unknown) => appWinston.error('Nie udało się zapisać końcowego stanu aktualizacji oferty.', error));
     });

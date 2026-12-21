@@ -151,8 +151,12 @@ export const UpdateProductRequestSchema = z.preprocess(parseProductBody, UpdateP
 export type ProductListingEdit = Pick<z.infer<typeof UpdateProductRequestSchema>, 'listingChanges' | 'listingCreation' | 'bolmaPublication'>;
 
 export const ProductListingUpdateSnapshotSchema = z.object({
-    pendingUpdate: z.object({ input: MarketplaceListingUpdateSchema, contentVersion: z.number().int(), verifyDraft: z.boolean().optional() }),
+    pendingUpdate: z.object({
+        attemptId: UuidSchema.optional(), input: MarketplaceListingUpdateSchema,
+        contentVersion: z.number().int(), verifyDraft: z.boolean().optional(),
+    }),
 });
+export type PendingListingUpdate = z.infer<typeof ProductListingUpdateSnapshotSchema>['pendingUpdate'];
 
 export const UpdateProductDetailsSchema = CreateProductSchema.pick({
     customName: true,

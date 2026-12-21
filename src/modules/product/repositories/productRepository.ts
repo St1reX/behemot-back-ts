@@ -5,13 +5,13 @@ import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrati
 import type { MarketplaceListingDeletionResult, MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
 import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
 import type { BolmaProductUpdate } from '../../bolma/schemas/bolma.schema';
-import type { ProductDraftIntegration, ProductUpdateOptions } from '../types/product.types';
+import type { ProductDraftIntegration, ProductListingSyncJobData, ProductUpdateOptions } from '../types/product.types';
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { ProductListingTemplateRepository } from '../../productListingTemplate/repositories/productListingTemplateRepository';
 import { validateProductFitments } from '../../productFitment/validateProductFitments';
 import { prisma } from '../../../config/database';
-import { CreateProductDTO, UpdateProductDetailsDTO, UpdateProductDTO } from '../schemas/product.schema';
+import { CreateProductDTO, type PendingListingUpdate, UpdateProductDetailsDTO, UpdateProductDTO } from '../schemas/product.schema';
 
 const productSelect = {
     id: true,
@@ -452,8 +452,8 @@ export class ProductRepository {
                 },
                 select: productSelect,
             });
-            for (const { listingId, input, verifyDraft } of updates) {
-                const pendingUpdate = JSON.stringify({ input, contentVersion: product.contentVersion, verifyDraft });
+            for (const { listingId, input, verifyDraft, attemptId } of updates) {
+                const pendingUpdate = JSON.stringify({ attemptId, input, contentVersion: product.contentVersion, verifyDraft });
                 const count = await tx.$executeRaw`
                     UPDATE "ProductExternalListing" SET "syncStatus" = 'PENDING', "lastError" = NULL, "updatedAt" = CURRENT_TIMESTAMP,
                         "marketplaceSnapshot" = COALESCE("marketplaceSnapshot", '{}'::jsonb) || jsonb_build_object('pendingUpdate', ${pendingUpdate}::jsonb)
@@ -726,7 +726,8 @@ export class ProductRepository {
         return prisma.productExternalListing.findFirst({
             where: { id: listingId, productId, deletedAt: null, externalId: { not: null },
                 product: { deletedAt: null, isLegacy: false, isManagedByBehemot: true } },
-            select: { integrationId: true, syncStatus: true, marketplaceSnapshot: true, updatedAt: true },
+            select: { integrationId: true, syncStatus: true, marketplaceSnapshot: true, updatedAt: true,
+                product: { select: { contentVersion: true, price: true } }, integration: { select: { name: true } } },
         });
     }
 
@@ -736,28 +737,39 @@ export class ProductRepository {
         if (!product) throw new AppError(ErrorNames.CONFLICT, 409, 'Produkt jest usuwany lub już nie istnieje.');
     }
 
-    static reserveListingUpdateRetry(productId: string, listingId: string, updatedAt: Date) {
+    static reserveListingUpdateRetry(
+        productId: string, listingId: string, listing: { updatedAt: Date; marketplaceSnapshot: Prisma.JsonValue }, update: PendingListingUpdate,
+    ) {
         return prisma.$transaction(async (tx) => {
             await this.lockEditableProduct(tx, productId);
+            const snapshot = listing.marketplaceSnapshot;
+            if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return { count: 0 };
             return tx.productExternalListing.updateMany({
-                where: { id: listingId, productId, updatedAt, deletedAt: null, syncStatus: 'FAILED', integration: { isEnabled: true, deletedAt: null } },
-                data: { syncStatus: 'PENDING', lastError: null },
+                where: { id: listingId, productId, updatedAt: listing.updatedAt, deletedAt: null, syncStatus: 'FAILED',
+                    product: { contentVersion: update.contentVersion }, integration: { isEnabled: true, deletedAt: null } },
+                data: { syncStatus: 'PENDING', lastError: null, marketplaceSnapshot: { ...snapshot, pendingUpdate: update } },
             });
         });
     }
 
-    static failListingUpdates(ids: string[], lastError: string) {
-        return prisma.productExternalListing.updateMany({
-            where: { id: { in: ids }, deletedAt: null, externalId: { not: null }, syncStatus: 'PENDING' },
-            data: { syncStatus: 'FAILED', lastError },
-        });
+    private static listingUpdateCondition({ listingId, contentVersion, attemptId }: ProductListingSyncJobData) {
+        return Prisma.sql`(id = ${listingId}
+            AND "marketplaceSnapshot" #>> '{pendingUpdate,contentVersion}' = ${String(contentVersion)}
+            AND "marketplaceSnapshot" #>> '{pendingUpdate,attemptId}' IS NOT DISTINCT FROM ${attemptId ?? null}::text)`;
     }
 
-    static confirmListingUpdate(listingId: string, version: number) {
+    static failListingUpdates(updates: ProductListingSyncJobData[], lastError: string) {
+        return prisma.$executeRaw`
+            UPDATE "ProductExternalListing" SET "syncStatus" = 'FAILED', "lastError" = ${lastError}, "updatedAt" = CURRENT_TIMESTAMP
+            WHERE "deletedAt" IS NULL AND "externalId" IS NOT NULL AND "syncStatus" = 'PENDING'
+                AND (${Prisma.join(updates.map(this.listingUpdateCondition), ' OR ')})`;
+    }
+
+    static confirmListingUpdate(job: ProductListingSyncJobData) {
         return prisma.$executeRaw`
             UPDATE "ProductExternalListing" SET "syncStatus" = 'SYNCED', "lastError" = NULL, "updatedAt" = CURRENT_TIMESTAMP,
-                "lastSyncedAt" = CURRENT_TIMESTAMP, "lastSyncedContentVersion" = ${version},
+                "lastSyncedAt" = CURRENT_TIMESTAMP, "lastSyncedContentVersion" = ${job.contentVersion},
                 "marketplaceSnapshot" = "marketplaceSnapshot" - 'pendingUpdate'
-            WHERE id = ${listingId} AND "deletedAt" IS NULL AND "syncStatus" = 'PENDING'`;
+            WHERE "deletedAt" IS NULL AND "syncStatus" = 'PENDING' AND ${this.listingUpdateCondition(job)}`;
     }
 }

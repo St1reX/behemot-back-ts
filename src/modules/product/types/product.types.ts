@@ -1,8 +1,8 @@
 import type { MarketplaceIntegrationChannel, IntegrationSyncStatus, ListingPublicationStatus, ProductSide, Prisma } from '@prisma/client';
-import type { MarketplaceListingDraftSettings, MarketplaceListingUpdate } from '../../marketplaceIntegrations/offers/types/offers.request.types';
+import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
 import type { ListingUpdateConfirmation } from '../../marketplaceIntegrations/offers/types/offers.types';
 import type { EmagListingTranslations } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
-import type { UpdateProductDTO } from '../schemas/product.schema';
+import type { PendingListingUpdate, UpdateProductDTO } from '../schemas/product.schema';
 
 export interface ProductDraftIntegration {
     id: string;
@@ -13,7 +13,7 @@ export interface ProductDraftIntegration {
 export interface ProductUpdateOptions {
     integrations?: ProductDraftIntegration[];
     productFitments?: UpdateProductDTO['productFitments'];
-    updates?: Omit<ProductListingSyncJobData, 'contentVersion'>[];
+    updates?: ProductListingUpdate[];
     conflictId?: string;
 }
 
@@ -114,14 +114,16 @@ export interface DeleteProductResponse {
     message: string;
 }
 
+export type ProductListingUpdate = Pick<ProductListingSyncJobData, 'listingId' | 'integrationId' | 'requestedByUserId'>
+    & Omit<PendingListingUpdate, 'contentVersion'>;
+
 export interface ProductListingSyncJobData {
     productId: string;
     listingId: string;
     integrationId: string;
     requestedByUserId: string;
     contentVersion: number;
-    input: MarketplaceListingUpdate;
-    verifyDraft?: boolean;
+    attemptId?: string;
     confirmation?: ListingUpdateConfirmation;
 }
 

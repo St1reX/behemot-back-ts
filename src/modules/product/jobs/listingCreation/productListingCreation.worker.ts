@@ -10,7 +10,7 @@ import { MarketplaceAccountsService } from '../../../marketplaceIntegrations/acc
 import type { MarketplaceListingSnapshot } from '../../../marketplaceIntegrations/offers/mappers/marketplaceListingSnapshot';
 import { translateEmagContent } from '../../../marketplaceIntegrations/offers/adapters/emag/emagOfferTranslations';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../../marketplaceIntegrations/providers/marketplaceConnection';
-import { mapProductListingContent } from '../../../productListingTemplate/mappers/productListingContentMapper';
+import { expectedListingState } from '../../../marketplaceIntegrations/offerSync/services/managedListingState';
 import { sanitizeListingHtml } from '../../../productListingTemplate/utils/rendering/listingHtml';
 import { ProductRepository } from '../../repositories/productRepository';
 import { ProductService } from '../../product.service';
@@ -27,12 +27,13 @@ async function processListingDraft(job: Job<ProductListingDraftJobData>, token?:
         if (!product || !listing) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Sprawdź dane produktu powiązanego ze szkicem.');
         if (listing.syncStatus !== 'PENDING') return;
 
-        const fitment = product.productFitments.find(({ id }) => id === fitmentId);
-        if (!fitment) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Dopasowanie produktu zostało usunięte.');
-        const { title, description, listingContentError } = mapProductListingContent({
-            ...product, productFitments: [{ ...fitment, isPrimary: true }],
-        });
-        if (!title || !description || !product.price || product.price.lte(0) || product.quantity === null || !product.producer || !product.imagesUrls.length) {
+        if (listing.fitments.length !== 1 || listing.fitments[0].productFitmentId !== fitmentId
+            || !product.productFitments.some(({ id }) => id === fitmentId)) {
+            throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono dopasowania szkicu.');
+        }
+        const { title, description, listingContentError, sku, ean, grossPrice, quantity, producer, weight, images, descriptionImages } =
+            expectedListingState(product, listing, job.data.includePhotosInDescription);
+        if (!title || !description || !grossPrice || Number(grossPrice) <= 0 || quantity === null || !producer || !images.length) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422,
                 listingContentError ?? 'Uzupełnij tytuł, opis, cenę, stan, producenta i zdjęcia produktu.');
         }
@@ -41,8 +42,6 @@ async function processListingDraft(job: Job<ProductListingDraftJobData>, token?:
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Tworzenie szkiców tego kanału nie jest dostępne.');
         }
         const defaults = await MarketplaceAccountsService.getPublicationDefaults(integration.id);
-        const includePhotosInDescription = (listing.channel === 'ALLEGRO' || listing.channel === 'ERLI')
-            && (product.includePhotosInDescription ?? job.data.includePhotosInDescription);
         const market = integration.market === 'RO' || integration.market === 'HU' || integration.market === 'BG' ? integration.market : null;
         const snapshot = ProductListingDraftSnapshotSchema.safeParse((await ProductRepository.findListingDraftSnapshot(productId, listingId))?.marketplaceSnapshot);
         const submissionStarted = snapshot.success ? snapshot.data.draftCreation.submissionStarted : Boolean(job.data.submissionStarted);
@@ -52,11 +51,8 @@ async function processListingDraft(job: Job<ProductListingDraftJobData>, token?:
             emagTranslations = { ...emagTranslations, [market]: { title: translated.title ?? title, description: translated.description ?? description } };
         }
         const draft = await adapter.createListingDraft(buildMarketplaceConnectionContext(integration), {
-            id: listingId, settings, defaults, title, description, sku: product.sku, ean: product.ean,
-            producer: product.producer.name, grossPrice: product.price.toString(), quantity: product.quantity,
-            weight: product.weight?.toString() ?? null, images: product.imagesUrls,
-            descriptionImages: includePhotosInDescription ? [...new Set([...product.descriptionImagesUrls, ...product.imagesUrls])] : [],
-            emagTranslations,
+            id: listingId, settings, defaults, title, description, sku, ean, producer, grossPrice, quantity,
+            weight, images, descriptionImages, emagTranslations,
             submissionStarted,
             submissionAccepted: job.data.submissionAccepted,
             markSubmissionAccepted: () => job.updateData({ ...job.data, submissionAccepted: true }),
