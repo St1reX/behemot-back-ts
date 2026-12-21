@@ -4,7 +4,6 @@ import { createAuditLog } from '../../../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../../../shared/constants/actions';
 import { ENTITIES } from '../../../../shared/constants/entities';
 import { MarketplaceAccountsService } from '../../../marketplaceIntegrations/accounts/accounts.service';
-import { translateEmagContent } from '../../../marketplaceIntegrations/offers/adapters/emag/emagOfferTranslations';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../../marketplaceIntegrations/providers/marketplaceConnection';
 import { expectedListingState } from '../../../marketplaceIntegrations/offers/services/managedListingState';
 import { ProductListingRepository } from '../../repositories/productListingRepository';
@@ -38,17 +37,11 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Tworzenie szkiców tego kanału nie jest dostępne.');
         }
         const defaults = await MarketplaceAccountsService.getPublicationDefaults(integration.id);
-        const market = integration.market === 'RO' || integration.market === 'HU' || integration.market === 'BG' ? integration.market : null;
         const operation = PendingDraftCreationSchema.safeParse((await ProductListingRepository.findPendingDraft(productId, listingId))?.pendingOperation);
         const submissionStarted = operation.success ? operation.data.draftCreation.submissionStarted : Boolean(job.data.submissionStarted);
-        let emagTranslations = job.data.emagTranslations;
-        if (listing.integration.channel === 'EMAG' && market && !emagTranslations?.[market]) {
-            const translated = await translateEmagContent({ title, description }, 'pl', market.toLowerCase());
-            emagTranslations = { ...emagTranslations, [market]: { title: translated.title ?? title, description: translated.description ?? description } };
-        }
         const draft = await adapter.createListingDraft(buildMarketplaceConnectionContext(integration), {
             id: listingId, settings, defaults, title, description, sku, ean, producer, grossPrice, quantity,
-            weight, images, descriptionImages, emagTranslations,
+            weight, images, descriptionImages, emagTranslations: job.data.emagTranslations,
             submissionStarted,
             submissionAccepted: job.data.submissionAccepted,
             markSubmissionAccepted: () => job.updateData({ ...job.data, submissionAccepted: true }),

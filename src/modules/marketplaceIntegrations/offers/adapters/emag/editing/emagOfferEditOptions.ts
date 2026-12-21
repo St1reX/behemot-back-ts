@@ -4,12 +4,8 @@ import type { EmagListingEditOptions } from '../../../types/offers.response.type
 import { EmagOffersApiClient } from '../emagOffers.apiClient';
 import type { EmagOfferDetails } from '../emagOffers.schema';
 import { emagMarketLanguages, translateEmagContent } from '../emagOfferTranslations';
-import { getEmagDocumentationOfferData, getEmagDocumentationOptions } from './emagOfferDocumentation';
+import { getEmagDocumentationOfferData, getEmagDocumentationOptions, hasApprovedEmagDocumentation } from './emagOfferDocumentation';
 import { getEmagOfferEditOptions } from './emagOfferUpdate';
-
-export function hasApprovedEmagDocumentation(offer: EmagOfferDetails) {
-    return offer.validation_status.length > 0 && offer.validation_status.every(({ value }) => value === 9);
-}
 
 export async function loadEmagEditorOptions(
     { baseUrl, username, password, market }: ReturnType<typeof EmagConnectionSchema.parse>,

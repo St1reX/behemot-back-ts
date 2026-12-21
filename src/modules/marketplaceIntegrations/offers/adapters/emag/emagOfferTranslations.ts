@@ -5,6 +5,18 @@ import { hasListingText, sanitizeListingHtml } from '../../../../productListingT
 export const emagMarketLanguages = { RO: 'ro_RO', BG: 'bg_BG', HU: 'hu_HU' } as const;
 export const emagParameterTranslationWarning = 'Nie udało się przetłumaczyć wszystkich parametrów eMAG. Pozostałe wartości są widoczne w oryginale.';
 
+export async function translateEmagPreview(title: string, description: string) {
+    const translate = async (target: 'ro' | 'hu' | 'bg') => {
+        const [translatedTitle, translatedDescription] = await Promise.all([
+            translateWithLibreTranslate(title, 'pl', target, 'text'),
+            translateWithLibreTranslate(description, 'pl', target, 'html'),
+        ]);
+        return { title: translatedTitle, description: translatedDescription };
+    };
+    const [RO, HU, BG] = await Promise.all([translate('ro'), translate('hu'), translate('bg')]);
+    return { RO, HU, BG };
+}
+
 export async function translateEmagContent(
     content: { title?: string; description?: string },
     source: string,

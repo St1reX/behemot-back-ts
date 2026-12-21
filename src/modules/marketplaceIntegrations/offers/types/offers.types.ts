@@ -30,15 +30,15 @@ export interface ListingUpdateSync {
 export interface MarketplaceOffersAdapter {
     getListings(context: MarketplaceConnectionContext, options?: MarketplaceListingsPageOptions): Promise<MarketplaceListingsPage>;
     createListingDraft?(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult>;
-    prepareListingDeletion?(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion>;
-    getListingDetails?(context: MarketplaceConnectionContext, externalId: string, translate?: boolean): Promise<MarketplaceListingDetails>;
+    prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion>;
+    getListingDetails(context: MarketplaceConnectionContext, externalId: string, translate?: boolean): Promise<MarketplaceListingDetails>;
     getListingDetailsForSync?(context: MarketplaceConnectionContext, externalId: string): Promise<{
         details: MarketplaceListingDetails;
         contentLanguage: string;
         draftError?: string;
     }>;
-    getListingPreview?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPreview>;
-    getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string, managed?: boolean):
+    getListingPreview(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPreview>;
+    getListingEditOptions(context: MarketplaceConnectionContext, externalId: string, managed?: boolean):
         Promise<PrestashopListingEditOptions | AllegroListingEditOptions | ErliListingEditOptions | EmagListingEditOptions>;
     getListingEditCategories?(context: MarketplaceConnectionContext, languageId?: string): Promise<MarketplaceListingOption[]>;
     getListingEditFeatures?(context: MarketplaceConnectionContext, externalId: string): Promise<PrestashopListingEditFeatures | EmagListingEditFeatures>;
@@ -48,11 +48,11 @@ export interface MarketplaceOffersAdapter {
     getListingCreationParameters?(context: MarketplaceConnectionContext, categoryId: string, query: MarketplaceListingCreationParametersQuery):
         Promise<MarketplaceListingSetupParameters>;
     getListingShippingRates?(context: MarketplaceConnectionContext): Promise<{ id: string; name: string }[]>;
-    updateListing?(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate, sync?: ListingUpdateSync):
+    updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate, sync?: ListingUpdateSync):
         Promise<void | MarketplaceListingDetails>;
     updateListingImage?(context: MarketplaceConnectionContext, externalId: string, change: { file: UploadedFile } | { imageId: string }): Promise<MarketplaceListingImages>;
-    setListingPublication?(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplacePublicationResult>;
-    getListingPublication?(context: MarketplaceConnectionContext, externalId: string, operationId?: string): Promise<MarketplacePublicationResult>;
+    setListingPublication(context: MarketplaceConnectionContext, externalId: string, status: 'ACTIVE' | 'ENDED'): Promise<MarketplacePublicationResult>;
+    getListingPublication(context: MarketplaceConnectionContext, externalId: string, operationId?: string): Promise<MarketplacePublicationResult>;
 }
 
 export interface MarketplaceListingDeletionTarget {

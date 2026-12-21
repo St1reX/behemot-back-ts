@@ -1,8 +1,8 @@
 import { Prisma } from '@prisma/client';
-import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
+import { getEmagDraftId, normalizeEmagPartNumber } from '../../../providers/emag/emag.identifiers';
 import { requireEmagConnection } from '../../../providers/emag/emagConnection';
 import type { ListingUpdateSync, MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions, MarketplacePublicationResult } from '../../types/offers.types';
 import type { EmagListingEditFeatures, MarketplaceListingDetails, MarketplaceListingSetupParameters } from '../../types/offers.response.types';
@@ -11,12 +11,12 @@ import { EmagOffersApiClient, emagCategoryValuesPerPage } from './emagOffers.api
 import { emagMaxStock, emagWarehouseId, EmagOffersQuerySchema, type EmagOfferCategory, type EmagOfferDetails } from './emagOffers.schema';
 import { mapEmagOfferDetails, mapEmagOfferPreview, mapEmagPublicationStatus } from './emagOffers.mapper';
 import { emagMarketLanguages, emagParameterTranslationWarning, translateEmagContent, translateEmagParameterLabels } from './emagOfferTranslations';
-import { buildEmagOfferPatch, confirmsEmagOfferPatch } from './editing/emagOfferUpdate';
-import { hasApprovedEmagDocumentation, loadEmagEditorOptions } from './editing/emagOfferEditOptions';
+import { buildEmagOfferPatch, confirmsEmagOfferPatch, confirmsEmagPrice, hasRejectedEmagPrice } from './editing/emagOfferUpdate';
+import { loadEmagEditorOptions } from './editing/emagOfferEditOptions';
 import { sanitizeListingHtml } from '../../../../productListingTemplate/utils/rendering/listingHtml';
 import {
     buildEmagProductSave, confirmsEmagDocumentation, getEmagCategoryParameters, getEmagDocumentationOfferData,
-    getEmagDocumentationVersion,
+    getEmagDocumentationVersion, hasApprovedEmagDocumentation, hasRejectedEmagDocumentation,
 } from './editing/emagOfferDocumentation';
 
 const publicBaseUrls = {
@@ -25,30 +25,18 @@ const publicBaseUrls = {
     HU: 'https://www.emag.hu',
 };
 
-const emagMaxDraftId = 16_777_215;
-
 type EmagConnection = ReturnType<typeof requireEmagConnection>;
 
 function emagOfferUrl(market: EmagConnection['market'], key: EmagOfferDetails['part_number_key']) {
     return key ? `${publicBaseUrls[market]}/product/pd/${encodeURIComponent(key)}/` : null;
 }
 
-function getEmagDraftId(listingId: string) {
-    // Keep the numeric ID stable so we can recover a draft after an interrupted request.
-    const hashPrefix = createHash('sha256').update(listingId).digest().readUIntBE(0, 3);
-    return (hashPrefix % emagMaxDraftId) + 1;
-}
-
-function normalizeEmagPartNumber(sku: string) {
-    return sku.replace(/[\s,;]/g, '');
-}
-
 function getEmagDraftError(offer: EmagOfferDetails) {
     if (offer.status !== 0) return 'Oferta eMAG ma inny stan niż szkic.';
-    if (offer.validation_status.some(({ value }) => [5, 6, 8, 10, 12].includes(value))) {
+    if (hasRejectedEmagDocumentation(offer)) {
         return 'eMAG odrzucił dokumentację lub zablokował produkt. Sprawdź szczegóły oferty.';
     }
-    if (offer.offer_validation_status.some(({ value }) => value === 2)) return 'eMAG oznaczył cenę oferty jako nieprawidłową.';
+    if (hasRejectedEmagPrice(offer)) return 'eMAG oznaczył cenę oferty jako nieprawidłową.';
 }
 
 export class EmagOffersAdapter implements MarketplaceOffersAdapter {
@@ -79,7 +67,8 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
         if (draft.defaults.channel !== 'EMAG') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia eMAG.');
         const { baseUrl, market, username, password } = requireEmagConnection(context);
-        const translation = draft.emagTranslations?.[market];
+        const translation = draft.emagTranslations?.[market]
+            ?? await translateEmagContent(draft, 'pl', market.toLowerCase());
         const { vatId, handlingTimeDays } = draft.defaults.defaults;
         if (vatId == null || handlingTimeDays == null) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Ustaw stawkę VAT i czas wysyłki dla konta eMAG.');
@@ -116,9 +105,9 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         try {
             await EmagOffersApiClient.createDraft(baseUrl, username, password, {
                 id, category_id: categoryId, part_number: partNumber, brand: draft.producer,
-                source_language: !translation && market === 'RO' ? 'pl_PL' : emagMarketLanguages[market],
-                status: 0, name: translation?.title ?? draft.title,
-                description: sanitizeListingHtml(translation?.description ?? draft.description, false, ['h1']),
+                source_language: emagMarketLanguages[market],
+                status: 0, name: translation.title ?? draft.title,
+                description: sanitizeListingHtml(translation.description ?? draft.description, false, ['h1']),
                 ean: draft.ean ? [draft.ean] : undefined, characteristics,
                 images: draft.images.map((url, index) => ({ url, display_type: index === 0 ? 1 : 2 })),
                 sale_price: price.toNumber(), min_sale_price: price.toNumber(), max_sale_price: price.plus(0.01).toNumber(),
@@ -297,19 +286,14 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         });
         if (sync?.confirmation?.channel === 'EMAG') {
             const { salePrice, vatId, documentation } = sync.confirmation;
-            if ((input.emag || documentation) && offer.validation_status.some(({ value }) => [5, 6, 8, 10, 12].includes(value))) {
+            if ((input.emag || documentation) && hasRejectedEmagDocumentation(offer)) {
                 throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'eMAG odrzucił zmianę dokumentacji produktu.');
             }
-            if (salePrice !== undefined && offer.offer_validation_status.some(({ value }) => value === 2)) {
-                throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'eMAG odrzucił cenę oferty.');
-            }
-            if (salePrice !== undefined && (offer.currency !== 'PLN' || offer.vat_id !== vatId)) {
-                throw new AppError(ErrorNames.CONFLICT, 409, 'Po zapisie zmieniła się waluta lub stawka VAT oferty eMAG.');
-            }
+            const priceConfirmed = salePrice === undefined || confirmsEmagPrice(offer, salePrice, vatId);
             if (((input.emag || documentation) && !hasApprovedEmagDocumentation(offer))
                 || (input.emag?.parameters && !parametersMatch)
                 || (documentation && !confirmsEmagDocumentation(offer, documentation))
-                || (salePrice !== undefined && Number(offer.sale_price) !== salePrice)) {
+                || !priceConfirmed) {
                 return sync.waitForConfirmation(sync.confirmation, 3_000);
             }
             return this.loadListingDetails(connection, offer);

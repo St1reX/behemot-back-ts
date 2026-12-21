@@ -146,16 +146,9 @@ export class MarketplaceOffersService {
             const context = buildMarketplaceConnectionContext(integration);
             let result: MarketplacePublicationResult;
             if (requestedStatus) {
-                if (!adapter.setListingPublication) {
-                    throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Zmiana aktywności ofert tego kanału nie jest jeszcze obsługiwana.');
-                }
-                const publish = adapter.setListingPublication.bind(adapter);
                 result = await this.withListingMutation(listingId, productId, integrationId, externalId,
-                    () => publish(context, externalId, requestedStatus));
+                    () => adapter.setListingPublication(context, externalId, requestedStatus));
             } else {
-                if (!adapter.getListingPublication) {
-                    throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Odczyt statusu publikacji ofert tego kanału nie jest jeszcze obsługiwany.');
-                }
                 result = await adapter.getListingPublication(context, externalId, operationId);
             }
             const { externalUrl, ...publication } = result;
@@ -186,9 +179,6 @@ export class MarketplaceOffersService {
 
     static async getListingPreview(integrationId: string, listingId: string) {
         const { externalId, integration, adapter } = await this.loadLinkedOffer(integrationId, listingId);
-        if (!adapter.getListingPreview) {
-            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Skrócony podgląd ofert tego kanału nie jest jeszcze dostępny.');
-        }
         const preview = await adapter.getListingPreview(buildMarketplaceConnectionContext(integration), externalId);
         return { ...preview, images: preview.images.slice(0, 1) };
     }
@@ -197,26 +187,18 @@ export class MarketplaceOffersService {
         { integration, adapter }: Awaited<ReturnType<typeof loadOffersIntegration>>, externalId: string,
     ) {
         const context = buildMarketplaceConnectionContext(integration);
-        const result = adapter.getListingDetailsForSync
+        return adapter.getListingDetailsForSync
             ? await adapter.getListingDetailsForSync(context, externalId)
-            : adapter.getListingDetails && { details: await adapter.getListingDetails(context, externalId), contentLanguage: 'pl', draftError: undefined };
-        if (!result) throw new AppError(ErrorNames.CONFLICT, 409, 'Konto nie udostępnia danych szkicu.');
-        return result;
+            : { details: await adapter.getListingDetails(context, externalId), contentLanguage: 'pl', draftError: undefined };
     }
 
     static async getListingDetails(integrationId: string, listingId: string, translate?: boolean) {
         const { externalId, integration, adapter } = await this.loadLinkedOffer(integrationId, listingId);
-        if (!adapter.getListingDetails) {
-            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Podgląd ofert tego kanału nie jest jeszcze obsługiwany.');
-        }
         return adapter.getListingDetails(buildMarketplaceConnectionContext(integration), externalId, translate);
     }
 
     static async getListingEditOptions(integrationId: string, listingId: string) {
         const { externalId, integration, adapter, managed } = await this.loadLinkedOffer(integrationId, listingId);
-        if (!adapter.getListingEditOptions) {
-            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja ofert tego kanału nie jest jeszcze dostępna.');
-        }
         return adapter.getListingEditOptions(buildMarketplaceConnectionContext(integration), externalId, managed);
     }
 
@@ -245,13 +227,9 @@ export class MarketplaceOffersService {
             || (sync?.content?.producer !== undefined && integration.channel !== 'EMAG')) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Przekazane dane produktu nie są obsługiwane przez ten kanał.');
         }
-        if (!adapter.updateListing || !adapter.getListingDetails) {
-            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja ofert tego kanału nie jest jeszcze dostępna.');
-        }
         const context = buildMarketplaceConnectionContext(integration);
-        const update = adapter.updateListing.bind(adapter);
         const details = await this.withListingMutation(listingId, productId, integrationId, externalId,
-            () => update(context, externalId, input, sync));
+            () => adapter.updateListing(context, externalId, input, sync));
         const updated = details ?? await adapter.getListingDetails(context, externalId);
         if (managed && input.grossPrice !== undefined && (updated.price?.currency !== 'PLN' || Number(updated.price.amount) !== Number(input.grossPrice))) {
             throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Marketplace nie potwierdził oczekiwanej ceny w PLN.');

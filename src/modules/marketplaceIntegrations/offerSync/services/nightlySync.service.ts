@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { appWinston } from '../../../../config/logger/appWinston';
-import { AppError, ErrorNames } from '../../../../errors/errorHandler';
+import { AppError } from '../../../../errors/errorHandler';
 import { ProductRepository } from '../../../product/repositories/productRepository';
 import type { MarketplaceListingsPage } from '../../offers/types/offers.types';
 import { getListingCategoryCatalogueScope, loadListingCategoryCatalogue } from '../../providers/listingCategoryCatalogue';
@@ -127,11 +127,7 @@ export class MarketplaceNightlySyncService {
             account.offers.delete(externalId);
             try {
                 if (product.isLegacy) {
-                    const readPublication = adapter.getListingPublication;
-                    if (!readPublication) {
-                        throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Integracja nie udostępnia statusu publikacji oferty.');
-                    }
-                    const { publicationStatus } = await readWithRateLimitRetry(() => readPublication.call(adapter, context, externalId));
+                    const { publicationStatus } = await readWithRateLimitRetry(() => adapter.getListingPublication(context, externalId));
                     if (publicationStatus === null || publicationStatus === 'UNKNOWN') {
                         await MarketplaceNightlySyncRepository.record(runId, [{
                             ...row, kind: 'legacy', field: 'Status publikacji',
@@ -145,21 +141,10 @@ export class MarketplaceNightlySyncService {
                     continue;
                 }
 
-                const readDetails = adapter.getListingDetails;
-                const readForSync = adapter.getListingDetailsForSync;
-                if (!readDetails && !readForSync) {
-                    account.failed = true;
-                    await MarketplaceNightlySyncRepository.record(runId, [{
-                        ...row, kind: 'error', field: 'Odczyt oferty', message: 'Integracja nie udostępnia szczegółów ofert.',
-                    }]);
-                    continue;
-                }
-
                 const observation = await readWithRateLimitRetry(async () => {
-                    const result = readForSync
-                        ? await readForSync.call(adapter, context, externalId)
-                        : readDetails && { details: await readDetails.call(adapter, context, externalId), contentLanguage: undefined };
-                    if (!result) throw new Error('Missing marketplace details reader');
+                    const result = adapter.getListingDetailsForSync
+                        ? await adapter.getListingDetailsForSync(context, externalId)
+                        : { details: await adapter.getListingDetails(context, externalId), contentLanguage: undefined };
                     return { ...result, listing, externalUrl: remote?.externalUrl };
                 });
                 if (!await MarketplaceNightlySyncRepository.listingIsCurrent(listing, product)) {

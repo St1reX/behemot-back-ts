@@ -7,6 +7,14 @@ import { emagMarketLanguages, translateEmagContent } from '../emagOfferTranslati
 import { emagWarehouseId, type EmagOfferCategory, type EmagOfferDetails, type EmagOfferPatch, type EmagProductSave } from '../emagOffers.schema';
 import { getEmagCurrencyType, getEmagOfferStock, type EmagMarket } from './emagOfferUpdate';
 
+export function hasApprovedEmagDocumentation(offer: EmagOfferDetails) {
+    return offer.validation_status.length > 0 && offer.validation_status.every(({ value }) => value === 9);
+}
+
+export function hasRejectedEmagDocumentation(offer: EmagOfferDetails) {
+    return offer.validation_status.some(({ value }) => [5, 6, 8, 10, 12].includes(value));
+}
+
 export function getEmagDocumentationOfferData(offer: EmagOfferDetails, market: EmagMarket) {
     if (offer.ownership !== true) {
         return { error: 'eMAG nie potwierdził prawa sprzedawcy do aktualizacji dokumentacji produktu.' };

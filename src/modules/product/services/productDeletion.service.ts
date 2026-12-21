@@ -79,9 +79,6 @@ export class ProductDeletionService {
                 }
                 await ProductDeletionRepository.renewDeletion(productId, startedAt);
                 const { integration, adapter } = await loadOffersIntegration(listing.integrationId, listing.integration.channel);
-                if (!adapter.prepareListingDeletion) {
-                    throw new AppError(ErrorNames.CONFLICT, 409, 'Trwałe usuwanie ofert tej integracji jest niedostępne.');
-                }
                 const deletion = await adapter.prepareListingDeletion(buildMarketplaceConnectionContext(integration), {
                     id: listing.id, externalId: listing.externalId, sku: draft?.submittedSku ?? existingProduct.sku,
                 });

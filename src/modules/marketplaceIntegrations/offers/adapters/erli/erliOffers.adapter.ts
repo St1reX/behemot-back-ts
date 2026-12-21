@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
+import { getErliOfferId } from '../../../providers/erli/erli.identifiers';
 import { requireErliConnection } from '../../../providers/erli/erliConnection';
 import type { ListingUpdateSync, MarketplaceListingCategoriesQuery, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions, MarketplacePublicationResult } from '../../types/offers.types';
 import type { MarketplaceListingSetupParameters } from '../../types/offers.response.types';
@@ -28,7 +29,7 @@ function isErliDraftProcessing(offer: ErliOfferDetails) {
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
         const { baseUrl, apiKey } = requireErliConnection(context);
-        const externalId = listing.externalId ?? `behemot-${listing.id}`;
+        const externalId = listing.externalId ?? getErliOfferId(listing.id);
         const read = () => ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId).catch((error: unknown) => {
             if (error instanceof AppError && error.statusCode === 404) return null;
             throw error;
@@ -58,7 +59,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
         if (draft.defaults.channel !== 'ERLI') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia ERLI.');
         const { baseUrl, apiKey } = requireErliConnection(context);
-        const externalId = `behemot-${draft.id}`;
+        const externalId = getErliOfferId(draft.id);
         const read = () => ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId).catch((error: unknown) => {
             if (error instanceof AppError && error.statusCode === 404) return null;
             throw error;

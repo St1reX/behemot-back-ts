@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import sanitizeHtml from 'sanitize-html';
 import { AppError, ErrorNames } from '../../../../errors/errorHandler';
+import { getAllegroOfferReference } from '../../providers/allegro/allegro.identifiers';
+import { normalizeEmagPartNumber } from '../../providers/emag/emag.identifiers';
 import type { ManagedListingUpdate } from '../types/offers.request.types';
 import type { MarketplaceListingDetails } from '../types/offers.response.types';
 import { Prisma } from '@prisma/client';
@@ -23,8 +25,8 @@ export function expectedListingState(product: Product, listing: Listing) {
     return {
         ...content,
         sku: product.sku,
-        reference: listing.integration.channel === 'ALLEGRO' ? `BHM-${listing.id}`
-            : listing.integration.channel === 'EMAG' ? product.sku.replace(/[\s,;]/g, '') : product.sku,
+        reference: listing.integration.channel === 'ALLEGRO' ? getAllegroOfferReference(listing.id)
+            : listing.integration.channel === 'EMAG' ? normalizeEmagPartNumber(product.sku) : product.sku,
         ean: product.ean,
         grossPrice: product.price?.toString() ?? null,
         quantity: product.quantity,

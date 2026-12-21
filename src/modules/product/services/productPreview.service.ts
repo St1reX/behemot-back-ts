@@ -1,7 +1,7 @@
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
-import { translateWithLibreTranslate } from '../../../infrastructure/libretranslate/libreTranslate.adapter';
 import { CarGenerationRepository } from '../../carGeneration/repositories/carGenerationRepository';
 import { CarModelRepository } from '../../carModel/repositories/carModelRepository';
+import { translateEmagPreview } from '../../marketplaceIntegrations/offers/adapters/emag/emagOfferTranslations';
 import type { EmagListingTranslations } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 import { productListingPlaceholders } from '../../productListingTemplate/constants/productListingPlaceholders';
 import { mapProductListingContent } from '../../productListingTemplate/mappers/productListingContentMapper';
@@ -44,14 +44,6 @@ export class ProductPreviewService {
 
     static async prepareEmagTranslations(product: PreviewProductListingDTO): Promise<EmagListingTranslations> {
         const { title, description } = await this.previewProductListing(product);
-        const translate = async (target: 'ro' | 'hu' | 'bg') => {
-            const [translatedTitle, translatedDescription] = await Promise.all([
-                translateWithLibreTranslate(title, 'pl', target, 'text'),
-                translateWithLibreTranslate(description, 'pl', target, 'html'),
-            ]);
-            return { title: translatedTitle, description: translatedDescription };
-        };
-        const [RO, HU, BG] = await Promise.all([translate('ro'), translate('hu'), translate('bg')]);
-        return { RO, HU, BG };
+        return translateEmagPreview(title, description);
     }
 }

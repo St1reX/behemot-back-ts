@@ -8,6 +8,7 @@ import { ENTITIES } from '../../../shared/constants/entities';
 import { MarketplaceOffersService } from '../../marketplaceIntegrations/offers/services/offers.service';
 import { listingPriceUpdate, mergeListingUpdate, supportsManagedListingUpdate, validateListingUpdate } from '../../marketplaceIntegrations/offers/services/managedListingUpdate';
 import { compareManagedListing, listingContentChanges } from '../../marketplaceIntegrations/offers/services/managedListingState';
+import { getAllegroOfferReference } from '../../marketplaceIntegrations/providers/allegro/allegro.identifiers';
 import { loadOffersIntegration } from '../../marketplaceIntegrations/providers/marketplaceConnection';
 import type { ProductResponse } from '../types/product.response.types';
 import { PRODUCT_OPERATION_TIMEOUT_MS } from '../constants/productOperations';
@@ -43,7 +44,7 @@ export class ProductListingService {
         return {
             hasSettings: draft.settings?.integrationId === listing.integrationId,
             settings: draft.settings?.integrationId === listing.integrationId ? draft.settings : null,
-            allegroReference: listing.integration.channel === 'ALLEGRO' && draft.submissionStarted ? `BHM-${listing.id}` : null,
+            allegroReference: listing.integration.channel === 'ALLEGRO' && draft.submissionStarted ? getAllegroOfferReference(listing.id) : null,
         };
     }
 

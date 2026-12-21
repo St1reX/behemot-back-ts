@@ -19,9 +19,6 @@ export async function loadOffersIntegration(integrationId: string, expectedChann
         throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Integracja jest wyłączona.');
     }
     const adapter = createMarketplaceAdapter(integration.channel).offers;
-    if (!adapter) {
-        throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Obsługa ofert tego kanału nie jest jeszcze dostępna.');
-    }
     return { integration, adapter };
 }
 

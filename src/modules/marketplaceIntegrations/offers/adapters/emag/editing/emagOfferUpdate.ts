@@ -80,6 +80,20 @@ export function buildEmagOfferPatch(offer: EmagOfferDetails, input: MarketplaceL
     return patch;
 }
 
+export function hasRejectedEmagPrice(offer: EmagOfferDetails) {
+    return offer.offer_validation_status.some(({ value }) => value === 2);
+}
+
+export function confirmsEmagPrice(offer: EmagOfferDetails, salePrice: number, vatId?: string | null) {
+    if (hasRejectedEmagPrice(offer)) {
+        throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'eMAG odrzucił cenę oferty.');
+    }
+    if (offer.currency !== 'PLN' || offer.vat_id !== vatId) {
+        throw new AppError(ErrorNames.CONFLICT, 409, 'Po zapisie zmieniła się waluta lub stawka VAT oferty eMAG.');
+    }
+    return Number(offer.sale_price) === salePrice;
+}
+
 export function confirmsEmagOfferPatch(current: EmagOfferDetails, previous: EmagOfferDetails, patch: EmagOfferPatch) {
     if (patch.sale_price !== undefined
         && (current.sale_price == null || !new Prisma.Decimal(current.sale_price).eq(patch.sale_price)

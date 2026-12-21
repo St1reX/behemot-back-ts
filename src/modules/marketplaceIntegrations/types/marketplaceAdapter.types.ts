@@ -3,5 +3,5 @@ import type { MarketplaceOffersAdapter } from '../offers/types/offers.types';
 
 export interface MarketplaceAdapter {
     accounts: MarketplaceAccountsAdapter;
-    offers?: MarketplaceOffersAdapter;
+    offers: MarketplaceOffersAdapter;
 }

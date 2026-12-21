@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
 import { isDeepStrictEqual } from 'node:util';
 import type { UploadedFile } from '../../../../../types/upload.types';
+import { getAllegroOfferReference } from '../../../providers/allegro/allegro.identifiers';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import type { ListingUpdateSync, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions, MarketplacePublicationResult } from '../../types/offers.types';
 import { AllegroOffersApiClient } from './allegroOffers.apiClient';
@@ -26,7 +27,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
         const offer = await AllegroAccessTokenProvider.withAccessToken(integrationId, async (baseUrl, token) => {
             let id = listing.externalId;
             if (!id) {
-                const reference = `BHM-${listing.id}`;
+                const reference = getAllegroOfferReference(listing.id);
                 const result = await AllegroOffersApiClient.getOffersByReference(baseUrl, token, reference);
                 const matches = result.offers.filter(({ external }) => external?.id === reference);
                 if (matches.length > 1) throw new AppError(ErrorNames.CONFLICT, 409, 'Allegro zwróciło kilka ofert z sygnaturą tego szkicu.');
@@ -86,7 +87,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {
         if (draft.defaults.channel !== 'ALLEGRO') throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Nieprawidłowe ustawienia Allegro.');
         const { shippingRateId, returnPolicyId, impliedWarrantyId, responsibleProducerId, safetyInformation } = draft.defaults.defaults;
-        const reference = `BHM-${draft.id}`;
+        const reference = getAllegroOfferReference(draft.id);
         return AllegroAccessTokenProvider.withAccessToken(requireAllegroIntegrationId(context.integrationId), async (baseUrl, token) => {
             const result = await AllegroOffersApiClient.getOffersByReference(baseUrl, token, reference);
             const offers = result.offers.filter(({ external }) => external?.id === reference);

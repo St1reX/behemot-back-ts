@@ -135,7 +135,7 @@ export class MarketplaceAccountsService {
         }
         return {
             publicationDefaultsConfigured,
-            requiresListingShippingRate: Boolean(offers?.getListingShippingRates),
+            requiresListingShippingRate: Boolean(offers.getListingShippingRates),
         };
     }
 
