@@ -3,6 +3,7 @@ import { AppError, ErrorNames } from '../../errors/errorHandler';
 import { createAuditLog } from '../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../shared/constants/actions';
 import { ENTITIES } from '../../shared/constants/entities';
+import { mapProductListingTemplate } from './mappers/productListingTemplateMapper';
 import { ProductListingTemplateRepository } from './repositories/productListingTemplateRepository';
 import {
     CreateProductListingTemplateDTO,
@@ -32,7 +33,7 @@ export class ProductListingTemplateService {
     }
 
     static async getProductListingTemplates(): Promise<ProductListingTemplateResponse[]> {
-        return ProductListingTemplateRepository.findAll();
+        return (await ProductListingTemplateRepository.findAll()).map(mapProductListingTemplate);
     }
 
     static async getProductListingTemplate(
@@ -50,7 +51,7 @@ export class ProductListingTemplateService {
             );
         }
 
-        return productListingTemplate;
+        return mapProductListingTemplate(productListingTemplate);
     }
 
     static async createProductListingTemplate(
@@ -61,8 +62,8 @@ export class ProductListingTemplateService {
         }
         await this.ensureProductListingTemplateNameIsAvailable(productListingTemplateData.name);
 
-        const createdProductListingTemplate = await ProductListingTemplateRepository.create(
-            productListingTemplateData,
+        const createdProductListingTemplate = mapProductListingTemplate(
+            await ProductListingTemplateRepository.create(productListingTemplateData),
         );
 
         await createAuditLog({
@@ -87,28 +88,14 @@ export class ProductListingTemplateService {
 
         if (productListingTemplateData.departmentId) {
             await this.ensureDepartmentExists(productListingTemplateData.departmentId);
-            if (productListingTemplateData.departmentId !== existingProductListingTemplate.department?.id) {
-                const productsInOtherDepartments = await ProductListingTemplateRepository.countAssignedProducts(
-                    productListingTemplateId,
-                    productListingTemplateData.departmentId,
-                );
-                if (productsInOtherDepartments > 0) {
-                    throw new AppError(
-                        ErrorNames.CONFLICT,
-                        409,
-                        'Nie można ograniczyć szablonu do wybranego działu, ponieważ korzystają z niego produkty spoza tego działu.',
-                    );
-                }
-            }
         }
         await this.ensureProductListingTemplateNameIsAvailable(
             productListingTemplateData.name,
             productListingTemplateId,
         );
 
-        const updatedProductListingTemplate = await ProductListingTemplateRepository.update(
-            productListingTemplateId,
-            productListingTemplateData,
+        const updatedProductListingTemplate = mapProductListingTemplate(
+            await ProductListingTemplateRepository.updateUnused(productListingTemplateId, productListingTemplateData),
         );
 
         await createAuditLog({
@@ -130,19 +117,7 @@ export class ProductListingTemplateService {
             productListingTemplateId,
         );
 
-        const assignedProductsCount = await ProductListingTemplateRepository.countAssignedProducts(
-            productListingTemplateId,
-        );
-
-        if (assignedProductsCount > 0) {
-            throw new AppError(
-                ErrorNames.CONFLICT,
-                409,
-                'Nie można usunąć szablonu oferty przypisanego do produktów.',
-            );
-        }
-
-        await ProductListingTemplateRepository.softDelete(productListingTemplateId);
+        await ProductListingTemplateRepository.updateUnused(productListingTemplateId, { deletedAt: new Date() });
 
         await createAuditLog({
             entityName: ENTITIES.PRODUCT_LISTING_TEMPLATE,

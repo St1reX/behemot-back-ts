@@ -16,11 +16,11 @@ const docs = createCrudDocs({
       departmentId: { ...uuid, nullable: true, description: 'Set to null for a global template. On update, omission keeps the current department.' },
     },
   },
-  properties: { name: text, ...templateFields, department: { ...departmentRelation, nullable: true } },
+  properties: { name: text, ...templateFields, isAssigned: { type: 'boolean', readOnly: true, description: 'Used by at least one non-deleted product.' }, department: { ...departmentRelation, nullable: true } },
   description,
   deleteDescription: 'A template assigned to a non-deleted product cannot be deleted.',
 });
-docs.paths['/product-listing-template/{id}'].put.description = description;
+docs.paths['/product-listing-template/{id}'].put.description = description + ' A template assigned to a non-deleted product cannot be edited.';
 const access = {
   tags: ['Product listing templates'], security: [{ cookieAuth: [] }],
   description: 'Requires any one of PRODUCT_LISTING_TEMPLATE:READ, PRODUCT_LISTING_TEMPLATE:CREATE or PRODUCT_LISTING_TEMPLATE:UPDATE.',

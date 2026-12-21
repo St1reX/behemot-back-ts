@@ -381,9 +381,12 @@ export class ProductService {
         });
     }
 
-    private static ensureProductEditable(product: ProductResponse) {
+    private static ensureProductEditable(product: ProductResponse, changes: UpdateProductDTO | UpdateProductDetailsDTO) {
         if (product.deletionStatus) throw new AppError(ErrorNames.CONFLICT, 409, 'Rozpoczęto usuwanie produktu. Edycja jest zablokowana.');
         if (product.isLegacy || !product.isManagedByBehemot) return;
+        if (changes.ean !== undefined && changes.ean !== product.ean) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nie można zmienić kodu EAN po utworzeniu produktu.');
+        }
         if (product.bolmaSyncStatus === 'PENDING' || product.externalListings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Poczekaj na zakończenie synchronizacji ofert przed edycją produktu.');
         }
@@ -402,7 +405,7 @@ export class ProductService {
         { listingChanges = [], listingCreation, bolmaPublication, userId }: ProductListingEdit & { userId?: string } = {},
     ): Promise<ProductResponse> {
         const existingProduct = await this.getProduct(productId);
-        this.ensureProductEditable(existingProduct);
+        this.ensureProductEditable(existingProduct, productData);
         const managed = !existingProduct.isLegacy && existingProduct.isManagedByBehemot;
         const added = managed ? productData.productFitments?.filter(({ id }) => !id) ?? [] : [];
         if ((added.length || listingCreation || bolmaPublication) && (!managed || !userId)) {
@@ -427,7 +430,7 @@ export class ProductService {
         }
         if (managed && existingProduct.externalListings.some(({ externalId }) => externalId)) {
             const locked = {
-                customName: existingProduct.customName, ean: existingProduct.ean, oem: existingProduct.oem, side: existingProduct.side,
+                customName: existingProduct.customName, oem: existingProduct.oem, side: existingProduct.side,
                 producerId: existingProduct.producer?.id, departmentId: existingProduct.department?.id,
                 listingTemplateId: existingProduct.listingTemplate?.id, warehouseLocation: existingProduct.warehouseLocation,
                 weight: existingProduct.weight?.toNumber(), length: existingProduct.length?.toNumber(),
@@ -559,7 +562,7 @@ export class ProductService {
 
     static async updateProductDetails(productId: string, productData: UpdateProductDetailsDTO, userId?: string): Promise<ProductResponse> {
         const existingProduct = await this.getProduct(productId);
-        this.ensureProductEditable(existingProduct);
+        this.ensureProductEditable(existingProduct, productData);
         if (!existingProduct.isLegacy && existingProduct.isManagedByBehemot && existingProduct.externalListings.some(({ externalId }) => externalId)
             && Object.keys(productData).some((field) => field !== 'internalNote' && field !== 'warehouseId')) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Zmień dane powiązanych ofert w edycji produktu.');

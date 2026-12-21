@@ -8,6 +8,7 @@ import type { BolmaProductUpdate } from '../../bolma/schemas/bolma.schema';
 import type { ProductDraftIntegration, ProductUpdateOptions } from '../types/product.types';
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
+import { ProductListingTemplateRepository } from '../../productListingTemplate/repositories/productListingTemplateRepository';
 import { validateProductFitments } from '../../productFitment/validateProductFitments';
 import { prisma } from '../../../config/database';
 import { CreateProductDTO, UpdateProductDetailsDTO, UpdateProductDTO } from '../schemas/product.schema';
@@ -212,6 +213,7 @@ export class ProductRepository {
     ) {
         return prisma.$transaction(async (tx) => {
             const { productFitments, ...data } = productData;
+            await ProductListingTemplateRepository.lockForAssignment(tx, data.listingTemplateId, data.departmentId);
             const fitments = await validateProductFitments(tx, productFitments ?? []);
             const product = await tx.product.create({
                 data: {
@@ -397,6 +399,9 @@ export class ProductRepository {
                     || (conflictId ? !blocked.some(({ id }) => id === conflictId) : blocked.length > 0)) {
                     throw new AppError(ErrorNames.CONFLICT, 409, 'Stan synchronizacji ofert zmienił się. Odśwież produkt.');
                 }
+            }
+            if ('listingTemplateId' in data) {
+                await ProductListingTemplateRepository.lockForAssignment(tx, data.listingTemplateId, data.departmentId);
             }
             const addedFitments: { id: string }[] = [];
             if (productFitments !== undefined) {

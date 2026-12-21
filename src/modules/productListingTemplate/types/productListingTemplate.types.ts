@@ -1,5 +1,6 @@
 export interface ProductListingTemplateResponse {
     id: string;
+    isAssigned: boolean;
     name: string;
     titleTemplate: string;
     summaryTemplate: string;
