@@ -20,7 +20,6 @@ const fitmentInput = object({
 });
 fitmentInput.required = ['isPrimary'];
 const body = object({
-  isManagedByBehemot: { type: 'boolean', description: 'Management mode, independent of imported origin. Defaults to true on creation through the product API. Omission on update preserves the current value.' },
   imagesUrls: { type: 'array', items: { ...text, format: 'uri' } },
   descriptionImagesUrls: { type: 'array', items: { ...text, format: 'uri' } },
   price: decimal,
@@ -36,7 +35,7 @@ const body = object({
   warehouseId: uuid, listingTemplateId: uuid, departmentId: uuid, producerId: uuid,
   productFitments: { type: 'array', items: fitmentInput, description: 'Optional full replacement of fitments, saved atomically with the product. Keep IDs of existing fitments. A non-empty list must have exactly one primary fitment.' },
 });
-body.required = body.required.filter((field) => !['isManagedByBehemot', 'customSummary', 'customDescription', 'productFitments'].includes(field));
+body.required = body.required.filter((field) => !['customSummary', 'customDescription', 'productFitments'].includes(field));
 const fields = { ...body.properties };
 for (const field of ['warehouseId', 'listingTemplateId', 'departmentId', 'producerId']) {
   delete fields[field];
@@ -56,7 +55,7 @@ const docs = createCrudDocs({
     bolmaListings: { type: 'array', readOnly: true, items: object({
       id: uuid, externalId: text, categoryId: text, fitmentIds: { type: 'array', items: uuid },
     }) },
-    isLegacy: { type: 'boolean', readOnly: true, description: 'Imported product origin. Retained after panel edits.' },
+    isLegacy: { type: 'boolean', readOnly: true, description: 'Imported product origin. Retained after panel edits. Behemot manages all non-legacy products.' },
     contentVersion: { type: 'integer', minimum: 0, readOnly: true },
     priceInListingContent: { type: 'boolean', readOnly: true, description: 'The listing template embeds the price in its title or description.' },
     quantity: { type: 'integer', minimum: 0, nullable: true },
@@ -81,7 +80,7 @@ const docs = createCrudDocs({
       lastSyncedAt: { ...text, format: 'date-time', nullable: true }, lastError: { ...text, nullable: true },
     }) },
   },
-  description: 'The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Existing vehicle assignments on Behemot-managed non-legacy products must be retained. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. A product and its fitments may have multiple external listings on the same integration account and channel. Each external offer identity is unique within its integration account.',
+  description: 'The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Existing vehicle assignments on non-legacy products must be retained. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. A product and its fitments may have multiple external listings on the same integration account and channel. Each external offer identity is unique within its integration account.',
   deleteDescription: 'For imported products (isLegacy), soft-deletes the product and its local relations in Behemot only. Offers and products in external systems remain in place. For other products, Behemot deletes Allegro drafts, ends published Allegro offers, archives ERLI offers, marks eMAG offers and drafts as End of Life (status 2) and deletes PrestaShop offers and linked Bolma products before local deletion. Processing external links requires the integration update privilege. Confirmed outcomes are saved locally as they happen, including when a later operation fails. A retry rechecks the remaining links. Deletion blocks edits and publication. Retry DELETE after an interrupted or partially failed deletion (deletionStatus FAILED). Returns a conflict if an offer is still syncing or if a required external operation cannot be confirmed.',
 });
 
@@ -165,7 +164,7 @@ docs.schemas.ProductInput.properties.listingChanges = {
     ] },
   }),
 };
-docs.paths['/product/{id}'].put.description = 'Managed non-legacy products keep their SKU and stock. Price changes require PLN pricing. Rendered titles and descriptions are recalculated per fitment, including embedded prices. Changes to content, images, price or listing settings on linked offers require INTEGRATION:UPDATE. Check syncStatus and lastError on each listing until confirmed.';
+docs.paths['/product/{id}'].put.description = 'Non-legacy products keep their SKU and stock. Price changes require PLN pricing. Rendered titles and descriptions are recalculated per fitment, including embedded prices. Changes to content, images, price or listing settings on linked offers require INTEGRATION:UPDATE. Check syncStatus and lastError on each listing until confirmed.';
 docs.paths['/product/{id}'].put.description += ' New fitments require INTEGRATION:UPDATE and one shared set of draft settings per enabled Allegro, ERLI and eMAG account. Supply eMAG translations for new fitments only. Bolma can be enabled on edit. Include every unlinked fitment in bolmaPublication when enabling Bolma or adding fitments to a product already in Bolma.';
 docs.paths['/product/{id}'].put.description += ' With INTEGRATION:UPDATE, saving retries failed updates and draft creation on enabled accounts with saved settings, verifies linked drafts and retries pending Bolma changes.';
 docs.paths['/product/{id}'].put.requestBody.content['multipart/form-data'] = multipart;
@@ -248,7 +247,7 @@ docs.paths['/product/{id}'].patch = {
 };
 
 for (const method of ['put', 'patch']) {
-  docs.paths['/product/{id}'][method].description += ' SKU, EAN and quantity are fixed after creation for managed non-legacy products. Managed non-legacy products reject edits while listing or Bolma operations are PENDING. Changes to Bolma fields require INTEGRATION:UPDATE and are applied to all linked entries. Check bolmaSyncStatus and bolmaLastError after saving.';
+  docs.paths['/product/{id}'][method].description += ' SKU, EAN and quantity are fixed after creation for non-legacy products. Non-legacy products reject edits while listing or Bolma operations are PENDING. Changes to Bolma fields require INTEGRATION:UPDATE and are applied to all linked entries. Check bolmaSyncStatus and bolmaLastError after saving.';
 }
 const bolmaOption = object({ id: text, label: text });
 docs.paths['/product/bolma-categories'] = {

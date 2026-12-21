@@ -20,7 +20,7 @@ export function mapProductResponse(product: ProductWithListingData): ProductResp
         ...data,
         deletionStatus: !deletionStartedAt ? null : deletionError || interrupted ? 'FAILED' : 'PENDING',
         deletionError: interrupted ? 'Usuwanie zostało przerwane. Ponów operację.' : deletionError,
-        canRetryBolmaUpdate: !deletionStartedAt && !product.isLegacy && product.isManagedByBehemot && product.bolmaListings.length > 0
+        canRetryBolmaUpdate: !deletionStartedAt && !product.isLegacy && product.bolmaListings.length > 0
             && (product.bolmaSyncStatus === 'FAILED'
                 || (product.bolmaSyncStatus === 'PENDING' && Date.now() - product.updatedAt.getTime() >= 120_000)),
         listingTemplate: product.listingTemplate ? {
@@ -34,10 +34,10 @@ export function mapProductResponse(product: ProductWithListingData): ProductResp
             ...listing, fitmentIds: fitments.map(({ productFitmentId }) => productFitmentId),
         })),
         externalListings: product.externalListings.map((row) => {
-            const { fitments, marketplaceSnapshot, updatedAt: _updatedAt, ...listing }: typeof row & { marketplaceSnapshot?: Prisma.JsonValue; updatedAt?: Date } = row;
+            const { integration: { channel, ...integration }, fitments, marketplaceSnapshot, updatedAt: _updatedAt, ...listing }: typeof row & { marketplaceSnapshot?: Prisma.JsonValue; updatedAt?: Date } = row;
             return {
-                ...listing, fitmentIds: fitments.map(({ productFitmentId }) => productFitmentId),
-                externalUrl: listing.channel === 'ERLI' && listing.publicationStatus !== 'ACTIVE' ? null : listing.externalUrl,
+                ...listing, integration, channel, fitmentIds: fitments.map(({ productFitmentId }) => productFitmentId),
+                externalUrl: channel === 'ERLI' && listing.publicationStatus !== 'ACTIVE' ? null : listing.externalUrl,
                 canRetryUpdate: listing.syncStatus === 'FAILED' && hasPendingListingUpdate(marketplaceSnapshot),
             };
         }),

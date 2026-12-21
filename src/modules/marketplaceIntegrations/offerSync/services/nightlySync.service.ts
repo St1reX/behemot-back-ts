@@ -117,7 +117,6 @@ export class MarketplaceNightlySyncService {
     }
 
     private static async synchronizeProduct(runId: string, product: Product, accounts: Map<string, ConnectedAccount>) {
-        const unmanagedLegacy = product.isLegacy && !product.isManagedByBehemot;
 
         for (const listing of product.externalListings) {
             const account = accounts.get(listing.integrationId);
@@ -128,7 +127,7 @@ export class MarketplaceNightlySyncService {
             const remote = account.offers.get(externalId);
             account.offers.delete(externalId);
             try {
-                if (unmanagedLegacy) {
+                if (product.isLegacy) {
                     const readPublication = adapter.getListingPublication;
                     if (!readPublication) {
                         throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Integracja nie udostępnia statusu publikacji oferty.');
@@ -182,12 +181,12 @@ export class MarketplaceNightlySyncService {
             } catch (error) {
                 if (error instanceof AppError && error.statusCode === 404) {
                     await MarketplaceNightlySyncRepository.record(runId, [{
-                        ...row, kind: unmanagedLegacy ? 'legacy' : 'conflict', field: 'Dostępność oferty',
+                        ...row, kind: product.isLegacy ? 'legacy' : 'conflict', field: 'Dostępność oferty',
                         message: 'Powiązana oferta nie jest już dostępna w marketplace.',
                     }]);
                 } else {
                     account.failed = true;
-                    await this.recordFailure(runId, { ...row, field: unmanagedLegacy ? 'Odczyt statusu oferty' : 'Porównanie oferty' }, error);
+                    await this.recordFailure(runId, { ...row, field: product.isLegacy ? 'Odczyt statusu oferty' : 'Porównanie oferty' }, error);
                 }
             }
         }
@@ -210,7 +209,7 @@ export class MarketplaceNightlySyncService {
                 const matches = sku ? productsBySku.get(sku) : undefined;
                 if (!matches?.length) return [];
                 return [{
-                    kind: matches.every(({ isLegacy, isManagedByBehemot }) => isLegacy && !isManagedByBehemot) ? 'legacy' : 'conflict',
+                    kind: matches.every(({ isLegacy }) => isLegacy) ? 'legacy' : 'conflict',
                     account: account.label, externalId, sku,
                     productId: matches.length === 1 ? matches[0].id : undefined,
                     field: 'Powiązanie oferty',

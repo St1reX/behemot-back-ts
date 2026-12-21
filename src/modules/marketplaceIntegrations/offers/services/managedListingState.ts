@@ -18,14 +18,14 @@ export function expectedListingState(product: Product, listing: Listing, include
         ? product.productFitments.filter(({ id }) => id === fitmentId).map((fitment) => ({ ...fitment, isPrimary: true }))
         : product.productFitments;
     const content = mapProductListingContent({ ...product, productFitments });
-    const withPhotos = (listing.channel === 'ALLEGRO' || listing.channel === 'ERLI')
+    const withPhotos = (listing.integration.channel === 'ALLEGRO' || listing.integration.channel === 'ERLI')
         && (product.includePhotosInDescription ?? includePhotos);
 
     return {
         ...content,
         sku: product.sku,
-        reference: listing.channel === 'ALLEGRO' ? `BHM-${listing.id}`
-            : listing.channel === 'EMAG' ? product.sku.replace(/[\s,;]/g, '') : product.sku,
+        reference: listing.integration.channel === 'ALLEGRO' ? `BHM-${listing.id}`
+            : listing.integration.channel === 'EMAG' ? product.sku.replace(/[\s,;]/g, '') : product.sku,
         ean: product.ean,
         grossPrice: product.price?.toString() ?? null,
         quantity: product.quantity,
@@ -53,14 +53,14 @@ export function listingContentChanges(before: Product, after: Product, listing: 
         if (!current.description) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Uzupełnij opis oferty.');
         content.description = { html: current.description, images: current.descriptionImages };
     }
-    if (!isDeepStrictEqual(previous.images, current.images) || (listing.channel === 'ERLI' && descriptionImagesChanged)) {
+    if (!isDeepStrictEqual(previous.images, current.images) || (listing.integration.channel === 'ERLI' && descriptionImagesChanged)) {
         if (!current.images.length) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Zostaw co najmniej jedno zdjęcie produktu.');
         content.images = current.images;
     }
-    if (listing.channel === 'ERLI' && previous.weight !== current.weight && current.weight !== null) {
+    if (listing.integration.channel === 'ERLI' && previous.weight !== current.weight && current.weight !== null) {
         content.weight = Number(current.weight);
     }
-    if (listing.channel === 'EMAG' && previous.producer !== current.producer) content.producer = current.producer;
+    if (listing.integration.channel === 'EMAG' && previous.producer !== current.producer) content.producer = current.producer;
     return Object.keys(content).length ? content : undefined;
 }
 
@@ -115,10 +115,10 @@ export function compareManagedListing(product: Product, observation: ListingObse
     const saved = baseline && typeof baseline === 'object' && !Array.isArray(baseline) ? baseline : {};
     const flags = saved.confirmedFields;
     const confirmedFields = flags && typeof flags === 'object' && !Array.isArray(flags) ? flags : {};
-    const managed = !product.isLegacy && product.isManagedByBehemot;
+    const managed = !product.isLegacy;
     const state = expectedListingState(product, listing);
     const local: Partial<MarketplaceListingSnapshot> = {
-        sku: !managed && listing.channel === 'ALLEGRO' && listing.lastSyncedContentVersion === null ? state.sku : state.reference,
+        sku: !managed && listing.integration.channel === 'ALLEGRO' && listing.lastSyncedContentVersion === null ? state.sku : state.reference,
         price: snapshot.currency === 'PLN' || observation.verifyDraft ? state.grossPrice : null,
         quantity: state.quantity === null ? null : String(state.quantity),
         ean: state.ean,

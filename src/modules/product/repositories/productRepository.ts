@@ -14,7 +14,6 @@ import { ProductListingRepository } from './productListingRepository';
 const productSelect = {
     id: true,
     isLegacy: true,
-    isManagedByBehemot: true,
     contentVersion: true,
     deletionStartedAt: true,
     deletionError: true,
@@ -116,8 +115,7 @@ const productSelect = {
         select: {
             id: true,
             integrationId: true,
-            integration: { select: { id: true, name: true, isEnabled: true } },
-            channel: true,
+            integration: { select: { id: true, name: true, isEnabled: true, channel: true } },
             externalId: true,
             externalUrl: true,
             publicationStatus: true,
@@ -213,7 +211,7 @@ export class ProductRepository {
             const fitments = await validateProductFitments(tx, productFitments ?? []);
             const product = await tx.product.create({
                 data: {
-                    ...data, isLegacy: false, isManagedByBehemot: data.isManagedByBehemot ?? true,
+                    ...data, isLegacy: false,
                     bolmaSyncStatus: bolmaListings.length ? 'SYNCED' : null,
                     contentVersion: PRODUCT_CONTENT_VERSIONS.INITIAL,
                     productFitments: { create: fitments.map(({ id: _id, ...fitment }) => fitment) },
@@ -257,9 +255,9 @@ export class ProductRepository {
     ) {
         return prisma.$transaction(async (tx) => {
             const [current] = await tx.$queryRaw<{ contentVersion: number; managed: boolean }[]>`
-                SELECT "contentVersion", ("isManagedByBehemot" AND NOT "isLegacy") AS managed FROM "Product"
+                SELECT "contentVersion", NOT "isLegacy" AS managed FROM "Product"
                 WHERE id = ${productId} AND "deletedAt" IS NULL
-                    AND "deletionStartedAt" IS NULL AND ("isLegacy" OR NOT "isManagedByBehemot" OR "bolmaSyncStatus" IS NULL OR "bolmaSyncStatus" = 'SYNCED'
+                    AND "deletionStartedAt" IS NULL AND ("isLegacy" OR "bolmaSyncStatus" IS NULL OR "bolmaSyncStatus" = 'SYNCED'
                         OR ("bolmaSyncStatus" = 'FAILED' AND ${Boolean(failedListings && bolmaUpdate)}))
                 FOR UPDATE`;
             if (!current || (current.managed && current.contentVersion !== contentVersion) || (conflictId && !current.managed)) {
@@ -293,11 +291,8 @@ export class ProductRepository {
                 const replaced = existing.some((item) => fitments.some((fitment) => fitment.id === item.id && (
                     fitment.carBrandId !== item.carBrandId || fitment.carModelId !== item.carModelId || fitment.carGenerationId !== item.carGenerationId
                 )));
-                if (removedIds.length > 0 || replaced) {
-                    const product = await tx.product.findUniqueOrThrow({ where: { id: productId }, select: { isLegacy: true, isManagedByBehemot: true } });
-                    if (product.isManagedByBehemot && !product.isLegacy) {
-                        throw new AppError(ErrorNames.CONFLICT, 409, 'W edycji produktu zarządzanego przez Behemota można tylko dodawać dopasowania. Odśwież dane.');
-                    }
+                if (current.managed && (removedIds.length > 0 || replaced)) {
+                    throw new AppError(ErrorNames.CONFLICT, 409, 'W edycji produktu zarządzanego przez Behemota można tylko dodawać dopasowania. Odśwież dane.');
                 }
                 const linked = await tx.productExternalListingFitment.count({ where: {
                     productFitmentId: { in: removedIds }, deletedAt: null, externalListing: { deletedAt: null },
@@ -342,7 +337,7 @@ export class ProductRepository {
     static reserveBolmaRetry(id: string, updatedAt: Date) {
         return prisma.product.updateManyAndReturn({
             where: {
-                id, updatedAt, deletedAt: null, deletionStartedAt: null, isManagedByBehemot: true, isLegacy: false, bolmaListings: { some: { deletedAt: null } },
+                id, updatedAt, deletedAt: null, deletionStartedAt: null, isLegacy: false, bolmaListings: { some: { deletedAt: null } },
                 bolmaSyncStatus: { in: ['FAILED', 'PENDING'] },
             },
             data: { bolmaSyncStatus: 'PENDING', bolmaLastError: null },

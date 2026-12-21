@@ -18,7 +18,7 @@ export class MarketplaceNightlySyncRepository {
     static findProductsBySku(skus: string[]) {
         return prisma.product.findMany({
             where: { sku: { in: skus }, deletedAt: null },
-            select: { id: true, sku: true, isLegacy: true, isManagedByBehemot: true },
+            select: { id: true, sku: true, isLegacy: true },
         });
     }
 
@@ -61,7 +61,7 @@ export class MarketplaceNightlySyncRepository {
         return prisma.productExternalListing.updateMany({
             where: {
                 id: listing.id, updatedAt: listing.updatedAt, deletedAt: null,
-                product: { deletedAt: null, OR: [{ isLegacy: false }, { isManagedByBehemot: true }] },
+                product: { deletedAt: null, isLegacy: false },
                 integration: { deletedAt: null, isEnabled: true },
             },
             data: { marketplaceSnapshot: snapshot },

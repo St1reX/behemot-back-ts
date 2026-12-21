@@ -10,7 +10,6 @@ import { BolmaPublicationSchema } from '../../bolma/schemas/bolma.schema';
 const imageUrlSchema = z.string().url().refine((url) => /^https?:\/\//i.test(url), 'Użyj adresu HTTP lub HTTPS.');
 
 export const CreateProductSchema = z.object({
-    isManagedByBehemot: z.boolean().optional(),
     includePhotosInDescription: z.boolean().optional(),
     imagesUrls: z.array(imageUrlSchema),
     descriptionImagesUrls: z.array(imageUrlSchema),
@@ -146,7 +145,7 @@ export const UpdateProductDetailsSchema = CreateProductSchema.pick({
 }).partial().refine((data) => Object.keys(data).length > 0, 'Podaj co najmniej jedno pole do zmiany.');
 
 // Internal import contract; it is deliberately not exposed by product routes.
-export const ImportProductSchema = CreateProductSchema.omit({ isManagedByBehemot: true, includePhotosInDescription: true }).extend({
+export const ImportProductSchema = CreateProductSchema.omit({ includePhotosInDescription: true }).extend({
     price: decimalSchema.nullable().default(null),
     quantity: z.number().int().nonnegative().nullable().default(null),
     side: z.nativeEnum(ProductSide).nullable().default(null),

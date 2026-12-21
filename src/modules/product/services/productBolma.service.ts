@@ -64,7 +64,7 @@ export class ProductBolmaService {
             pendingUpdate?: ProductRecord['bolmaPendingUpdate'];
         },
     ): Promise<BolmaProductUpdate | undefined> {
-        if (existingProduct.isLegacy || !existingProduct.isManagedByBehemot || !existingProduct.bolmaListings.length) return;
+        if (existingProduct.isLegacy || !existingProduct.bolmaListings.length) return;
 
         const changes: { [K in keyof BolmaProductUpdate]?: BolmaProductUpdate[K] | null } = {};
         if (pendingUpdate !== undefined && existingProduct.bolmaSyncStatus === 'FAILED') {

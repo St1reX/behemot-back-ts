@@ -24,7 +24,7 @@ export class ProductListingRepository {
         })));
         if (drafts.length) {
             await tx.productExternalListing.createMany({
-                data: drafts.map(({ productFitmentId: _fitmentId, settings, ...draft }) => ({
+                data: drafts.map(({ productFitmentId: _fitmentId, channel: _channel, settings, ...draft }) => ({
                     ...draft, syncStatus: 'PENDING',
                     marketplaceSnapshot: { draftCreation: { attemptId: draft.id, settings, submissionStarted: false } },
                 })),
@@ -54,7 +54,7 @@ export class ProductListingRepository {
         return prisma.$transaction(async (tx) => {
             const [locked] = await tx.$queryRaw<{ id: string }[]>`
                 SELECT id FROM "Product" WHERE id = ${productId} AND "deletedAt" IS NULL
-                    AND "deletionStartedAt" IS NULL AND NOT "isLegacy" AND "isManagedByBehemot" FOR UPDATE
+                    AND "deletionStartedAt" IS NULL AND NOT "isLegacy" FOR UPDATE
             `;
             if (!locked) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkice można przygotować dla aktywnego produktu zarządzanego przez Behemota.');
             return this.reserveFailedDraft(tx, productId, retry);
@@ -108,7 +108,7 @@ export class ProductListingRepository {
         return prisma.productExternalListing.updateMany({
             where: {
                 id: listingId, externalId, updatedAt, deletedAt: null, syncStatus: status, lastSyncedContentVersion: null,
-                product: { deletedAt: null, deletionStartedAt: null, contentVersion: version, isLegacy: false, isManagedByBehemot: true },
+                product: { deletedAt: null, deletionStartedAt: null, contentVersion: version, isLegacy: false },
                 integration: { isEnabled: true, deletedAt: null },
             },
             data: error ? { syncStatus: 'FAILED', lastError: error, ...(status === 'PENDING' && { marketplaceSnapshot: snapshot }) } : {
@@ -152,7 +152,7 @@ export class ProductListingRepository {
     static findListingUpdate(productId: string, listingId: string) {
         return prisma.productExternalListing.findFirst({
             where: { id: listingId, productId, deletedAt: null, externalId: { not: null },
-                product: { deletedAt: null, isLegacy: false, isManagedByBehemot: true } },
+                product: { deletedAt: null, isLegacy: false } },
             select: { integrationId: true, syncStatus: true, marketplaceSnapshot: true, updatedAt: true,
                 product: { select: { contentVersion: true, price: true } }, integration: { select: { name: true } } },
         });

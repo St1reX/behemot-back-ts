@@ -318,7 +318,7 @@ export class MarketplaceOffersService {
         if (!listing?.externalId) {
             throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono powiązanej oferty.');
         }
-        const { integration, adapter } = await loadOffersIntegration(integrationId, listing.channel);
-        return { productId: listing.productId, externalId: listing.externalId, integration, adapter, managed: !listing.product.isLegacy && listing.product.isManagedByBehemot };
+        const { integration, adapter } = await loadOffersIntegration(integrationId, listing.integration.channel);
+        return { productId: listing.productId, externalId: listing.externalId, integration, adapter, managed: !listing.product.isLegacy };
     }
 }

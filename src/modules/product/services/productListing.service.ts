@@ -43,7 +43,7 @@ export class ProductListingService {
         return {
             hasSettings: draft.settings?.integrationId === listing.integrationId,
             settings: draft.settings?.integrationId === listing.integrationId ? draft.settings : null,
-            allegroReference: listing.channel === 'ALLEGRO' && draft.submissionStarted ? `BHM-${listing.id}` : null,
+            allegroReference: listing.integration.channel === 'ALLEGRO' && draft.submissionStarted ? `BHM-${listing.id}` : null,
         };
     }
 
@@ -54,7 +54,7 @@ export class ProductListingService {
             if (input.settings || input.price !== undefined) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic ma już identyfikator. Odśwież produkt i popraw powiązaną ofertę.');
             }
-            const connection = await loadOffersIntegration(listing.integrationId, listing.channel);
+            const connection = await loadOffersIntegration(listing.integrationId, listing.integration.channel);
             const { error, snapshot } = await this.verifyListingDraft(product, listing, listing.externalId, connection);
             const saved = await ProductListingRepository.saveDraftVerification(listingId, listing.externalId, listing.updatedAt, product.contentVersion, snapshot, error);
             if (!saved.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic lub produkt zmienił się. Odśwież dane.');
@@ -87,7 +87,7 @@ export class ProductListingService {
         MarketplaceOffersService.validateListingDraftSettings(integration, settings);
         return {
             retry: { listingId, settings, submissionStarted: draft.submissionStarted, submittedSku: draft.submittedSku, updatedAt: draft.updatedAt },
-            confirmMissingAllegroDraft: listing.channel === 'ALLEGRO' && input.confirmMissingAllegroDraft,
+            confirmMissingAllegroDraft: listing.integration.channel === 'ALLEGRO' && input.confirmMissingAllegroDraft,
         };
     }
 
@@ -126,7 +126,7 @@ export class ProductListingService {
             ? listing.syncStatus === 'FAILED' && listing.lastSyncedContentVersion === null
                 && !hasPendingListingUpdate(listing.marketplaceSnapshot)
             : listing.syncStatus === 'FAILED' || listing.syncStatus === 'PENDING';
-        if (product.deletionStartedAt || product.isLegacy || !product.isManagedByBehemot || !canRetry || listing.channel === 'PRESTASHOP') {
+        if (product.deletionStartedAt || product.isLegacy || !canRetry || listing.integration.channel === 'PRESTASHOP') {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Ta oferta nie jest dostępna do ponowienia.');
         }
         return listing;
@@ -215,7 +215,7 @@ export class ProductListingService {
         product: ProductRecord, price: number, changes: ProductListingChanges, userId?: string,
         { retryFailures, retryPriceId }: { retryFailures?: boolean; retryPriceId?: string } = {},
     ) {
-        const managed = !product.isLegacy && product.isManagedByBehemot;
+        const managed = !product.isLegacy;
         const linked = product.externalListings.filter(({ externalId }) => externalId);
         const priceChanged = managed && linked.length > 0 && !product.price?.eq(price);
         const updates = new Map<string, ProductListingUpdate['input']>();
@@ -227,12 +227,12 @@ export class ProductListingService {
         }
         const inputs = new Map(changes.map(({ listingId, input }) => [listingId, input]));
         for (const listing of linked) {
-            const { id, channel, integrationId, integration } = listing;
+            const { id, integrationId, integration } = listing;
             const change = inputs.get(id);
-            const retry = retryFailures && listing.syncStatus === 'FAILED' && integration.isEnabled && supportsManagedListingUpdate(channel);
+            const retry = retryFailures && listing.syncStatus === 'FAILED' && integration.isEnabled && supportsManagedListingUpdate(integration.channel);
             if (!retry && !priceChanged && !change && id !== retryPriceId) continue;
             inputs.delete(id);
-            if (!integration.isEnabled || listing.syncStatus === 'PENDING' || !supportsManagedListingUpdate(channel, change)) {
+            if (!integration.isEnabled || listing.syncStatus === 'PENDING' || !supportsManagedListingUpdate(integration.channel, change)) {
                 throw new AppError(ErrorNames.CONFLICT, 409, `Nie można teraz edytować oferty na koncie ${integration.name}.`);
             }
             let pendingInput: ProductListingUpdate['input'] | undefined;
@@ -265,19 +265,19 @@ export class ProductListingService {
         before: ProductRecord, after: Awaited<ReturnType<typeof ProductRepository.findAll>>[number],
         updates?: Map<string, ProductListingUpdate['input']>, userId?: string,
     ) {
-        if (before.isLegacy || !before.isManagedByBehemot) return [];
+        if (before.isLegacy) return [];
         const planned: ProductListingUpdate[] = [];
         const remaining = new Map(updates);
         for (const listing of after.externalListings) {
             if (!listing.externalId) continue;
-            const { id, integrationId, integration, channel } = listing;
+            const { id, integrationId, integration } = listing;
             let input = remaining.get(id);
             remaining.delete(id);
             const content = listingContentChanges(before, after, listing);
             if (content) input = mergeListingUpdate(input ?? {}, { content });
             if (!input) continue;
             if (!userId) throw new AppError(ErrorNames.FORBIDDEN, 403, 'Zmiana ofert wymaga uprawnień do edycji integracji.');
-            if (!integration.isEnabled || !supportsManagedListingUpdate(channel)) {
+            if (!integration.isEnabled || !supportsManagedListingUpdate(integration.channel)) {
                 throw new AppError(ErrorNames.CONFLICT, 409, `Nie można teraz edytować oferty na koncie ${integration.name}.`);
             }
             planned.push({
@@ -292,7 +292,7 @@ export class ProductListingService {
 
     static async prepareListingCorrection(record: ProductRecord, listingId: string, userId: string, correction: RetryProductListingUpdateDTO) {
         const target = record.externalListings.find(({ id }) => id === listingId);
-        if (record.isLegacy || !record.isManagedByBehemot || !target?.externalId || target.syncStatus !== 'FAILED') {
+        if (record.isLegacy || !target?.externalId || target.syncStatus !== 'FAILED') {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta nie ma konfliktu do rozwiązania. Odśwież produkt.');
         }
         const price = correction.price ?? record.price?.toNumber();

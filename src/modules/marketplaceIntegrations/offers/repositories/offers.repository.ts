@@ -76,14 +76,14 @@ export class MarketplaceOffersRepository {
             WHERE "id" = ${listingId} AND "integrationId" = ${integrationId} AND "externalId" = ${externalId}
                 AND "deletedAt" IS NULL
                 AND EXISTS (SELECT 1 FROM "Product" WHERE "id" = "ProductExternalListing"."productId" AND "deletedAt" IS NULL
-                    AND (NOT "isLegacy" OR "isManagedByBehemot"))
+                    AND NOT "isLegacy")
         `;
     }
 
     static findLinkedListing(integrationId: string, listingId: string) {
         return prisma.productExternalListing.findFirst({
             where: { id: listingId, integrationId, deletedAt: null, product: { deletedAt: null }, integration: { deletedAt: null } },
-            select: { productId: true, externalId: true, channel: true, product: { select: { isLegacy: true, isManagedByBehemot: true } } },
+            select: { productId: true, externalId: true, integration: { select: { channel: true } }, product: { select: { isLegacy: true } } },
         });
     }
 }

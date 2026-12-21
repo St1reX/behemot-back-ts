@@ -95,7 +95,7 @@ export class MarketplaceOfferSyncRepository {
                 productsBySku.set(product.sku, matches);
             }
             const existing = await tx.productExternalListing.findMany({
-                where: { integrationId, channel, externalId: { in: listings.map((listing) => listing.externalId) } },
+                where: { integrationId, externalId: { in: listings.map((listing) => listing.externalId) } },
                 select: {
                     id: true, externalId: true, externalUrl: true, publicationStatus: true, lastImportedAt: true,
                     deletedAt: true, product: { select: { id: true, deletedAt: true } },
@@ -157,7 +157,7 @@ export class MarketplaceOfferSyncRepository {
                 } else {
                     const id = randomUUID();
                     creates.push({
-                        id, productId: matches[0].id, integrationId, channel, externalId: listing.externalId,
+                        id, productId: matches[0].id, integrationId, externalId: listing.externalId,
                         syncStatus: 'SYNCED', lastSyncedContentVersion: null, ...metadata,
                     });
                     logs.push({

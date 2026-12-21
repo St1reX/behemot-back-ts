@@ -3,7 +3,6 @@ import type { MarketplaceIntegrationChannel, IntegrationSyncStatus, ListingPubli
 export interface ProductResponse {
     id: string;
     isLegacy: boolean;
-    isManagedByBehemot: boolean;
     contentVersion: number;
     deletionStatus: 'PENDING' | 'FAILED' | null;
     deletionError: string | null;

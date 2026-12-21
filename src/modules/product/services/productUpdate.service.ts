@@ -34,7 +34,7 @@ export class ProductUpdateService {
         const record = await ProductService.getProductRecord(productId);
         this.ensureProductEditable(record, productData, Boolean(userId));
 
-        const managed = !record.isLegacy && record.isManagedByBehemot;
+        const managed = !record.isLegacy;
         const added = managed ? productData.productFitments?.filter(({ id }) => !id) ?? [] : [];
         if ((added.length || listingCreation || bolmaPublication) && (!managed || !userId)) {
             throw new AppError(ErrorNames.FORBIDDEN, 403, 'Dodawanie ofert wymaga produktu zarządzanego przez Behemota i uprawnień do integracji.');
@@ -49,8 +49,8 @@ export class ProductUpdateService {
         }
         ProductBolmaService.validateFitments(added, bolmaPublication, record);
 
-        if (managed && (productData.sku !== record.sku || productData.isManagedByBehemot === false)) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nie można zmienić SKU ani sposobu zarządzania produktem.');
+        if (managed && productData.sku !== record.sku) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nie można zmienić SKU produktu.');
         }
         await ProductService.ensureProductRelationsExist(productData);
         await ProductService.ensureSkuAvailable(productData.sku, productId);
@@ -75,7 +75,7 @@ export class ProductUpdateService {
     static async updateProductDetails(productId: string, productData: UpdateProductDetailsDTO, userId?: string): Promise<ProductResponse> {
         const record = await ProductService.getProductRecord(productId);
         this.ensureProductEditable(record, productData);
-        if (!record.isLegacy && record.isManagedByBehemot && record.externalListings.some(({ externalId }) => externalId)
+        if (!record.isLegacy && record.externalListings.some(({ externalId }) => externalId)
             && Object.keys(productData).some((field) => field !== 'internalNote' && field !== 'warehouseId')) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Zmień dane powiązanych ofert w edycji produktu.');
         }
@@ -121,7 +121,7 @@ export class ProductUpdateService {
 
     private static ensureProductEditable(product: ProductRecord, changes: UpdateProductDTO | UpdateProductDetailsDTO, retryFailures = false) {
         if (product.deletionStartedAt) throw new AppError(ErrorNames.CONFLICT, 409, 'Rozpoczęto usuwanie produktu. Edycja jest zablokowana.');
-        if (product.isLegacy || !product.isManagedByBehemot) return;
+        if (product.isLegacy) return;
         if (changes.ean !== undefined && changes.ean !== product.ean) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nie można zmienić kodu EAN po utworzeniu produktu.');
         }

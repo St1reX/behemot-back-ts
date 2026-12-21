@@ -35,7 +35,7 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422,
                 listingContentError ?? 'Uzupełnij tytuł, opis, cenę, stan, producenta i zdjęcia produktu.');
         }
-        const { integration, adapter } = await loadOffersIntegration(settings.integrationId, listing.channel);
+        const { integration, adapter } = await loadOffersIntegration(settings.integrationId, listing.integration.channel);
         if (!adapter.createListingDraft) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Tworzenie szkiców tego kanału nie jest dostępne.');
         }
@@ -44,7 +44,7 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
         const snapshot = ProductListingDraftSnapshotSchema.safeParse((await ProductListingRepository.findListingDraftSnapshot(productId, listingId))?.marketplaceSnapshot);
         const submissionStarted = snapshot.success ? snapshot.data.draftCreation.submissionStarted : Boolean(job.data.submissionStarted);
         let emagTranslations = job.data.emagTranslations;
-        if (listing.channel === 'EMAG' && market && !emagTranslations?.[market]) {
+        if (listing.integration.channel === 'EMAG' && market && !emagTranslations?.[market]) {
             const translated = await translateEmagContent({ title, description }, 'pl', market.toLowerCase());
             emagTranslations = { ...emagTranslations, [market]: { title: translated.title ?? title, description: translated.description ?? description } };
         }
@@ -85,7 +85,7 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
         const translation = market ? emagTranslations?.[market] : undefined;
         await ProductListingRepository.saveListingDraft(listingId, attemptId, product.contentVersion, draft, verifiedSnapshot ?? {
             category: settings.categoryId,
-            ...(listing.channel === 'EMAG' ? {
+            ...(listing.integration.channel === 'EMAG' ? {
                 title: translation?.title ?? title,
                 description: JSON.stringify([{ items: [{
                     type: 'TEXT', content: sanitizeListingHtml(translation?.description ?? description, false, ['h1']),

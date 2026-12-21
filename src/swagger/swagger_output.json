@@ -61,7 +61,7 @@
     },
     {
       "name": "Products",
-      "description": "PRODUCT management. The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Existing vehicle assignments on Behemot-managed non-legacy products must be retained. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Editing a product does not enqueue marketplace updates. A product and its fitments may have multiple external listings on the same integration account and channel. Each external offer identity is unique within its integration account."
+      "description": "PRODUCT management. The listing template must belong to the selected department. Active products have unique SKU; EAN may repeat. Fitments may specify only a brand, a model or a generation; parent IDs are normalized and validated. Removing a fitment linked to an active external listing is forbidden. Existing vehicle assignments on non-legacy products must be retained. Listing content is rendered from the template, with optional custom summary and description; rendering failures are returned in listingContentError. Without a template, customName, customSummary and customDescription are returned as content, with missing values left null and HTML sanitized. Import allows incomplete products. A panel save preserves the imported-origin flag and atomically increments contentVersion. Fitment edits increment the version regardless of product origin. Editing a product does not enqueue marketplace updates. A product and its fitments may have multiple external listings on the same integration account and channel. Each external offer identity is unique within its integration account."
     },
     {
       "name": "Product cross-references",
@@ -10945,7 +10945,7 @@
             }
           }
         ],
-        "description": "Managed non-legacy products keep their SKU and stock. With linked listings, price changes require all accounts to support PLN pricing and a template without an embedded price. Changing the price or listing settings requires INTEGRATION:UPDATE. Check syncStatus and lastError on each listing until confirmed.",
+        "description": "Non-legacy products keep their SKU and stock. With linked listings, price changes require all accounts to support PLN pricing and a template without an embedded price. Changing the price or listing settings requires INTEGRATION:UPDATE. Check syncStatus and lastError on each listing until confirmed.",
         "requestBody": {
           "required": true,
           "content": {
@@ -20550,10 +20550,6 @@
             "type": "string",
             "format": "uuid"
           },
-          "isManagedByBehemot": {
-            "type": "boolean",
-            "description": "Management mode, independent of imported origin. Defaults to true on creation through the product API. Omission on update preserves the current value."
-          },
           "imagesUrls": {
             "type": "array",
             "items": {
@@ -20814,7 +20810,7 @@
           "isLegacy": {
             "type": "boolean",
             "readOnly": true,
-            "description": "Imported product origin. Retained after panel edits."
+            "description": "Imported product origin. Retained after panel edits. Behemot manages all non-legacy products."
           },
           "contentVersion": {
             "type": "integer",
@@ -21180,7 +21176,6 @@
         },
         "required": [
           "id",
-          "isManagedByBehemot",
           "imagesUrls",
           "descriptionImagesUrls",
           "price",
@@ -21221,10 +21216,6 @@
       "ProductInput": {
         "type": "object",
         "properties": {
-          "isManagedByBehemot": {
-            "type": "boolean",
-            "description": "Management mode, independent of imported origin. Defaults to true on creation through the product API. Omission on update preserves the current value."
-          },
           "imagesUrls": {
             "type": "array",
             "items": {
@@ -21507,10 +21498,6 @@
       "ProductCreateInput": {
         "type": "object",
         "properties": {
-          "isManagedByBehemot": {
-            "type": "boolean",
-            "description": "Management mode, independent of imported origin. Defaults to true on creation through the product API. Omission on update preserves the current value."
-          },
           "imagesUrls": {
             "type": "array",
             "items": {

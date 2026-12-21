@@ -34,7 +34,7 @@ export async function processProductListingSync(job: Job<ProductListingSyncJobDa
             if (!product || !draft?.externalId || draft.syncStatus !== 'PENDING') return;
             const current = ProductListingUpdateSnapshotSchema.safeParse(draft.marketplaceSnapshot).data?.pendingUpdate;
             if (current?.contentVersion !== contentVersion || current.attemptId !== job.data.attemptId) return;
-            const connection = await loadOffersIntegration(integrationId, draft.channel);
+            const connection = await loadOffersIntegration(integrationId, draft.integration.channel);
             const result = await ProductListingService.verifyListingDraft(product, draft, draft.externalId, connection);
             const previous = draft.marketplaceSnapshot;
             const { pendingUpdate: _confirmed, ...remaining } = previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {};

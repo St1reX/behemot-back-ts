@@ -103,7 +103,6 @@ model MarketplaceIntegration {
 
   externalListings ProductExternalListing[]
 
-  @@unique([id, channel])
   @@index([channel])
   @@index([channel, externalAccountId])
   @@index([isEnabled, status])
@@ -312,7 +311,6 @@ model Product {
   id String @id @default(uuid())
 
   isLegacy Boolean @default(false)
-  isManagedByBehemot Boolean @default(false)
   contentVersion Int @default(1)
   deletionStartedAt DateTime?
   deletionError     String?
@@ -430,14 +428,13 @@ model ProductExternalListing {
   productId String
   product   Product @relation(fields: [productId], references: [id])
 
-  channel    MarketplaceIntegrationChannel
   externalId String?
   externalUrl String?
   mutationStartedAt DateTime?
   publicationStatus ListingPublicationStatus @default(UNKNOWN)
   lastImportedAt DateTime?
   integrationId String
-  integration MarketplaceIntegration @relation(fields: [integrationId, channel], references: [id, channel], onDelete: Restrict)
+  integration MarketplaceIntegration @relation(fields: [integrationId], references: [id], onDelete: Restrict)
 
   syncStatus  IntegrationSyncStatus
   lastSyncedAt DateTime?
@@ -453,9 +450,8 @@ model ProductExternalListing {
 
   // Multiple listings may share a product, fitment and integration account.
   // Only the identity of an external offer on its account must be unique.
-  @@unique([integrationId, channel, externalId])
+  @@unique([integrationId, externalId])
   @@index([productId])
-  @@index([channel, externalId])
   @@index([syncStatus])
 }
 
