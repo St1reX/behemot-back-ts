@@ -68,7 +68,7 @@ export const PreviewProductListingSchema = CreateProductSchema.pick({
 
 export type PreviewProductListingDTO = z.infer<typeof PreviewProductListingSchema>;
 
-export const UpdateProductSchema = CreateProductSchema.omit({ quantity: true, includePhotosInDescription: true });
+export const UpdateProductSchema = CreateProductSchema.omit({ quantity: true });
 
 export type UpdateProductDTO = z.infer<typeof UpdateProductSchema>;
 

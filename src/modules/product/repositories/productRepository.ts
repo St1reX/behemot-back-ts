@@ -5,7 +5,7 @@ import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrati
 import type { MarketplaceListingDeletionResult, MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
 import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
 import type { BolmaProductUpdate } from '../../bolma/schemas/bolma.schema';
-import type { ProductDraftIntegration, ProductListingSyncJobData, ProductUpdateOptions } from '../types/product.types';
+import type { ProductDraftIntegration, ProductListingSyncJobData, ProductListingUpdate, ProductUpdateOptions } from '../types/product.types';
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { ProductListingTemplateRepository } from '../../productListingTemplate/repositories/productListingTemplateRepository';
@@ -379,8 +379,9 @@ export class ProductRepository {
         productId: string,
         contentVersion: number,
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
-        { productFitments, updates = [], conflictId, bolmaUpdate, integrations = [], bolmaListings = [] }:
+        { productFitments, conflictId, bolmaUpdate, integrations = [], bolmaListings = [] }:
             ProductUpdateOptions & { bolmaUpdate?: BolmaProductUpdate; bolmaListings?: BolmaProductListing[] },
+        prepareUpdates: (product: Prisma.ProductGetPayload<{ select: typeof productSelect }>) => ProductListingUpdate[],
     ) {
         return prisma.$transaction(async (tx) => {
             const [current] = await tx.$queryRaw<{ contentVersion: number; managed: boolean }[]>`
@@ -452,6 +453,7 @@ export class ProductRepository {
                 },
                 select: productSelect,
             });
+            const updates = prepareUpdates(product);
             for (const { listingId, input, verifyDraft, attemptId } of updates) {
                 const pendingUpdate = JSON.stringify({ attemptId, input, contentVersion: product.contentVersion, verifyDraft });
                 const count = await tx.$executeRaw`
@@ -462,9 +464,9 @@ export class ProductRepository {
                 if (!count) throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta jest niedostępna lub trwa jej synchronizacja.');
             }
             if (updates.length && !integrations.length && !bolmaListings.length) {
-                return { product: await tx.product.findUniqueOrThrow({ where: { id: productId }, select: productSelect }), drafts: [] };
+                return { product: await tx.product.findUniqueOrThrow({ where: { id: productId }, select: productSelect }), drafts: [], updates };
             }
-            return this.reserveListings(tx, product, addedFitments, integrations, bolmaListings);
+            return { ...await this.reserveListings(tx, product, addedFitments, integrations, bolmaListings), updates };
         });
     }
 

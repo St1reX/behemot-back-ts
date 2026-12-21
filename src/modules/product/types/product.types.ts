@@ -13,7 +13,6 @@ export interface ProductDraftIntegration {
 export interface ProductUpdateOptions {
     integrations?: ProductDraftIntegration[];
     productFitments?: UpdateProductDTO['productFitments'];
-    updates?: ProductListingUpdate[];
     conflictId?: string;
 }
 

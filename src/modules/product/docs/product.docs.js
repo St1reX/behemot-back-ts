@@ -148,6 +148,7 @@ docs.paths['/product'].post.requestBody = { required: true, content: {
     data: { ...multipart.schema.properties.data, description: 'JSON-encoded ProductCreateInput. Existing image URLs are retained; uploaded files are appended.' },
   } } },
 } };
+docs.schemas.ProductInput.properties.includePhotosInDescription = docs.schemas.ProductCreateInput.properties.includePhotosInDescription;
 docs.schemas.ProductInput.properties.bolmaPublication = docs.schemas.ProductCreateInput.properties.bolmaPublication;
 docs.schemas.ProductInput.properties.listingCreation = {
   type: 'object', required: ['integrations'],
@@ -164,7 +165,7 @@ docs.schemas.ProductInput.properties.listingChanges = {
     ] },
   }),
 };
-docs.paths['/product/{id}'].put.description = 'Managed non-legacy products keep their SKU and stock. With linked listings, price changes require all accounts to support PLN pricing and a template without an embedded price. Changing the price or listing settings requires INTEGRATION:UPDATE. Check syncStatus and lastError on each listing until confirmed.';
+docs.paths['/product/{id}'].put.description = 'Managed non-legacy products keep their SKU and stock. Price changes require PLN pricing. Rendered titles and descriptions are recalculated per fitment, including embedded prices. Changes to content, images, price or listing settings on linked offers require INTEGRATION:UPDATE. Check syncStatus and lastError on each listing until confirmed.';
 docs.paths['/product/{id}'].put.description += ' New fitments require INTEGRATION:UPDATE and one shared set of draft settings per enabled Allegro, ERLI and eMAG account. Supply eMAG translations for new fitments only. Bolma can be enabled on edit. Include every unlinked fitment in bolmaPublication when enabling Bolma or adding fitments to a product already in Bolma.';
 docs.paths['/product/{id}'].put.requestBody.content['multipart/form-data'] = multipart;
 docs.paths['/product/{id}/listing-errors'] = {
