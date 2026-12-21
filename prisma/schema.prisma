@@ -314,6 +314,9 @@ model Product {
   isLegacy Boolean @default(false)
   isManagedByBehemot Boolean @default(false)
   contentVersion Int @default(1)
+  bolmaSyncStatus IntegrationSyncStatus?
+  bolmaLastError String?
+  bolmaPendingUpdate Json?
 
   imagesUrls            String[]
   descriptionImagesUrls String[]

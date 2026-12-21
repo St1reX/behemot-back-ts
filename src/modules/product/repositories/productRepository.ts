@@ -3,7 +3,8 @@ import { Prisma, type ListingPublicationStatus, type MarketplaceIntegrationChann
 import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
 import type { MarketplaceListingDeletionResult, MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
 import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
-import type { ProductListingSyncJobData } from '../types/product.types';
+import type { BolmaProductUpdate } from '../../bolma/schemas/bolma.schema';
+import type { ProductUpdateOptions } from '../types/product.types';
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { validateProductFitments } from '../../productFitment/validateProductFitments';
@@ -15,6 +16,8 @@ const productSelect = {
     isLegacy: true,
     isManagedByBehemot: true,
     contentVersion: true,
+    bolmaSyncStatus: true,
+    bolmaLastError: true,
     imagesUrls: true,
     descriptionImagesUrls: true,
     includePhotosInDescription: true,
@@ -208,7 +211,12 @@ export class ProductRepository {
             const { productFitments, ...data } = productData;
             const fitments = await validateProductFitments(tx, productFitments ?? []);
             const product = await tx.product.create({
-                data: { ...data, isLegacy: false, isManagedByBehemot: data.isManagedByBehemot ?? true, contentVersion: PRODUCT_CONTENT_VERSIONS.INITIAL, productFitments: { create: fitments.map(({ id: _id, ...fitment }) => fitment) } },
+                data: {
+                    ...data, isLegacy: false, isManagedByBehemot: data.isManagedByBehemot ?? true,
+                    bolmaSyncStatus: bolmaListings.length ? 'SYNCED' : null,
+                    contentVersion: PRODUCT_CONTENT_VERSIONS.INITIAL,
+                    productFitments: { create: fitments.map(({ id: _id, ...fitment }) => fitment) },
+                },
                 select: productSelect,
             });
             if (bolmaListings.length) {
@@ -359,14 +367,14 @@ export class ProductRepository {
         productId: string,
         contentVersion: number,
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
-        productFitments?: UpdateProductDTO['productFitments'],
-        updates: Omit<ProductListingSyncJobData, 'contentVersion'>[] = [],
-        conflictId?: string,
+        { productFitments, updates = [], conflictId, bolmaUpdate }: ProductUpdateOptions & { bolmaUpdate?: BolmaProductUpdate },
     ) {
         return prisma.$transaction(async (tx) => {
             const [current] = await tx.$queryRaw<{ contentVersion: number; managed: boolean }[]>`
                 SELECT "contentVersion", ("isManagedByBehemot" AND NOT "isLegacy") AS managed FROM "Product"
-                WHERE id = ${productId} AND "deletedAt" IS NULL FOR UPDATE`;
+                WHERE id = ${productId} AND "deletedAt" IS NULL
+                    AND ("isLegacy" OR NOT "isManagedByBehemot" OR "bolmaSyncStatus" IS NULL OR "bolmaSyncStatus" = 'SYNCED')
+                FOR UPDATE`;
             if (!current || (current.managed && current.contentVersion !== contentVersion) || (conflictId && !current.managed)) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Produkt zmienił się. Odśwież dane.');
             }
@@ -419,7 +427,12 @@ export class ProductRepository {
                 }
             }
             const product = await tx.product.update({
-                where: { id: productId, deletedAt: null }, data: { ...data, contentVersion: { increment: 1 } }, select: productSelect,
+                where: { id: productId, deletedAt: null },
+                data: {
+                    ...data, contentVersion: { increment: 1 },
+                    ...(bolmaUpdate && { bolmaSyncStatus: 'PENDING', bolmaPendingUpdate: bolmaUpdate, bolmaLastError: null }),
+                },
+                select: productSelect,
             });
             for (const { listingId, input, verifyDraft } of updates) {
                 const pendingUpdate = JSON.stringify({ input, contentVersion: product.contentVersion, verifyDraft });
@@ -456,6 +469,25 @@ export class ProductRepository {
                     data: { deletedAt },
                 });
             }
+        });
+    }
+
+    static reserveBolmaRetry(id: string, updatedAt: Date) {
+        return prisma.product.updateManyAndReturn({
+            where: {
+                id, updatedAt, deletedAt: null, isManagedByBehemot: true, isLegacy: false, bolmaListings: { some: { deletedAt: null } },
+                bolmaSyncStatus: { in: ['FAILED', 'PENDING'] },
+            },
+            data: { bolmaSyncStatus: 'PENDING', bolmaLastError: null },
+            select: { bolmaPendingUpdate: true, updatedAt: true },
+        });
+    }
+
+    static finishBolmaUpdate(id: string, updatedAt: Date, error: string | null) {
+        return prisma.product.updateMany({
+            where: { id, updatedAt, deletedAt: null, bolmaSyncStatus: 'PENDING' },
+            data: error ? { bolmaSyncStatus: 'FAILED', bolmaLastError: error }
+                : { bolmaSyncStatus: 'SYNCED', bolmaLastError: null, bolmaPendingUpdate: Prisma.DbNull },
         });
     }
 
@@ -531,9 +563,10 @@ export class ProductRepository {
     }
 
     private static async lockProductForDeletion(tx: Prisma.TransactionClient, productId: string) {
-        const products = await tx.$queryRaw<{ id: string }[]>`
-            SELECT id FROM "Product" WHERE id = ${productId} AND "deletedAt" IS NULL FOR UPDATE`;
+        const products = await tx.$queryRaw<{ bolmaSyncStatus: string | null }[]>`
+            SELECT "bolmaSyncStatus" FROM "Product" WHERE id = ${productId} AND "deletedAt" IS NULL FOR UPDATE`;
         if (!products.length) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono produktu.');
+        if (products[0].bolmaSyncStatus === 'PENDING') throw new AppError(ErrorNames.CONFLICT, 409, 'Trwa aktualizacja wpisów Bolmy.');
     }
 
     static findActiveWarehouse(warehouseId: string) {

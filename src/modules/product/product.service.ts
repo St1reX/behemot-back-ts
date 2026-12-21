@@ -8,7 +8,7 @@ import { ACTIONS } from '../../shared/constants/actions';
 import { ENTITIES } from '../../shared/constants/entities';
 import { BolmaService } from '../bolma/bolma.service';
 import { withBolmaCatalogLock } from '../bolma/bolma.lock';
-import type { BolmaPublicationDTO } from '../bolma/schemas/bolma.schema';
+import { BolmaProductUpdateSchema, type BolmaProductUpdate, type BolmaPublicationDTO } from '../bolma/schemas/bolma.schema';
 import { CarGenerationRepository } from '../carGeneration/repositories/carGenerationRepository';
 import { CarModelRepository } from '../carModel/repositories/carModelRepository';
 import { MarketplaceOffersService } from '../marketplaceIntegrations/offers/offers.service';
@@ -26,7 +26,7 @@ import { mapProductResponse } from './mappers/productMapper';
 import { ProductRepository } from './repositories/productRepository';
 import { CreateProductDTO, PreviewProductListingDTO, ProductListingCreationDTO, ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema, type ProductListingChanges, RetryProductListingDTO, RetryProductListingUpdateDTO, UpdateProductDetailsDTO, UpdateProductDTO } from './schemas/product.schema';
 import { enqueueProductListingDrafts, enqueueProductListingUpdates, getInitialProductListingDraftJobData, getProductListingDraftJobState } from './jobs/productListing.queue';
-import { DeleteProductResponse, ProductResponse, type ProductListingDraftJobData, type ProductListingSyncJobData } from './types/product.types';
+import type { DeleteProductResponse, ProductResponse, ProductListingDraftJobData, ProductListingSyncJobData, ProductUpdateOptions } from './types/product.types';
 import { storeProductImages } from './uploads/product.upload';
 
 type DraftProduct = NonNullable<Awaited<ReturnType<typeof ProductRepository.findById>>>;
@@ -118,7 +118,7 @@ export class ProductService {
         if (input.price !== undefined && !product.price?.eq(input.price)) {
             const existing = mapProductResponse(product);
             const updates = await this.prepareListingUpdates(existing, input.price, [], userId);
-            await this.saveProductUpdate(existing, { price: input.price }, undefined, updates, listingId);
+            await this.saveProductUpdate(existing, { price: input.price }, { userId, updates, conflictId: listingId });
         }
         const reserved = await ProductRepository.reserveListingDraftRetry(productId, settings, {
             listingId, submissionStarted: draft.submissionStarted, submittedSku: draft.submittedSku, updatedAt: draft.updatedAt,
@@ -366,8 +366,11 @@ export class ProductService {
 
     private static ensureProductEditable(product: ProductResponse) {
         if (product.isLegacy || !product.isManagedByBehemot) return;
-        if (product.externalListings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
+        if (product.bolmaSyncStatus === 'PENDING' || product.externalListings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Poczekaj na zakończenie synchronizacji ofert przed edycją produktu.');
+        }
+        if (product.bolmaSyncStatus === 'FAILED') {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Przed edycją produktu ponów aktualizację wpisów Bolmy.');
         }
         if (product.externalListings.some(({ syncStatus }) => syncStatus === 'FAILED')) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Przed edycją produktu rozwiąż konflikty na wszystkich ofertach.');
@@ -414,7 +417,7 @@ export class ProductService {
             ...data,
             imagesUrls: [...productData.imagesUrls, ...uploaded.imagesUrls],
             descriptionImagesUrls: [...productData.descriptionImagesUrls, ...uploaded.descriptionImagesUrls],
-        }, productFitments, updates);
+        }, { userId, productFitments, updates });
     }
 
     private static async prepareListingUpdates(
@@ -494,7 +497,7 @@ export class ProductService {
             if (!price) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Podaj dodatnią cenę produktu.');
             const changes = correction.input ? [{ listingId, input: correction.input }] : [];
             const updates = await this.prepareListingUpdates(product, price, changes, userId, correction.price !== undefined ? listingId : undefined);
-            return this.saveProductUpdate(product, { price }, undefined, updates, listingId);
+            return this.saveProductUpdate(product, { price }, { userId, updates, conflictId: listingId });
         }
         const listing = await ProductRepository.findListingUpdate(productId, listingId);
         const snapshot = ProductListingUpdateSnapshotSchema.safeParse(listing?.marketplaceSnapshot);
@@ -516,7 +519,7 @@ export class ProductService {
         }
     }
 
-    static async updateProductDetails(productId: string, productData: UpdateProductDetailsDTO): Promise<ProductResponse> {
+    static async updateProductDetails(productId: string, productData: UpdateProductDetailsDTO, userId?: string): Promise<ProductResponse> {
         const existingProduct = await this.getProduct(productId);
         this.ensureProductEditable(existingProduct);
         if (!existingProduct.isLegacy && existingProduct.isManagedByBehemot && existingProduct.externalListings.some(({ externalId }) => externalId)
@@ -530,21 +533,73 @@ export class ProductService {
             ...productData,
             listingTemplateId: productData.departmentId === undefined ? undefined : existingProduct.listingTemplate?.id,
         });
-        return this.saveProductUpdate(existingProduct, productData);
+        return this.saveProductUpdate(existingProduct, productData, { userId });
+    }
+
+    static async retryBolmaUpdate(productId: string, userId: string) {
+        const product = await this.getProduct(productId);
+        if (!product.canRetryBolmaUpdate) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie ma aktualizacji Bolmy do ponowienia.');
+        const [reserved] = await ProductRepository.reserveBolmaRetry(productId, product.updatedAt);
+        if (!reserved) throw new AppError(ErrorNames.CONFLICT, 409, 'Aktualizacja Bolmy jest w toku lub nie wymaga ponowienia. Odśwież produkt.');
+        await this.syncBolmaListings({ ...product, updatedAt: reserved.updatedAt }, reserved.bolmaPendingUpdate, userId);
+        return this.getProduct(productId);
+    }
+
+    private static async syncBolmaListings(
+        product: Pick<ProductResponse, 'id' | 'sku' | 'updatedAt'> & { bolmaListings: { externalId: string }[] },
+        changes: unknown, userId?: string,
+    ) {
+        const ids = product.bolmaListings.map(({ externalId }) => externalId);
+        let message: string | null = null;
+        try {
+            const update = BolmaProductUpdateSchema.parse(changes);
+            await BolmaService.updateProducts(ids, product.sku, update);
+        } catch (error) {
+            appWinston.error(`Nie udało się zaktualizować wpisów Bolmy dla produktu ${product.id}.`, error);
+            message = error instanceof AppError ? error.message : 'Nie udało się potwierdzić aktualizacji wpisów Bolmy. Ponów synchronizację.';
+        }
+        const saved = await ProductRepository.finishBolmaUpdate(product.id, product.updatedAt, message);
+        if (!saved.count) return;
+        await createAuditLog({
+            userId, entityName: ENTITIES.PRODUCT, entityId: product.id, action: ACTIONS.UPDATE,
+            operationStatus: message ? 'FAILED' : 'SUCCESS', comment: message ?? 'Zaktualizowano wpisy produktu w Bolmie.',
+            dataBefore: { externalIds: ids }, dataAfter: { externalIds: ids, lastError: message },
+        });
     }
 
     private static async saveProductUpdate(
         existingProduct: ProductResponse,
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
-        productFitments?: UpdateProductDTO['productFitments'],
-        updates: Omit<ProductListingSyncJobData, 'contentVersion'>[] = [],
-        conflictId?: string,
+        { userId, ...options }: ProductUpdateOptions & { userId?: string },
     ): Promise<ProductResponse> {
-        const updatedProduct = await ProductRepository.update(existingProduct.id, existingProduct.contentVersion, data, productFitments, updates, conflictId);
-        if (updates.length) {
-            await this.enqueueListingUpdates(updates.map((update) => ({ ...update, contentVersion: updatedProduct.contentVersion })));
+        let bolmaUpdate: BolmaProductUpdate | undefined;
+        if (!existingProduct.isLegacy && existingProduct.isManagedByBehemot && existingProduct.bolmaListings.length) {
+            const changes: { [K in keyof BolmaProductUpdate]?: BolmaProductUpdate[K] | null } = {};
+            if (data.price !== undefined && data.price !== existingProduct.price?.toNumber()) changes.grossPrice = data.price;
+            if (data.customName !== undefined && data.customName !== existingProduct.customName) changes.title = data.customName;
+            if (data.warehouseLocation !== undefined && data.warehouseLocation !== existingProduct.warehouseLocation) {
+                changes.warehouseLocation = data.warehouseLocation;
+            }
+            if (data.departmentId !== undefined && data.departmentId !== existingProduct.department?.id) {
+                changes.department = data.departmentId ? (await ProductRepository.findActiveDepartment(data.departmentId))?.shortcut ?? null : null;
+            }
+            for (const field of ['length', 'weight'] as const) {
+                if (data[field] !== undefined && data[field] !== existingProduct[field]?.toNumber()) changes[field] = data[field];
+            }
+            if (Object.keys(changes).length) {
+                if (!userId) throw new AppError(ErrorNames.FORBIDDEN, 403, 'Zmiana danych Bolmy wymaga uprawnień do edycji integracji.');
+                const parsed = BolmaProductUpdateSchema.safeParse(changes);
+                if (!parsed.success) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Sprawdź nazwę, cenę, lokalizację, skrót działu (do 2 znaków), długość i wagę dla Bolmy.');
+                bolmaUpdate = parsed.data;
+            }
         }
-        const updatedProductResponse = mapProductResponse(updatedProduct);
+        const updatedProduct = await ProductRepository.update(existingProduct.id, existingProduct.contentVersion, data, { ...options, bolmaUpdate });
+        if (options.updates?.length) {
+            await this.enqueueListingUpdates(options.updates.map((update) => ({ ...update, contentVersion: updatedProduct.contentVersion })));
+        }
+        if (bolmaUpdate) await this.syncBolmaListings(updatedProduct, bolmaUpdate, userId);
+        const updatedProductResponse = options.updates?.length || bolmaUpdate
+            ? await this.getProduct(existingProduct.id) : mapProductResponse(updatedProduct);
 
         await createAuditLog({
             entityName: ENTITIES.PRODUCT,
@@ -555,7 +610,7 @@ export class ProductService {
             dataAfter: updatedProductResponse,
         });
 
-        return updates.length ? this.getProduct(existingProduct.id) : updatedProductResponse;
+        return updatedProductResponse;
     }
 
     static async deleteProduct(productId: string, canDeleteExternalListings: boolean): Promise<DeleteProductResponse> {
@@ -576,7 +631,7 @@ export class ProductService {
         if ((listings.length || existingProduct.bolmaListings.length) && !canDeleteExternalListings) {
             throw new AppError(ErrorNames.FORBIDDEN, 403, 'Usunięcie produktów i ofert z katalogów zewnętrznych wymaga uprawnień do edycji integracji.');
         }
-        if (listings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
+        if (existingProduct.bolmaSyncStatus === 'PENDING' || listings.some(({ syncStatus }) => syncStatus === 'PENDING')) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Synchronizacja ofert nadal trwa. Spróbuj usunąć produkt po zakończeniu zadań.');
         }
 

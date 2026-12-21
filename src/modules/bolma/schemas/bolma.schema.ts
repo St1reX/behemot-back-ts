@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { UuidSchema } from '../../../shared/schema/commonSchema';
-import { dimensionSchema, weightSchema } from '../../../shared/schema/productMeasurements.schema';
+import { decimalSchema, dimensionSchema, weightSchema } from '../../../shared/schema/productMeasurements.schema';
 
 const BolmaCategorySchema = z.discriminatedUnion('action', [
     z.object({ action: z.literal('select'), categoryId: z.string().regex(/^(001001|001004)\d{6}$/u) }).strict(),
@@ -34,6 +34,17 @@ export const BolmaPublicationSchema = z.object({
 }).strict();
 
 export type BolmaPublicationDTO = z.infer<typeof BolmaPublicationSchema>;
+
+export const BolmaProductUpdateSchema = z.object({
+    title: z.string().trim().min(1).max(255),
+    warehouseLocation: z.string().min(1).max(1000),
+    department: z.string().trim().toUpperCase().min(1).max(2),
+    grossPrice: decimalSchema,
+    length: dimensionSchema,
+    weight: weightSchema,
+}).partial().strict().refine((data) => Object.keys(data).length > 0);
+
+export type BolmaProductUpdate = z.infer<typeof BolmaProductUpdateSchema>;
 
 export const BolmaCategoryQuerySchema = z.object({
     carModelId: UuidSchema,

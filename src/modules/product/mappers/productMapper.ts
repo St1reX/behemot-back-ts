@@ -13,6 +13,9 @@ export function mapProductResponse(product: ProductWithListingData): ProductResp
 
     return {
         ...product,
+        canRetryBolmaUpdate: !product.isLegacy && product.isManagedByBehemot && product.bolmaListings.length > 0
+            && (product.bolmaSyncStatus === 'FAILED'
+                || (product.bolmaSyncStatus === 'PENDING' && Date.now() - product.updatedAt.getTime() >= 120_000)),
         listingTemplate: product.listingTemplate ? {
             id: product.listingTemplate.id,
             name: product.listingTemplate.name,

@@ -26,6 +26,7 @@ router.get(
     ProductController.getProduct,
 );
 router.get('/:id/listing-errors', canReadProduct, ProductController.getListingErrors);
+router.post('/:id/bolma/retry', canReadProduct, canUpdateProduct, canUpdateIntegrations, ProductController.retryBolmaUpdate);
 router.get('/:id/listings/:listingId/draft-settings', canReadProduct, canUpdateProduct, canUpdateIntegrations, ProductController.getListingDraftSettings);
 router.post('/:id/listings/:listingId/retry', canReadProduct, canUpdateProduct, canUpdateIntegrations, ProductController.retryListingDraft);
 router.post('/:id/listings/:listingId/retry-update', canReadProduct, canUpdateProduct, canUpdateIntegrations, ProductController.retryListingUpdate);

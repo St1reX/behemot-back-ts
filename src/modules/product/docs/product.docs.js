@@ -48,6 +48,9 @@ const docs = createCrudDocs({
     ...fields,
     ean: { ...fields.ean, nullable: true },
     includePhotosInDescription: { type: 'boolean', nullable: true },
+    bolmaSyncStatus: { type: 'string', enum: ['PENDING', 'FAILED', 'SYNCED'], readOnly: true, nullable: true },
+    bolmaLastError: { ...text, readOnly: true, nullable: true },
+    canRetryBolmaUpdate: { type: 'boolean', readOnly: true, description: 'A failed update or a pending write older than two minutes can be retried.' },
     bolmaListings: { type: 'array', readOnly: true, items: object({
       id: uuid, externalId: text, categoryId: text, fitmentIds: { type: 'array', items: uuid },
     }) },
@@ -166,6 +169,14 @@ docs.paths['/product/{id}/listing-errors'] = {
     }) },
   },
 };
+docs.paths['/product/{id}/bolma/retry'] = {
+  post: {
+    tags: ['Products'], security: [{ cookieAuth: [] }],
+    summary: 'Retry the saved update for all Bolma entries (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)',
+    parameters: [idParameter()],
+    responses: { ...errors, 200: response('Check bolmaSyncStatus and bolmaLastError on the returned product.', ref('Product')) },
+  },
+};
 docs.paths['/product/{id}/listings/{listingId}/draft-settings'] = {
   get: {
     tags: ['Products'], security: [{ cookieAuth: [] }],
@@ -227,7 +238,7 @@ docs.paths['/product/{id}'].patch = {
 };
 
 for (const method of ['put', 'patch']) {
-  docs.paths['/product/{id}'][method].description += ' Managed non-legacy products reject edits while any listing is PENDING or FAILED. Resolve failed listings with retry or retry-update.';
+  docs.paths['/product/{id}'][method].description += ' Managed non-legacy products reject edits while any listing or Bolma update is PENDING or FAILED. Changes to Bolma fields require INTEGRATION:UPDATE and are applied to all linked entries. Check bolmaSyncStatus and bolmaLastError after saving.';
 }
 const bolmaOption = object({ id: text, label: text });
 docs.paths['/product/bolma-categories'] = {

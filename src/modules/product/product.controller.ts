@@ -63,6 +63,15 @@ export class ProductController {
         }
     }
 
+    static async retryBolmaUpdate(req: Request, res: Response<ProductResponse>, next: NextFunction) {
+        try {
+            const { id } = IdParamsSchema.parse(req.params);
+            res.json(await ProductService.retryBolmaUpdate(id, req.user!.id));
+        } catch (error) {
+            next(error);
+        }
+    }
+
     static async retryListingDraft(req: Request, res: Response<ProductResponse>, next: NextFunction) {
         try {
             const { id, listingId } = ProductListingParamsSchema.parse(req.params);
@@ -151,7 +160,8 @@ export class ProductController {
         try {
             const { id: productId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateProductDetailsSchema.parse(req.body);
-            const result = await ProductService.updateProductDetails(productId, validatedData);
+            const canEditOffers = req.user!.role.privileges.some(({ name }) => name === `${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`);
+            const result = await ProductService.updateProductDetails(productId, validatedData, canEditOffers ? req.user!.id : undefined);
             res.status(200).json(result);
         } catch (error) {
             next(error);

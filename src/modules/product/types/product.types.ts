@@ -2,12 +2,22 @@ import type { MarketplaceIntegrationChannel, IntegrationSyncStatus, ListingPubli
 import type { MarketplaceListingDraftSettings, MarketplaceListingUpdate } from '../../marketplaceIntegrations/offers/types/offers.request.types';
 import type { ListingUpdateConfirmation } from '../../marketplaceIntegrations/offers/types/offers.types';
 import type { EmagListingTranslations } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
+import type { UpdateProductDTO } from '../schemas/product.schema';
+
+export interface ProductUpdateOptions {
+    productFitments?: UpdateProductDTO['productFitments'];
+    updates?: Omit<ProductListingSyncJobData, 'contentVersion'>[];
+    conflictId?: string;
+}
 
 export interface ProductResponse {
     id: string;
     isLegacy: boolean;
     isManagedByBehemot: boolean;
     contentVersion: number;
+    bolmaSyncStatus: IntegrationSyncStatus | null;
+    bolmaLastError: string | null;
+    canRetryBolmaUpdate: boolean;
     title: string | null;
     summary: string | null;
     description: string | null;

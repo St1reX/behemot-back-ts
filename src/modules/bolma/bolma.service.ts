@@ -2,8 +2,9 @@ import { appWinston } from '../../config/logger/appWinston';
 import { AppError, ErrorNames } from '../../errors/errorHandler';
 import { CarGenerationRepository } from '../carGeneration/repositories/carGenerationRepository';
 import { CarModelRepository } from '../carModel/repositories/carModelRepository';
-import { createBolmaProducts, deleteBolmaProducts, readBolmaCategories } from './adapters/bolmaProduct.adapter';
-import type { BolmaPublicationDTO } from './schemas/bolma.schema';
+import { createBolmaProducts, deleteBolmaProducts, readBolmaCategories, updateBolmaProducts } from './adapters/bolmaProduct.adapter';
+import type { BolmaProductUpdate, BolmaPublicationDTO } from './schemas/bolma.schema';
+import { withBolmaCatalogLock } from './bolma.lock';
 import type { BolmaProductInput } from './types/bolma.product.types';
 import type { BolmaCategoryOptions } from './types/bolma.response.types';
 import { canonicalBrand, normalizeName, readCatalog } from './vehicleCatalog';
@@ -79,6 +80,14 @@ export class BolmaService {
             appWinston.error(`Nie udało się zapisać produktu ${product.sku} w Bolmie.`, error);
             throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Nie udało się zapisać produktu w Bolmie.');
         }
+    }
+
+    static async updateProducts(ids: string[], sku: string, changes: BolmaProductUpdate) {
+        if (!ids.length) throw new AppError(ErrorNames.CONFLICT, 409, 'Brak wpisów Bolmy do aktualizacji.');
+        await withBolmaCatalogLock(() => false, async (_token, ensureActive) => {
+            await ensureActive();
+            await updateBolmaProducts(ids, sku, changes, ensureActive);
+        });
     }
 
     static async deleteProducts(ids: string[], sku: string): Promise<void> {

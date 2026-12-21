@@ -4,7 +4,7 @@ import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { canonicalBrand, normalizeName } from '../vehicleCatalog';
 import { bolmaDatabasePool } from '../config/database';
 import type { BolmaProductInput, BolmaProductListing, BolmaProductVehicle } from '../types/bolma.product.types';
-import type { BolmaPublicationDTO } from '../schemas/bolma.schema';
+import type { BolmaProductUpdate, BolmaPublicationDTO } from '../schemas/bolma.schema';
 
 const timeout = env.BOLMA_PRODUCTS_CATALOG_MYSQL_CONNECT_TIMEOUT_MS;
 const categoryPattern = '^(001001|001004)([0-9]{3}){0,2}$';
@@ -182,6 +182,55 @@ export async function createBolmaProducts(
             }).catch(() => undefined);
             if (result?.[0].length === listings.length) return listings;
         }
+        throw error;
+    }
+}
+
+export async function updateBolmaProducts(ids: string[], sku: string, changes: BolmaProductUpdate, ensureActive: () => Promise<void>) {
+    const connection = await bolmaDatabasePool.getConnection();
+    try {
+        await connection.beginTransaction();
+        const targets = ids.map(() => '?').join(', ');
+        const [rows] = await connection.execute<(RowDataPacket & { id: number; nr_kat: string })[]>({
+            sql: `SELECT id, nr_kat FROM products WHERE id IN (${targets}) FOR UPDATE`, values: ids, timeout,
+        });
+        if (rows.length !== ids.length || rows.some(({ id, nr_kat }) => nr_kat !== sku || !ids.includes(String(id)))) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Brakuje wpisu w Bolmie lub jego SKU nie odpowiada produktowi. Sprawdź powiązania.');
+        }
+        const fields = [
+            ['tytul', changes.title], ['pozycja_magazynowa', changes.warehouseLocation],
+            ['department_sign', changes.department], ['klasa', changes.grossPrice?.toFixed(2)],
+        ].filter((entry) => entry[1] !== undefined);
+        if (fields.length) {
+            const assignments = fields.map(([name]) => `${name} = ?`).join(', ');
+            const [result] = await connection.execute<ResultSetHeader>({
+                sql: `UPDATE products SET ${assignments} WHERE id IN (${targets})`,
+                values: [...fields.map(([, value]) => value), ...ids], timeout,
+            });
+            if (result.warningStatus) throw new AppError(ErrorNames.CONFLICT, 409, 'Bolma zgłosiła ostrzeżenie przy zapisie danych produktu.');
+        }
+        for (const [paramId, value, unit] of [[1, changes.length, 'cm'], [2, changes.weight, 'kg']] as const) {
+            if (value === undefined) continue;
+            const expected = `${value} ${unit}`;
+            await connection.execute({
+                sql: `UPDATE products_2_params SET value = ? WHERE param_id = ? AND product_id IN (${targets})`,
+                values: [expected, paramId, ...ids], timeout,
+            });
+            const [params] = await connection.execute<(RowDataPacket & { product_id: number; value: string })[]>({
+                sql: `SELECT product_id, value FROM products_2_params WHERE param_id = ? AND product_id IN (${targets}) FOR UPDATE`,
+                values: [paramId, ...ids], timeout,
+            });
+            if (params.length !== ids.length || new Set(params.map(({ product_id }) => product_id)).size !== ids.length
+                || params.some((row) => row.value !== expected)) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się potwierdzić wymiarów wszystkich wpisów Bolmy.');
+            }
+        }
+        await ensureActive();
+        await connection.commit();
+        connection.release();
+    } catch (error) {
+        await connection.rollback().catch(() => undefined);
+        connection.destroy();
         throw error;
     }
 }
