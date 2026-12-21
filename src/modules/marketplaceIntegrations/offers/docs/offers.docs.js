@@ -223,6 +223,23 @@ module.exports = {
         MarketplaceListingImages: object(listingImages),
     },
     paths: {
+        '/marketplace-integrations/{id}/emag/offers/{externalId}/end-of-life': {
+            post: {
+                tags: ['MarketplaceIntegrations'], summary: 'Set eMAG offer status to End of Life',
+                description: 'Superadmin only. Uses the seller offer ID on the selected enabled eMAG account. Confirms status 2 without deleting the local product.',
+                security: [{ cookieAuth: [] }],
+                parameters: [idParameter(), { name: 'externalId', in: 'path', required: true, schema: numericId }],
+                responses: {
+                    200: { description: 'End of Life confirmed.', content: { 'application/json': { schema: object({ externalId: numericId, alreadyEnded: { type: 'boolean' } }) } } },
+                    400: { description: 'Disabled integration.' },
+                    401: { description: 'User not authenticated.' },
+                    403: { description: 'Superadmin role required.' },
+                    404: { description: 'Account or offer not found.' },
+                    409: { description: 'Offer busy or status not confirmed.' },
+                    422: { description: 'Invalid ID.' },
+                },
+            },
+        },
         '/marketplace-integrations/{id}/listing-options/categories': {
             get: {
                 ...listingSetupAccess, summary: 'List categories for new marketplace offers',

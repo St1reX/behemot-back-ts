@@ -4,6 +4,13 @@ import { prisma } from '../../../../config/database';
 import { ProductRepository } from '../../../product/repositories/productRepository';
 
 export class MarketplaceOffersRepository {
+    static findByExternalId(integrationId: string, externalId: string) {
+        return prisma.productExternalListing.findFirst({
+            where: { integrationId, externalId, deletedAt: null, product: { deletedAt: null } },
+            select: { id: true, productId: true },
+        });
+    }
+
     static reserveMutation(id: string, productId: string, integrationId: string, externalId: string, startedAt: Date) {
         return prisma.$transaction(async (tx) => {
             await ProductRepository.lockEditableProduct(tx, productId);

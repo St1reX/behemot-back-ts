@@ -1,6 +1,11 @@
 import type { ListingPublicationStatus } from '@prisma/client';
 import type { AllegroParameterValue, ErliParameterUpdate } from './offers.request.types';
 
+export interface EmagEndOfLifeResult {
+    externalId: string;
+    alreadyEnded: boolean;
+}
+
 export interface MarketplaceListingOption {
     id: string;
     name: string | null;

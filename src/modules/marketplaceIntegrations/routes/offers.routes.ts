@@ -6,6 +6,8 @@ import { marketplaceOfferImageUpload } from '../offers/uploads/offers.upload';
 
 const router = Router();
 
+router.post('/:id/emag/offers/:externalId/end-of-life', requireAuth, marketplaceOffersAccess.endEmagOffer, MarketplaceOffersController.endEmagOffer);
+
 router.get('/:id/listing-options/categories', requireAuth, ...marketplaceOffersAccess.prepareListing, MarketplaceOffersController.getListingCreationCategories);
 router.get('/:id/listing-options/categories/search', requireAuth, ...marketplaceOffersAccess.prepareListing, MarketplaceOffersController.searchListingCreationCategories);
 router.get('/:id/listing-options/categories/:categoryId/parameters', requireAuth, ...marketplaceOffersAccess.prepareListing, MarketplaceOffersController.getListingCreationParameters);

@@ -7,15 +7,45 @@ import { ACTIONS } from '../../../../shared/constants/actions';
 import { ENTITIES } from '../../../../shared/constants/entities';
 import type { UploadedFile } from '../../../../types/upload.types';
 import { MarketplaceOffersRepository } from '../repositories/offers.repository';
+import { EmagOffersAdapter } from '../adapters/emag/emagOffers.adapter';
 import type { ListingUpdateSync, MarketplacePublicationResult } from '../types/offers.types';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingDraftSettings, MarketplaceListingsMerge, MarketplaceListingUpdate } from '../types/offers.request.types';
-import type { MarketplaceListingCategorySearch, MarketplaceListingMergeOutcome, MarketplaceListingPublication } from '../types/offers.response.types';
+import type { EmagEndOfLifeResult, MarketplaceListingCategorySearch, MarketplaceListingMergeOutcome, MarketplaceListingPublication } from '../types/offers.response.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../providers/marketplaceConnection';
 import { getListingCategoryCatalogueScope, normalizeCategoryName } from '../../providers/listingCategoryCatalogue';
 import type { MarketplaceListingCategorySearchQuery } from '../schemas/offers.schema';
 
 export class MarketplaceOffersService {
     private static readonly mergingListings = new Set<string>();
+
+    static async endEmagOffer(integrationId: string, externalId: string, userId: string): Promise<EmagEndOfLifeResult> {
+        const audit = {
+            userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
+            dataBefore: null, comment: 'Ręczne ustawienie End of Life w eMAG.',
+        };
+        try {
+            const { integration, adapter } = await loadOffersIntegration(integrationId, 'EMAG');
+            if (!(adapter instanceof EmagOffersAdapter)) {
+                throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Wybierz konto eMAG.');
+            }
+            const listing = await MarketplaceOffersRepository.findByExternalId(integrationId, externalId);
+            const endOffer = async () => {
+                const result = await adapter.endOffer(buildMarketplaceConnectionContext(integration), externalId);
+                if (listing) {
+                    await MarketplaceOffersRepository.updatePublicationStatus(integrationId, listing.id, externalId, 'ENDED');
+                }
+                return result;
+            };
+            const result = listing
+                ? await this.withListingMutation(listing.id, listing.productId, integrationId, externalId, endOffer)
+                : await endOffer();
+            await createAuditLog({ ...audit, operationStatus: 'SUCCESS', dataAfter: result });
+            return result;
+        } catch (error) {
+            await createAuditLog({ ...audit, operationStatus: 'FAILED', dataAfter: { externalId } });
+            throw error;
+        }
+    }
 
     static validateListingDraftSettings(
         { channel, name, publicationDefaults }: { channel: MarketplaceIntegrationChannel; name: string; publicationDefaults: unknown },

@@ -54,14 +54,27 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         if (offer.status === 2) return { kind: 'publication', publicationStatus: 'ENDED' };
 
         return async () => {
-            await EmagOffersApiClient.updateProduct(baseUrl, username, password, externalId, { status: 2 });
-            for (let attempt = 0; attempt < 3; attempt++) {
-                if (attempt > 0) await delay(1_000);
-                const current = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
-                if (current.status === 2) return { kind: 'publication', publicationStatus: 'ENDED' };
-            }
-            throw new AppError(ErrorNames.CONFLICT, 409, 'eMAG nie potwierdził statusu End of Life (2). Ponów usuwanie produktu.');
+            await this.setEndOfLife(context, externalId);
+            return { kind: 'publication', publicationStatus: 'ENDED' };
         };
+    }
+
+    async endOffer(context: MarketplaceConnectionContext, externalId: string) {
+        const { baseUrl, username, password } = requireEmagConnection(context);
+        const offer = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
+        if (offer.status !== 2) await this.setEndOfLife(context, externalId);
+        return { externalId, alreadyEnded: offer.status === 2 };
+    }
+
+    private async setEndOfLife(context: MarketplaceConnectionContext, externalId: string) {
+        const { baseUrl, username, password } = requireEmagConnection(context);
+        await EmagOffersApiClient.updateProduct(baseUrl, username, password, externalId, { status: 2 });
+        for (let attempt = 0; attempt < 3; attempt++) {
+            if (attempt > 0) await delay(1_000);
+            const current = await EmagOffersApiClient.getOffer(baseUrl, username, password, externalId);
+            if (current.status === 2) return;
+        }
+        throw new AppError(ErrorNames.CONFLICT, 409, 'eMAG nie potwierdził statusu End of Life (2). Sprawdź ofertę przed ponowieniem.');
     }
 
     async createListingDraft(context: MarketplaceConnectionContext, draft: MarketplaceListingDraft): Promise<MarketplaceListingDraftResult> {

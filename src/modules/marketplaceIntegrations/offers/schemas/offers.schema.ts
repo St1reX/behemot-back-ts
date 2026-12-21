@@ -1,5 +1,11 @@
 import { z } from 'zod';
 import { UuidSchema } from '../../../../shared/schema/commonSchema';
+import { EmagOfferIdSchema } from '../adapters/emag/emagOffers.schema';
+
+export const EmagEndOfLifeParamsSchema = z.object({
+    id: UuidSchema,
+    externalId: EmagOfferIdSchema.transform(String),
+});
 
 export const MarketplaceListingParamsSchema = z.object({
     id: UuidSchema,

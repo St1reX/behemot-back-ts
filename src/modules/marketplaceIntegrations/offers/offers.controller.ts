@@ -8,12 +8,22 @@ import { IdParamsSchema } from '../../../shared/schema/commonSchema';
 import {
     MarketplaceListingCategoriesQuerySchema, MarketplaceListingCategorySearchQuerySchema, MarketplaceListingCreationCategoriesQuerySchema, MarketplaceListingCreationCategoryParamsSchema,
     MarketplaceListingCreationParametersQuerySchema, MarketplaceListingDetailsQuerySchema, MarketplaceListingImageParamsSchema, MarketplaceListingParamsSchema, MarketplaceListingPublicationSchema,
-    MarketplaceListingsMergeParamsSchema, MarketplaceListingsMergeSchema, MarketplacePublicationQuerySchema,
+    EmagEndOfLifeParamsSchema, MarketplaceListingsMergeParamsSchema, MarketplaceListingsMergeSchema, MarketplacePublicationQuerySchema,
 } from './schemas/offers.schema';
 import { MarketplaceListingUpdateSchema } from './schemas/offersUpdate.schema';
 import type { MarketplaceListingCategorySearchEvent } from './types/offers.response.types';
 
 export class MarketplaceOffersController {
+    static async endEmagOffer(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { id, externalId } = EmagEndOfLifeParamsSchema.parse(req.params);
+            const result = await MarketplaceOffersService.endEmagOffer(id, externalId, req.user!.id);
+            res.status(200).json(result);
+        } catch (error) {
+            next(error);
+        }
+    }
+
     static async getListingCreationCategories(req: Request, res: Response, next: NextFunction) {
         try {
             const { id } = IdParamsSchema.parse(req.params);
