@@ -7,7 +7,7 @@ import type { MarketplaceListingsPage } from '../../offers/types/offers.types';
 import type { MarketplaceListingSnapshot } from '../../offers/mappers/marketplaceListingSnapshot';
 import type { NightlySyncRow } from '../types/nightlySync.types';
 
-type Product = Awaited<ReturnType<typeof ProductRepository.findForNightlyOfferSync>>[number];
+type Product = NonNullable<Awaited<ReturnType<typeof ProductRepository.findById>>>;
 type Listing = Product['externalListings'][number];
 
 export interface NightlyListingObservation {
@@ -17,6 +17,7 @@ export interface NightlyListingObservation {
     remote: MarketplaceListingsPage['listings'][number] | undefined;
     snapshot: MarketplaceListingSnapshot;
     contentLanguage?: string;
+    verifyDraft?: boolean;
 }
 
 const fieldLabels = {
@@ -47,8 +48,8 @@ function comparableText(html: string | null) {
     }).replace(/&nbsp;|\s+/gu, ' ').trim().normalize('NFC');
 }
 
-function productReference(product: Product, listing: Listing) {
-    if (listing.channel === 'ALLEGRO' && listing.lastSyncedContentVersion !== null) return `BHM-${listing.id}`;
+function productReference(product: Product, listing: Listing, verifyDraft?: boolean) {
+    if (listing.channel === 'ALLEGRO' && (verifyDraft || listing.lastSyncedContentVersion !== null)) return `BHM-${listing.id}`;
     return listing.channel === 'EMAG' ? product.sku.replace(/[\s,;]/g, '') : product.sku;
 }
 
@@ -75,7 +76,7 @@ export function compareManagedListing(product: Product, observation: NightlyList
     }
 
     // Some marketplace fields have no equivalent in the product. For those fields the stored offer is the reference.
-    const expectedReference = productReference(product, listing);
+    const expectedReference = productReference(product, listing, observation.verifyDraft);
     const comparableFields = [
         ['sku', expectedReference, snapshot.sku],
         ['price', product.price?.toString() ?? null, snapshot.currency === 'PLN' ? snapshot.price : null],
@@ -84,7 +85,8 @@ export function compareManagedListing(product: Product, observation: NightlyList
     ] as const;
     for (const [field, before, after] of comparableFields) {
         const label = fieldLabels[field];
-        if (before !== null && after !== null && confirmedFields[field] !== true && !differences.some((row) => row.field === label)) {
+        const required = observation.verifyDraft && field !== 'ean';
+        if (before !== null && (after !== null || required) && confirmedFields[field] !== true && !differences.some((row) => row.field === label)) {
             compare(label, before, after);
         }
     }

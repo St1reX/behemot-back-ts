@@ -43,6 +43,14 @@ function normalizeEmagPartNumber(sku: string) {
     return sku.replace(/[\s,;]/g, '');
 }
 
+function getEmagDraftError(offer: EmagOfferDetails) {
+    if (offer.status !== 0) return 'Oferta eMAG ma inny stan niż szkic.';
+    if (offer.validation_status.some(({ value }) => [5, 6, 8, 10, 12].includes(value))) {
+        return 'eMAG odrzucił dokumentację lub zablokował produkt. Sprawdź szczegóły oferty.';
+    }
+    if (offer.offer_validation_status.some(({ value }) => value === 2)) return 'eMAG oznaczył cenę oferty jako nieprawidłową.';
+}
+
 export class EmagOffersAdapter implements MarketplaceOffersAdapter {
     async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
         const { baseUrl, username, password } = requireEmagConnection(context);
@@ -92,15 +100,8 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             if (offer.part_number !== expectedPartNumber) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Identyfikator szkicu jest już zajęty przez inny produkt eMAG.');
             }
-            if (!error && offer.status !== 0) error = 'Oferta eMAG ma inny stan niż szkic.';
-            if (!error && offer.validation_status.some(({ value }) => [5, 6, 8, 10].includes(value))) {
-                error = 'eMAG odrzucił dokumentację lub zablokował produkt. Sprawdź szczegóły oferty.';
-            }
-            if (!error && offer.offer_validation_status.some(({ value }) => value === 2)) {
-                error = 'eMAG oznaczył cenę oferty jako nieprawidłową.';
-            }
             return { externalId, externalUrl: emagOfferUrl(market, offer.part_number_key),
-                publicationStatus: mapEmagPublicationStatus(offer.status), error };
+                publicationStatus: mapEmagPublicationStatus(offer.status), error: error ?? getEmagDraftError(offer) };
         };
         const existing = await read();
         if (existing && !draft.submissionStarted) throw new AppError(ErrorNames.CONFLICT, 409, 'Identyfikator szkicu jest już zajęty w eMAG.');
@@ -223,6 +224,7 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         const available = offer.stock?.find(({ warehouse_id }) => warehouse_id === emagWarehouseId)?.value ?? offer.general_stock;
         return {
             details: { ...details, stock: available == null ? null : { available, unit: 'UNIT' } },
+            draftError: getEmagDraftError(offer),
             contentLanguage: (offer.source_language ?? emagMarketLanguages[market]).slice(0, 2),
         };
     }

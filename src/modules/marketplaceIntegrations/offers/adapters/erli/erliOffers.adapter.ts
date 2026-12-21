@@ -21,6 +21,10 @@ function erliOfferUrl(offer: Pick<ErliOfferDetails, 'archived' | 'slug' | 'marke
         : null;
 }
 
+function isErliDraftProcessing(offer: ErliOfferDetails) {
+    return !offer.images.length || offer.buyableProblems.some((problem) => problem === 'image' || problem === 'delivery');
+}
+
 export class ErliOffersAdapter implements MarketplaceOffersAdapter {
     async prepareListingDeletion(context: MarketplaceConnectionContext, listing: MarketplaceListingDeletionTarget): Promise<MarketplaceListingDeletion> {
         const { baseUrl, apiKey } = requireErliConnection(context);
@@ -61,17 +65,19 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         });
         const confirm = async (offer: ErliOfferDetails | null) => {
             const publicationStatus = offer ? mapErliPublicationStatus(offer) : 'UNKNOWN';
-            const processing = offer && publicationStatus === 'INACTIVE' && (
-                !offer.images.length || offer.buyableProblems.some((problem) => problem === 'image' || problem === 'delivery')
-            );
+            const processing = offer && publicationStatus === 'INACTIVE' && isErliDraftProcessing(offer);
             if (publicationStatus === 'UNKNOWN' || processing) {
                 await draft.waitForConfirmation(confirmationIntervalMs, 60_000);
             }
             if (!offer || publicationStatus === 'UNKNOWN') {
                 throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'ERLI nie potwierdziło jeszcze utworzenia szkicu.');
             }
+            if (offer.sku !== (draft.submittedSku ?? draft.sku)) {
+                throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się potwierdzić SKU szkicu ERLI.');
+            }
             return { externalId, externalUrl: erliOfferUrl(offer), publicationStatus,
-                ...(publicationStatus !== 'INACTIVE' ? { error: 'Oferta ERLI ma inny stan niż szkic.' } : {}) };
+                error: processing ? 'ERLI nie potwierdziło zdjęć lub dostawy szkicu w ciągu minuty.'
+                    : publicationStatus !== 'INACTIVE' ? 'Oferta ERLI ma inny stan niż szkic.' : undefined };
         };
         const existing = await read();
         if (existing && !draft.submissionStarted) throw new AppError(ErrorNames.CONFLICT, 409, 'Identyfikator szkicu jest już zajęty w ERLI.');
@@ -202,10 +208,17 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
         return mapErliOfferPreview(await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId));
     }
 
-    async getListingDetails(context: MarketplaceConnectionContext, externalId: string) {
+    async getListingDetailsForSync(context: MarketplaceConnectionContext, externalId: string) {
         const { baseUrl, apiKey } = requireErliConnection(context);
         const offer = await ErliOffersApiClient.getOffer(baseUrl, apiKey, externalId);
-        return mapErliOfferDetails(offer);
+        return {
+            details: mapErliOfferDetails(offer), contentLanguage: 'pl',
+            draftError: isErliDraftProcessing(offer) ? 'ERLI nadal nie potwierdza zdjęć lub dostawy szkicu.' : undefined,
+        };
+    }
+
+    async getListingDetails(context: MarketplaceConnectionContext, externalId: string) {
+        return (await this.getListingDetailsForSync(context, externalId)).details;
     }
 
     async getListingEditOptions(context: MarketplaceConnectionContext, externalId: string) {

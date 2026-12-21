@@ -7,11 +7,13 @@ import { createAuditLog } from '../../../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../../../shared/constants/actions';
 import { ENTITIES } from '../../../../shared/constants/entities';
 import { MarketplaceAccountsService } from '../../../marketplaceIntegrations/accounts/accounts.service';
+import type { MarketplaceListingSnapshot } from '../../../marketplaceIntegrations/offers/mappers/marketplaceListingSnapshot';
 import { translateEmagContent } from '../../../marketplaceIntegrations/offers/adapters/emag/emagOfferTranslations';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../../marketplaceIntegrations/providers/marketplaceConnection';
 import { mapProductListingContent } from '../../../productListingTemplate/mappers/productListingContentMapper';
 import { sanitizeListingHtml } from '../../../productListingTemplate/utils/rendering/listingHtml';
 import { ProductRepository } from '../../repositories/productRepository';
+import { ProductService } from '../../product.service';
 import { ProductListingDraftSnapshotSchema } from '../../schemas/product.schema';
 import type { ProductListingDraftJobData } from '../../types/product.types';
 
@@ -76,8 +78,18 @@ async function processListingDraft(job: Job<ProductListingDraftJobData>, token?:
                 await job.updateData({ ...job.data, submissionStarted, confirmMissingAllegroDraft: false });
             },
         });
+        let verifiedSnapshot: MarketplaceListingSnapshot | undefined;
+        if (!draft.error && (submissionStarted || job.data.attemptId)) {
+            try {
+                const verified = await ProductService.verifyListingDraft(product, listing, draft.externalId, { integration, adapter });
+                draft.error = verified.error;
+                verifiedSnapshot = verified.snapshot;
+            } catch (error) {
+                draft.error = error instanceof AppError ? error.message : 'Nie udało się potwierdzić danych istniejącego szkicu.';
+            }
+        }
         const translation = market ? emagTranslations?.[market] : undefined;
-        await ProductRepository.saveListingDraft(listingId, attemptId, product.contentVersion, draft, {
+        await ProductRepository.saveListingDraft(listingId, attemptId, product.contentVersion, draft, verifiedSnapshot ?? {
             category: settings.categoryId,
             ...(listing.channel === 'EMAG' ? {
                 title: translation?.title ?? title,

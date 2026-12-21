@@ -193,7 +193,7 @@ export class ProductRepository {
                 ...productSelect,
                 externalListings: {
                     ...productSelect.externalListings,
-                    select: { ...productSelect.externalListings.select, marketplaceSnapshot: true },
+                    select: { ...productSelect.externalListings.select, marketplaceSnapshot: true, updatedAt: true },
                 },
             },
         });
@@ -302,8 +302,21 @@ export class ProductRepository {
             where: pendingListingDraft(id, attemptId),
             data: {
                 ...data, syncStatus: error ? 'FAILED' : 'SYNCED', lastError: error ?? null,
-                marketplaceSnapshot: error ? Prisma.DbNull : marketplaceSnapshot,
-                ...(!error ? { lastSyncedAt: new Date(), lastSyncedContentVersion: version } : {}),
+                ...(!error && { marketplaceSnapshot, lastSyncedAt: new Date(), lastSyncedContentVersion: version }),
+            },
+        });
+    }
+
+    static saveDraftVerification(listingId: string, externalId: string, updatedAt: Date, version: number, snapshot: Prisma.InputJsonObject, error?: string) {
+        return prisma.productExternalListing.updateMany({
+            where: {
+                id: listingId, externalId, updatedAt, deletedAt: null, syncStatus: 'FAILED', lastSyncedContentVersion: null,
+                product: { deletedAt: null, contentVersion: version, isLegacy: false, isManagedByBehemot: true },
+                integration: { isEnabled: true, deletedAt: null },
+            },
+            data: error ? { lastError: error } : {
+                syncStatus: 'SYNCED', lastError: null, lastSyncedAt: new Date(), lastSyncedContentVersion: version,
+                publicationStatus: 'INACTIVE', marketplaceSnapshot: snapshot,
             },
         });
     }

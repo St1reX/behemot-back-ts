@@ -33,6 +33,7 @@ export interface MarketplaceOffersAdapter {
     getListingDetailsForSync?(context: MarketplaceConnectionContext, externalId: string): Promise<{
         details: MarketplaceListingDetails;
         contentLanguage: string;
+        draftError?: string;
     }>;
     getListingPreview?(context: MarketplaceConnectionContext, externalId: string): Promise<MarketplaceListingPreview>;
     getListingEditOptions?(context: MarketplaceConnectionContext, externalId: string, managed?: boolean):

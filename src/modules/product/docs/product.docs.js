@@ -179,7 +179,8 @@ docs.paths['/product/{id}/listings/{listingId}/draft-settings'] = {
 docs.paths['/product/{id}/listings/{listingId}/retry'] = {
   post: {
     tags: ['Products'], security: [{ cookieAuth: [] }],
-    summary: 'Retry listing draft creation (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)',
+    summary: 'Retry draft creation or verify a failed linked draft (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)',
+    description: 'For a linked draft this only reads the existing offer. Check syncStatus and lastError in the product response.',
     parameters: [idParameter(), { in: 'path', name: 'listingId', required: true, schema: uuid }],
     requestBody: { required: true, content: json({
       type: 'object', additionalProperties: false, properties: { confirmMissingAllegroDraft: { type: 'boolean' } },

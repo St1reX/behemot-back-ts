@@ -102,6 +102,7 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
                     error: publicationStatus === 'INACTIVE' ? current.error ?? undefined : 'Oferta Allegro ma inny stan niż szkic.' };
             };
             if (offers[0]) {
+                if (!draft.submissionStarted) throw new AppError(ErrorNames.CONFLICT, 409, 'Sygnatura szkicu jest już zajęta w Allegro.');
                 const { id } = offers[0];
                 return confirm(id, await AllegroOffersApiClient.getOfferPublication(baseUrl, token, id));
             }

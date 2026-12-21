@@ -12,6 +12,8 @@ import type { BolmaPublicationDTO } from '../bolma/schemas/bolma.schema';
 import { CarGenerationRepository } from '../carGeneration/repositories/carGenerationRepository';
 import { CarModelRepository } from '../carModel/repositories/carModelRepository';
 import { MarketplaceOffersService } from '../marketplaceIntegrations/offers/offers.service';
+import { marketplaceListingSnapshot } from '../marketplaceIntegrations/offers/mappers/marketplaceListingSnapshot';
+import { compareManagedListing } from '../marketplaceIntegrations/offerSync/services/nightlyListingChanges';
 import { MarketplaceAccountsService } from '../marketplaceIntegrations/accounts/accounts.service';
 import type { EmagListingTranslations } from '../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 import type { MarketplaceListingDraftSettings } from '../marketplaceIntegrations/offers/types/offers.request.types';
@@ -26,6 +28,8 @@ import { CreateProductDTO, PreviewProductListingDTO, ProductListingCreationDTO, 
 import { enqueueProductListingDrafts, enqueueProductListingUpdates, getInitialProductListingDraftJobData, getProductListingDraftJobState } from './jobs/productListing.queue';
 import { DeleteProductResponse, ProductResponse, type ProductListingDraftJobData, type ProductListingSyncJobData } from './types/product.types';
 import { storeProductImages } from './uploads/product.upload';
+
+type DraftProduct = NonNullable<Awaited<ReturnType<typeof ProductRepository.findById>>>;
 
 export class ProductService {
     private static readonly deletingProducts = new Set<string>();
@@ -64,7 +68,8 @@ export class ProductService {
     }
 
     static async getListingDraftSettings(productId: string, listingId: string) {
-        const listing = await this.getManagedListingForRetry(productId, listingId);
+        const { listing } = await this.getManagedListingForRetry(productId, listingId);
+        if (listing.externalId) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic ma już identyfikator. Sprawdź go ponownie.');
         const draft = await this.readListingDraftSettings(productId, listingId);
         return {
             hasSettings: draft.settings?.integrationId === listing.integrationId,
@@ -73,7 +78,19 @@ export class ProductService {
     }
 
     static async retryListingDraft(productId: string, listingId: string, input: RetryProductListingDTO, userId?: string) {
-        const listing = await this.getManagedListingForRetry(productId, listingId);
+        const { product, listing } = await this.getManagedListingForRetry(productId, listingId);
+        if (listing.externalId) {
+            const connection = await loadOffersIntegration(listing.integrationId, listing.channel);
+            const { error, snapshot } = await this.verifyListingDraft(product, listing, listing.externalId, connection);
+            const saved = await ProductRepository.saveDraftVerification(listingId, listing.externalId, listing.updatedAt, product.contentVersion, snapshot, error);
+            if (!saved.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic lub produkt zmienił się. Odśwież dane.');
+            await createAuditLog({
+                userId, entityName: ENTITIES.PRODUCT, entityId: productId, action: ACTIONS.UPDATE,
+                operationStatus: error ? 'FAILED' : 'SUCCESS', comment: error ?? 'Potwierdzono dane istniejącego szkicu.',
+                dataBefore: { listingId, lastError: listing.lastError }, dataAfter: { listingId, lastError: error ?? null },
+            });
+            return this.getProduct(productId);
+        }
         let draft = await this.readListingDraftSettings(productId, listingId);
         if (listing.syncStatus === 'PENDING') {
             const jobState = await getProductListingDraftJobState(draft.attemptId).catch(() => {
@@ -104,15 +121,45 @@ export class ProductService {
         return this.getProduct(productId);
     }
 
+    static async verifyListingDraft(
+        product: DraftProduct, listing: DraftProduct['externalListings'][number], externalId: string,
+        { integration, adapter }: Awaited<ReturnType<typeof loadOffersIntegration>>,
+    ) {
+        const context = buildMarketplaceConnectionContext(integration);
+        const result = adapter.getListingDetailsForSync
+            ? await adapter.getListingDetailsForSync(context, externalId)
+            : adapter.getListingDetails && { details: await adapter.getListingDetails(context, externalId), contentLanguage: 'pl', draftError: undefined };
+        if (!result) throw new AppError(ErrorNames.CONFLICT, 409, 'Konto nie udostępnia danych szkicu.');
+        const { details, contentLanguage, draftError } = result;
+        const snapshot = marketplaceListingSnapshot(details);
+        const draft = ProductListingDraftSnapshotSchema.safeParse(listing.marketplaceSnapshot);
+        const differences = compareManagedListing(product, {
+            listing: {
+                ...listing, publicationStatus: 'INACTIVE',
+                marketplaceSnapshot: draft.success ? { category: draft.data.draftCreation.settings.categoryId } : null,
+            },
+            details, contentLanguage, snapshot, remote: undefined, account: listing.integration.name, verifyDraft: true,
+        });
+        const error = draftError ?? details.messages.find(({ type }) => type === 'error')?.message
+            ?? (details.publicationStatus !== 'INACTIVE' ? 'Oferta nie ma statusu szkicu.' : undefined)
+            ?? (!product.price || product.quantity === null ? 'Uzupełnij cenę i stan produktu.' : undefined)
+            ?? (differences.length ? `Nie potwierdzono danych szkicu: ${differences.map(({ field }) => field).join(', ')}.` : undefined);
+        return { snapshot, error };
+    }
+
     private static async getManagedListingForRetry(productId: string, listingId: string) {
-        const product = await this.getProduct(productId);
+        const product = await ProductRepository.findById(productId);
+        if (!product) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono produktu.');
         const listing = product.externalListings.find(({ id }) => id === listingId);
         if (!listing) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono oferty dla tego produktu.');
-        const canRetry = !listing.externalId && (listing.syncStatus === 'FAILED' || listing.syncStatus === 'PENDING');
+        const canRetry = listing.externalId
+            ? listing.syncStatus === 'FAILED' && listing.lastSyncedContentVersion === null
+                && !(listing.marketplaceSnapshot && typeof listing.marketplaceSnapshot === 'object' && 'pendingUpdate' in listing.marketplaceSnapshot)
+            : listing.syncStatus === 'FAILED' || listing.syncStatus === 'PENDING';
         if (product.isLegacy || !product.isManagedByBehemot || !canRetry || listing.channel === 'PRESTASHOP') {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Ta oferta nie jest dostępna do ponowienia.');
         }
-        return listing;
+        return { product, listing };
     }
 
     private static async readListingDraftSettings(productId: string, listingId: string) {
