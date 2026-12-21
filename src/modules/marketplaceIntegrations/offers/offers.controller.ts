@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { createNdjsonStream } from '../../../shared/utils/ndjsonStream';
-import { MarketplaceOffersService } from './offers.service';
+import { MarketplaceOffersService } from './services/offers.service';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { errorWinston } from '../../../config/logger/errorWinston';
 import { deleteUploadedFiles, toUploadedFile } from '../../../config/multer';

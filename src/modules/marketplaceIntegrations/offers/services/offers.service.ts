@@ -1,21 +1,36 @@
-import { appWinston } from '../../../config/logger/appWinston';
-import { validateImageSignature } from '../../../config/multer';
-import { AppError, ErrorNames } from '../../../errors/errorHandler';
-import { createAuditLog } from '../../../infrastructure/audit/auditLogger';
-import { ACTIONS } from '../../../shared/constants/actions';
-import { ENTITIES } from '../../../shared/constants/entities';
-import type { UploadedFile } from '../../../types/upload.types';
-import { MarketplaceOffersRepository } from './repositories/offers.repository';
-import type { ListingUpdateSync, MarketplacePublicationResult } from './types/offers.types';
-import { marketplaceListingSnapshot, type MarketplaceListingSnapshot } from './mappers/marketplaceListingSnapshot';
-import type { MarketplaceListingCreationParametersQuery, MarketplaceListingsMerge, MarketplaceListingUpdate } from './types/offers.request.types';
-import type { MarketplaceListingCategorySearch, MarketplaceListingMergeOutcome, MarketplaceListingPublication } from './types/offers.response.types';
-import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../providers/marketplaceConnection';
-import { getListingCategoryCatalogueScope, normalizeCategoryName } from '../providers/listingCategoryCatalogue';
-import type { MarketplaceListingCategorySearchQuery } from './schemas/offers.schema';
+import type { MarketplaceIntegrationChannel } from '@prisma/client';
+import { MarketplaceAccountsService } from '../../accounts/accounts.service';
+import { appWinston } from '../../../../config/logger/appWinston';
+import { validateImageSignature } from '../../../../config/multer';
+import { AppError, ErrorNames } from '../../../../errors/errorHandler';
+import { createAuditLog } from '../../../../infrastructure/audit/auditLogger';
+import { ACTIONS } from '../../../../shared/constants/actions';
+import { ENTITIES } from '../../../../shared/constants/entities';
+import type { UploadedFile } from '../../../../types/upload.types';
+import { MarketplaceOffersRepository } from '../repositories/offers.repository';
+import type { ListingUpdateSync, MarketplacePublicationResult } from '../types/offers.types';
+import { marketplaceListingSnapshot, type MarketplaceListingSnapshot } from '../mappers/marketplaceListingSnapshot';
+import type { MarketplaceListingCreationParametersQuery, MarketplaceListingDraftSettings, MarketplaceListingsMerge, MarketplaceListingUpdate } from '../types/offers.request.types';
+import type { MarketplaceListingCategorySearch, MarketplaceListingMergeOutcome, MarketplaceListingPublication } from '../types/offers.response.types';
+import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../providers/marketplaceConnection';
+import { getListingCategoryCatalogueScope, normalizeCategoryName } from '../../providers/listingCategoryCatalogue';
+import type { MarketplaceListingCategorySearchQuery } from '../schemas/offers.schema';
 
 export class MarketplaceOffersService {
     private static readonly mergingListings = new Set<string>();
+
+    static validateListingDraftSettings(
+        { channel, name, publicationDefaults }: { channel: MarketplaceIntegrationChannel; name: string; publicationDefaults: unknown },
+        settings: MarketplaceListingDraftSettings,
+    ) {
+        const requirements = MarketplaceAccountsService.getListingRequirements(channel, publicationDefaults);
+        if (requirements.publicationDefaultsConfigured === false) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Uzupełnij domyślne ustawienia publikacji dla konta „${name}”.`);
+        }
+        if (requirements.requiresListingShippingRate && !settings.shippingRateId) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Wybierz cennik dostawy dla konta „${name}”.`);
+        }
+    }
 
     static async getListingCreationCategories(integrationId: string, query: { parentId?: string; cursor?: number }) {
         const { integration, adapter } = await loadOffersIntegration(integrationId);
@@ -178,6 +193,17 @@ export class MarketplaceOffersService {
         }
         const preview = await adapter.getListingPreview(buildMarketplaceConnectionContext(integration), externalId);
         return { ...preview, images: preview.images.slice(0, 1) };
+    }
+
+    static async getListingDraftDetails(
+        { integration, adapter }: Awaited<ReturnType<typeof loadOffersIntegration>>, externalId: string,
+    ) {
+        const context = buildMarketplaceConnectionContext(integration);
+        const result = adapter.getListingDetailsForSync
+            ? await adapter.getListingDetailsForSync(context, externalId)
+            : adapter.getListingDetails && { details: await adapter.getListingDetails(context, externalId), contentLanguage: 'pl', draftError: undefined };
+        if (!result) throw new AppError(ErrorNames.CONFLICT, 409, 'Konto nie udostępnia danych szkicu.');
+        return result;
     }
 
     static async getListingDetails(integrationId: string, listingId: string, translate?: boolean) {

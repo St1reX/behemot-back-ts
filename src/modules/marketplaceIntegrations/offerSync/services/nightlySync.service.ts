@@ -5,7 +5,7 @@ import { ProductRepository } from '../../../product/repositories/productReposito
 import type { MarketplaceListingsPage } from '../../offers/types/offers.types';
 import { getListingCategoryCatalogueScope, loadListingCategoryCatalogue } from '../../providers/listingCategoryCatalogue';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../providers/marketplaceConnection';
-import { compareManagedListing, type NightlyListingObservation } from './nightlyListingChanges';
+import { compareManagedListing } from '../../offers/services/managedListingState';
 import { marketplaceListingSnapshot } from '../../offers/mappers/marketplaceListingSnapshot';
 import { readMarketplaceListingPages } from './offerSyncListingPages';
 import { MarketplaceNightlySyncRepository } from '../repositories/nightlySync.repository';
@@ -157,12 +157,12 @@ export class MarketplaceNightlySyncService {
                     continue;
                 }
 
-                const observation = await readWithRateLimitRetry(async (): Promise<NightlyListingObservation> => {
+                const observation = await readWithRateLimitRetry(async () => {
                     const result = readForSync
                         ? await readForSync.call(adapter, context, externalId)
                         : readDetails && { details: await readDetails.call(adapter, context, externalId), contentLanguage: undefined };
                     if (!result) throw new Error('Missing marketplace details reader');
-                    return { ...result, listing, remote, snapshot: marketplaceListingSnapshot(result.details), account: label };
+                    return { ...result, listing, externalUrl: remote?.externalUrl, snapshot: marketplaceListingSnapshot(result.details) };
                 });
                 if (!await MarketplaceNightlySyncRepository.listingIsCurrent(listing, product)) {
                     await MarketplaceNightlySyncRepository.record(runId, [{
@@ -171,7 +171,9 @@ export class MarketplaceNightlySyncService {
                     continue;
                 }
                 const differences = compareManagedListing(product, observation);
-                await MarketplaceNightlySyncRepository.record(runId, differences);
+                await MarketplaceNightlySyncRepository.record(runId, differences.map((difference) => ({
+                    ...row, externalId: observation.details.externalId, kind: 'conflict', ...difference,
+                })));
                 const baseline = listing.marketplaceSnapshot;
                 const expected = baseline && typeof baseline === 'object' && !Array.isArray(baseline) ? baseline : {};
                 if (Object.keys(observation.snapshot).some((field) => !Object.hasOwn(expected, field))) {

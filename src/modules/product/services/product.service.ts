@@ -11,13 +11,11 @@ import { BolmaService } from '../../bolma/bolma.service';
 import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
 import { withBolmaCatalogLock } from '../../bolma/bolma.lock';
 import { BolmaProductUpdateSchema, type BolmaProductUpdate, type BolmaPublicationDTO } from '../../bolma/schemas/bolma.schema';
-import { MarketplaceOffersService } from '../../marketplaceIntegrations/offers/offers.service';
+import { MarketplaceOffersService } from '../../marketplaceIntegrations/offers/services/offers.service';
 import { marketplaceListingSnapshot } from '../../marketplaceIntegrations/offers/mappers/marketplaceListingSnapshot';
-import { listingContentChanges, mergeListingUpdate } from '../../marketplaceIntegrations/offerSync/services/managedListingState';
-import { compareManagedListing } from '../../marketplaceIntegrations/offerSync/services/nightlyListingChanges';
-import { MarketplaceAccountsService } from '../../marketplaceIntegrations/accounts/accounts.service';
-import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
-import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../marketplaceIntegrations/providers/marketplaceConnection';
+import { listingPriceUpdate, mergeListingUpdate, supportsManagedListingUpdate, validateListingUpdate } from '../../marketplaceIntegrations/offers/services/managedListingUpdate';
+import { compareManagedListing, listingContentChanges } from '../../marketplaceIntegrations/offers/services/managedListingState';
+import { loadOffersIntegration } from '../../marketplaceIntegrations/providers/marketplaceConnection';
 import { mapProductResponse } from '../mappers/productMapper';
 import { ProductRepository } from '../repositories/productRepository';
 import { hasPendingListingUpdate, ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema } from '../schemas/productListingSnapshot.schema';
@@ -118,7 +116,7 @@ export class ProductService {
         }
         const [integration] = await ProductRepository.findDraftIntegrations([settings.integrationId]);
         if (!integration) throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Konto jest wyłączone lub nie obsługuje tworzenia szkiców.');
-        this.validateListingDraftSettings(integration, settings);
+        MarketplaceOffersService.validateListingDraftSettings(integration, settings);
         if (input.price !== undefined && !product.price?.eq(input.price)) {
             const updates = await this.prepareListingUpdates(product, input.price, [], userId);
             await this.saveProductUpdate(product, { price: input.price }, { userId, updates, conflictId: listingId });
@@ -135,13 +133,9 @@ export class ProductService {
 
     static async verifyListingDraft(
         product: ProductRecord, listing: ProductRecord['externalListings'][number], externalId: string,
-        { integration, adapter }: Awaited<ReturnType<typeof loadOffersIntegration>>,
+        connection: Awaited<ReturnType<typeof loadOffersIntegration>>,
     ) {
-        const context = buildMarketplaceConnectionContext(integration);
-        const result = adapter.getListingDetailsForSync
-            ? await adapter.getListingDetailsForSync(context, externalId)
-            : adapter.getListingDetails && { details: await adapter.getListingDetails(context, externalId), contentLanguage: 'pl', draftError: undefined };
-        if (!result) throw new AppError(ErrorNames.CONFLICT, 409, 'Konto nie udostępnia danych szkicu.');
+        const result = await MarketplaceOffersService.getListingDraftDetails(connection, externalId);
         const { details, contentLanguage, draftError } = result;
         const snapshot = marketplaceListingSnapshot(details);
         const draft = ProductListingDraftSnapshotSchema.safeParse(listing.marketplaceSnapshot);
@@ -151,7 +145,7 @@ export class ProductService {
                 ...listing, publicationStatus: 'INACTIVE',
                 marketplaceSnapshot: category ? { category } : null,
             },
-            details, contentLanguage, snapshot, remote: undefined, account: listing.integration.name, verifyDraft: true,
+            details, contentLanguage, snapshot, verifyDraft: true,
         });
         const error = draftError ?? details.messages.find(({ type }) => type === 'error')?.message
             ?? (details.publicationStatus !== 'INACTIVE' ? 'Oferta nie ma statusu szkicu.' : undefined)
@@ -187,19 +181,6 @@ export class ProductService {
         };
     }
 
-    private static validateListingDraftSettings(
-        { channel, name, publicationDefaults }: Awaited<ReturnType<typeof ProductRepository.findDraftIntegrations>>[number],
-        settings: MarketplaceListingDraftSettings,
-    ) {
-        const requirements = MarketplaceAccountsService.getListingRequirements(channel, publicationDefaults);
-        if (requirements.publicationDefaultsConfigured === false) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Uzupełnij domyślne ustawienia publikacji dla konta „${name}”.`);
-        }
-        if (requirements.requiresListingShippingRate && !settings.shippingRateId) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Wybierz cennik dostawy dla konta „${name}”.`);
-        }
-    }
-
     private static async enqueueReservedListingDrafts(drafts: ProductListingDraftJobData[]) {
         try {
             await enqueueProductListingDrafts(drafts);
@@ -230,7 +211,7 @@ export class ProductService {
         return integrations.map((integration) => {
             const listingSettings = settings.get(integration.id);
             if (!listingSettings) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Podaj ustawienia dla wszystkich wybranych kont.');
-            this.validateListingDraftSettings(integration, listingSettings);
+            MarketplaceOffersService.validateListingDraftSettings(integration, listingSettings);
             return { ...integration, settings: listingSettings };
         });
     }
@@ -413,20 +394,6 @@ export class ProductService {
         });
     }
 
-    private static listingPriceUpdate(
-        options: Awaited<ReturnType<typeof MarketplaceOffersService.getListingEditOptions>>,
-        price: number, account: string, priceChanged: boolean, retryPrice: boolean,
-    ) {
-        const current = 'price' in options ? options.price : null;
-        const differs = current?.currency === 'PLN' && Number(current.amount) !== price;
-        if (!retryPrice && !differs && (!priceChanged || current?.currency === 'PLN')) return;
-        if (current?.currency !== 'PLN' || ('lockedFields' in options && (options.archived || options.lockedFields.includes('grossPrice')))) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, `Konto ${account} nie pozwala na zmianę ceny w PLN.`);
-        }
-        if (price <= 0) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Cena oferty musi być dodatnia.');
-        return price.toFixed(2);
-    }
-
     private static async prepareListingUpdates(
         product: ProductRecord, price: number, changes: ProductListingChanges, userId?: string,
         { retryFailures, retryPriceId }: { retryFailures?: boolean; retryPriceId?: string } = {},
@@ -445,11 +412,10 @@ export class ProductService {
         for (const listing of linked) {
             const { id, channel, integrationId, integration } = listing;
             const change = inputs.get(id);
-            const retry = retryFailures && listing.syncStatus === 'FAILED' && integration.isEnabled && channel !== 'PRESTASHOP';
+            const retry = retryFailures && listing.syncStatus === 'FAILED' && integration.isEnabled && supportsManagedListingUpdate(channel);
             if (!retry && !priceChanged && !change && id !== retryPriceId) continue;
             inputs.delete(id);
-            if (!integration.isEnabled || channel === 'PRESTASHOP' || listing.syncStatus === 'PENDING'
-                || (change && !(channel === 'ALLEGRO' && change.allegro || channel === 'ERLI' && change.erli || channel === 'EMAG' && change.emag))) {
+            if (!integration.isEnabled || listing.syncStatus === 'PENDING' || !supportsManagedListingUpdate(channel, change)) {
                 throw new AppError(ErrorNames.CONFLICT, 409, `Nie można teraz edytować oferty na koncie ${integration.name}.`);
             }
             let pendingInput: ProductListingUpdate['input'] | undefined;
@@ -469,27 +435,9 @@ export class ProductService {
                 continue;
             }
             const options = await MarketplaceOffersService.getListingEditOptions(integrationId, id);
-            const grossPrice = this.listingPriceUpdate(options, price, integration.name, priceChanged, id === retryPriceId || pendingInput?.grossPrice !== undefined);
+            const grossPrice = listingPriceUpdate(options, price, integration.name, priceChanged, id === retryPriceId || pendingInput?.grossPrice !== undefined);
             if (!grossPrice && !input) continue;
-            if (input?.allegro && 'parameterGroups' in options) {
-                const { categoryId, parametersCategoryId, parameters } = input.allegro;
-                if ((categoryId && !options.categoryOptions.some(({ id }) => id === categoryId))
-                    || (parameters && (parametersCategoryId !== options.category.id || parameters.some((change) => {
-                        const group = options.parameterGroups.find(({ productIndex, productId }) =>
-                            productIndex === (change.productIndex ?? null) && productId === (change.productId ?? null));
-                        return !group?.parameters.some((field) => field.id === change.id && field.editable);
-                    })))) {
-                    throw new AppError(ErrorNames.CONFLICT, 409, 'Kategoria lub parametry Allegro są niedostępne. Odśwież formularz.');
-                }
-            }
-            if (input?.emag && (!('documentation' in options) || !options.documentation?.canLoadParameters
-                || options.documentation.version !== input.emag.version)) {
-                throw new AppError(ErrorNames.CONFLICT, 409, 'Dokumentacja eMAG jest niedostępna lub zmieniła się. Odśwież formularz.');
-            }
-            if (input?.erli && (!('lockedFields' in options) || options.archived || options.lockedFields.includes('parameters')
-                || options.categoryParameters?.version !== input.erli.parameters?.version)) {
-                throw new AppError(ErrorNames.CONFLICT, 409, 'Parametry ERLI są niedostępne lub zmieniły się. Odśwież formularz.');
-            }
+            if (input) validateListingUpdate(options, input);
             updates.set(id, { ...input, ...(grossPrice && { grossPrice }) });
         }
         if (inputs.size) throw new AppError(ErrorNames.CONFLICT, 409, 'Wybrana oferta nie jest powiązana z produktem.');
@@ -518,7 +466,7 @@ export class ProductService {
         const { input, verifyDraft } = snapshot.data.pendingUpdate;
         if (!price) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Podaj dodatnią cenę produktu.');
         const options = await MarketplaceOffersService.getListingEditOptions(listing.integrationId, listingId);
-        const grossPrice = this.listingPriceUpdate(options, price.toNumber(), listing.integration.name, false, input.grossPrice !== undefined);
+        const grossPrice = listingPriceUpdate(options, price.toNumber(), listing.integration.name, false, input.grossPrice !== undefined);
         if (grossPrice) input.grossPrice = grossPrice;
         const attemptId = randomUUID();
         const reserved = await ProductRepository.reserveListingUpdateRetry(productId, listingId, listing, { input, verifyDraft, contentVersion, attemptId });
@@ -636,7 +584,7 @@ export class ProductService {
                     if (content) input = mergeListingUpdate(input ?? {}, { content });
                     if (!input) continue;
                     if (!userId) throw new AppError(ErrorNames.FORBIDDEN, 403, 'Zmiana ofert wymaga uprawnień do edycji integracji.');
-                    if (!integration.isEnabled || channel === 'PRESTASHOP') {
+                    if (!integration.isEnabled || !supportsManagedListingUpdate(channel)) {
                         throw new AppError(ErrorNames.CONFLICT, 409, `Nie można teraz edytować oferty na koncie ${integration.name}.`);
                     }
                     planned.push({

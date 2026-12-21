@@ -7,7 +7,7 @@ import { MarketplaceAccountsService } from '../../../marketplaceIntegrations/acc
 import type { MarketplaceListingSnapshot } from '../../../marketplaceIntegrations/offers/mappers/marketplaceListingSnapshot';
 import { translateEmagContent } from '../../../marketplaceIntegrations/offers/adapters/emag/emagOfferTranslations';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../../marketplaceIntegrations/providers/marketplaceConnection';
-import { expectedListingState } from '../../../marketplaceIntegrations/offerSync/services/managedListingState';
+import { expectedListingState } from '../../../marketplaceIntegrations/offers/services/managedListingState';
 import { sanitizeListingHtml } from '../../../productListingTemplate/utils/rendering/listingHtml';
 import { ProductRepository } from '../../repositories/productRepository';
 import { ProductService } from '../../services/product.service';
