@@ -5,10 +5,8 @@ import { appWinston } from '../../../config/logger/appWinston';
 import { createAuditLog } from '../../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
-import { BolmaService } from '../../bolma/bolma.service';
 import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
-import { withBolmaCatalogLock } from '../../bolma/bolma.lock';
-import { BolmaProductUpdateSchema, type BolmaProductUpdate, type BolmaPublicationDTO } from '../../bolma/schemas/bolma.schema';
+import type { BolmaPublicationDTO } from '../../bolma/schemas/bolma.schema';
 import { mapProductResponse } from '../mappers/productMapper';
 import { ProductRepository } from '../repositories/productRepository';
 import type {
@@ -23,6 +21,7 @@ import type {
 import type { ProductResponse } from '../types/product.response.types';
 import type { ProductRecord, ProductListingUpdate, ProductUpdateOptions } from '../types/product.types';
 import { storeProductImages } from '../uploads/product.upload';
+import { ProductBolmaService } from './productBolma.service';
 import { ProductListingService } from './productListing.service';
 
 export class ProductService {
@@ -66,16 +65,6 @@ export class ProductService {
         return this.getProduct(productId);
     }
 
-    private static validateBolmaFitments(
-        required: { carModelId?: string | null; carGenerationId: string | null }[], publication?: BolmaPublicationDTO,
-    ) {
-        if (!publication || publication.fitments.length !== required.length
-            || !required.every((item) => publication.fitments.some(({ carModelId, carGenerationId }) =>
-                carModelId === item.carModelId && carGenerationId === item.carGenerationId))) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przypisz osobną kategorię Bolmy do każdego dopasowania bez wpisu.');
-        }
-    }
-
     static async createProduct(
         productData: CreateProductDTO, files: UploadedFile[] = [], listingCreation?: ProductListingCreationDTO,
         actor?: { userId?: string; canCreateDrafts: boolean },
@@ -87,7 +76,7 @@ export class ProductService {
         if (bolmaPublication && !actor?.canCreateDrafts) {
             throw new AppError(ErrorNames.FORBIDDEN, 403, 'Nie masz uprawnień do dodawania produktów do Bolmy.');
         }
-        if (bolmaPublication) this.validateBolmaFitments(productData.productFitments ?? [], bolmaPublication);
+        ProductBolmaService.validateFitments(productData.productFitments ?? [], bolmaPublication);
         if (listingCreation && (!productData.productFitments?.length || productData.quantity === undefined || productData.price <= 0)) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Do utworzenia szkiców podaj dopasowanie, stan magazynowy i dodatnią cenę.');
         }
@@ -103,7 +92,7 @@ export class ProductService {
             descriptionImagesUrls: [...productData.descriptionImagesUrls, ...uploaded.descriptionImagesUrls],
         };
         const save = (listings?: BolmaProductListing[]) => ProductRepository.create(data, draftIntegrations, listings);
-        const result = bolmaPublication ? await this.withBolmaPublication(data, bolmaPublication, [], save) : await save();
+        const result = bolmaPublication ? await ProductBolmaService.withPublication(data, bolmaPublication, [], save) : await save();
         const { product: createdProduct, drafts } = result;
         let createdProductResponse = mapProductResponse(createdProduct);
         if (drafts.length) {
@@ -125,32 +114,6 @@ export class ProductService {
         });
 
         return createdProductResponse;
-    }
-
-    private static async withBolmaPublication<T>(
-        product: CreateProductDTO, publication: BolmaPublicationDTO, existing: ProductResponse['bolmaListings'],
-        save: (listings: BolmaProductListing[]) => Promise<T>,
-    ) {
-        return withBolmaCatalogLock(() => false, async (_token, ensureActive) => {
-            await ensureActive();
-            const department = await ProductRepository.findActiveDepartment(product.departmentId);
-            const bolmaListings = await BolmaService.createProducts(publication, {
-                sku: product.sku, title: product.customName, warehouseLocation: product.warehouseLocation,
-                department: department?.shortcut, grossPrice: product.price, quantity: product.quantity ?? 0,
-            }, existing);
-            try {
-                await ensureActive();
-                return await save(bolmaListings);
-            } catch (error) {
-                const ids = bolmaListings.map(({ externalId }) => externalId);
-                try {
-                    if (!await ProductRepository.findBolmaProductLink(ids)) await BolmaService.deleteProducts(ids, product.sku);
-                } catch (cleanupError) {
-                    appWinston.error(`Nie udało się uzgodnić zapisu produktu ${product.sku} z wpisami Bolmy ${ids.join(', ')}.`, cleanupError);
-                }
-                throw error;
-            }
-        });
     }
 
     private static ensureProductEditable(product: ProductResponse, changes: UpdateProductDTO | UpdateProductDetailsDTO, retryFailures = false) {
@@ -188,13 +151,7 @@ export class ProductService {
         if (integrations.length && (existingProduct.quantity === null || productData.price <= 0 || added.some(({ carModelId }) => !carModelId))) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Do utworzenia szkiców wymagane są model, stan magazynowy i dodatnia cena.');
         }
-        if (bolmaPublication || (added.length && existingProduct.bolmaListings.length)) {
-            const linked = new Set(existingProduct.bolmaListings.flatMap(({ fitmentIds }) => fitmentIds));
-            const missing = existingProduct.productFitments.filter(({ id }) => !linked.has(id)).map(({ carModel, carGeneration }) => ({
-                carModelId: carModel?.id, carGenerationId: carGeneration?.id ?? null,
-            }));
-            this.validateBolmaFitments([...missing, ...added], bolmaPublication);
-        }
+        ProductBolmaService.validateFitments(added, bolmaPublication, existingProduct);
         if (managed && (productData.sku !== existingProduct.sku || productData.isManagedByBehemot === false)) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nie można zmienić SKU ani sposobu zarządzania produktem.');
         }
@@ -247,33 +204,8 @@ export class ProductService {
 
     static async retryBolmaUpdate(productId: string, userId: string) {
         const product = await this.getProduct(productId);
-        if (!product.canRetryBolmaUpdate) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie ma aktualizacji Bolmy do ponowienia.');
-        const [reserved] = await ProductRepository.reserveBolmaRetry(productId, product.updatedAt);
-        if (!reserved) throw new AppError(ErrorNames.CONFLICT, 409, 'Aktualizacja Bolmy jest w toku lub nie wymaga ponowienia. Odśwież produkt.');
-        await this.syncBolmaListings({ ...product, updatedAt: reserved.updatedAt }, reserved.bolmaPendingUpdate, userId);
+        await ProductBolmaService.retryUpdate(product, userId);
         return this.getProduct(productId);
-    }
-
-    private static async syncBolmaListings(
-        product: Pick<ProductResponse, 'id' | 'sku' | 'updatedAt'> & { bolmaListings: { externalId: string }[] },
-        changes: unknown, userId?: string,
-    ) {
-        const ids = product.bolmaListings.map(({ externalId }) => externalId);
-        let message: string | null = null;
-        try {
-            const update = BolmaProductUpdateSchema.parse(changes);
-            await BolmaService.updateProducts(ids, product.sku, update);
-        } catch (error) {
-            appWinston.error(`Nie udało się zaktualizować wpisów Bolmy dla produktu ${product.id}.`, error);
-            message = error instanceof AppError ? error.message : 'Nie udało się potwierdzić aktualizacji wpisów Bolmy. Ponów synchronizację.';
-        }
-        const saved = await ProductRepository.finishBolmaUpdate(product.id, product.updatedAt, message);
-        if (!saved.count) return;
-        await createAuditLog({
-            userId, entityName: ENTITIES.PRODUCT, entityId: product.id, action: ACTIONS.UPDATE,
-            operationStatus: message ? 'FAILED' : 'SUCCESS', comment: message ?? 'Zaktualizowano wpisy produktu w Bolmie.',
-            dataBefore: { externalIds: ids }, dataAfter: { externalIds: ids, lastError: message },
-        });
     }
 
     private static async saveProductUpdate(
@@ -286,40 +218,17 @@ export class ProductService {
         },
     ): Promise<ProductResponse> {
         const existingProduct = mapProductResponse(before);
-        let bolmaUpdate: BolmaProductUpdate | undefined;
-        if (!existingProduct.isLegacy && existingProduct.isManagedByBehemot && existingProduct.bolmaListings.length) {
-            const changes: { [K in keyof BolmaProductUpdate]?: BolmaProductUpdate[K] | null } = {};
-            if (options.failedListings && before.bolmaSyncStatus === 'FAILED') {
-                const pending = BolmaProductUpdateSchema.safeParse(before.bolmaPendingUpdate);
-                if (!pending.success) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się odczytać oczekującej aktualizacji Bolmy.');
-                Object.assign(changes, pending.data);
-            }
-            if (data.price !== undefined && data.price !== existingProduct.price?.toNumber()) changes.grossPrice = data.price;
-            if (data.customName !== undefined && data.customName !== existingProduct.customName) changes.title = data.customName;
-            if (data.warehouseLocation !== undefined && data.warehouseLocation !== existingProduct.warehouseLocation) {
-                changes.warehouseLocation = data.warehouseLocation;
-            }
-            if (data.departmentId !== undefined && data.departmentId !== existingProduct.department?.id) {
-                changes.department = data.departmentId ? (await ProductRepository.findActiveDepartment(data.departmentId))?.shortcut ?? null : null;
-            }
-            for (const field of ['length', 'weight'] as const) {
-                if (data[field] !== undefined && data[field] !== existingProduct[field]?.toNumber()) changes[field] = bolma?.publication[field] ?? data[field];
-            }
-            if (Object.keys(changes).length) {
-                if (!userId) throw new AppError(ErrorNames.FORBIDDEN, 403, 'Zmiana danych Bolmy wymaga uprawnień do edycji integracji.');
-                const parsed = BolmaProductUpdateSchema.safeParse(changes);
-                if (!parsed.success) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Sprawdź nazwę, cenę, lokalizację, skrót działu (do 2 znaków), długość i wagę dla Bolmy.');
-                bolmaUpdate = parsed.data;
-            }
-        }
+        const bolmaUpdate = await ProductBolmaService.prepareUpdate(existingProduct, data, {
+            userId, publication: bolma?.publication, pendingUpdate: options.failedListings ? before.bolmaPendingUpdate : undefined,
+        });
         const save = (bolmaListings?: BolmaProductListing[]) => ProductRepository.update(
             existingProduct.id, existingProduct.contentVersion, data, { ...options, bolmaUpdate, bolmaListings },
             (after) => ProductListingService.planListingUpdates(before, after, updates, userId),
         );
-        const result = bolma ? await this.withBolmaPublication(bolma.product, bolma.publication, existingProduct.bolmaListings, save) : await save();
+        const result = bolma ? await ProductBolmaService.withPublication(bolma.product, bolma.publication, existingProduct.bolmaListings, save) : await save();
         const updatedProduct = result.product;
         await ProductListingService.enqueueAfterUpdate(result, userId, emagTranslations);
-        if (bolmaUpdate) await this.syncBolmaListings(updatedProduct, bolmaUpdate, userId);
+        if (bolmaUpdate) await ProductBolmaService.syncListings(updatedProduct, bolmaUpdate, userId);
         const updatedProductResponse = result.updates.length || result.retriedDrafts.length || bolmaUpdate || result.drafts.length
             ? await this.getProduct(existingProduct.id) : mapProductResponse(updatedProduct);
 
