@@ -143,6 +143,7 @@ export type EmagOfferPatch = {
     status?: 0 | 1;
 };
 export type EmagProductSave = {
+    brand?: string;
     status: EmagOfferDetails['status'];
     sale_price: number;
     currency_type?: EmagOfferPatch['currency_type'];

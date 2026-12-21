@@ -59,6 +59,7 @@ function matchesParameter(actual: ErliOfferDetails['attributes'][number] | undef
 }
 
 export function confirmsErliOfferPatch(offer: ErliOfferDetails, patch: ErliOfferPatch, parameters?: ErliParameterUpdate) {
+    if (patch.weight !== undefined && offer.weight !== patch.weight) return false;
     if (patch.name !== undefined && offer.name !== patch.name) return false;
     if (patch.sku !== undefined && (offer.sku ?? '') !== patch.sku) return false;
     if (patch.price !== undefined && offer.price !== patch.price) return false;

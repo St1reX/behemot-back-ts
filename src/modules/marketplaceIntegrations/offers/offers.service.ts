@@ -217,6 +217,10 @@ export class MarketplaceOffersService {
         if (managed !== Boolean(sync)) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Oferty zarządzane przez Behemota edytuj w formularzu produktu.');
         }
+        if ((sync?.content?.weight !== undefined && integration.channel !== 'ERLI')
+            || (sync?.content?.producer !== undefined && integration.channel !== 'EMAG')) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Przekazane dane produktu nie są obsługiwane przez ten kanał.');
+        }
         if (!adapter.updateListing || !adapter.getListingDetails) {
             throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Edycja ofert tego kanału nie jest jeszcze dostępna.');
         }
@@ -237,8 +241,8 @@ export class MarketplaceOffersService {
             confirmed.currency = snapshot.currency;
         }
         if (input.quantity !== undefined) confirmed.quantity = String(input.quantity);
-        if (input.title !== undefined || input.emag?.title !== undefined) confirmed.title = snapshot.title;
-        if (input.description !== undefined || input.allegro?.description || input.emag?.description !== undefined || input.erli?.description !== undefined) {
+        if (sync?.content?.title || input.title !== undefined || input.emag?.title !== undefined) confirmed.title = snapshot.title;
+        if (sync?.content?.description || input.description !== undefined || input.allegro?.description || input.emag?.description !== undefined || input.erli?.description !== undefined) {
             confirmed.description = snapshot.description;
         }
         if (input.summary !== undefined) confirmed.summary = snapshot.summary;
@@ -246,7 +250,7 @@ export class MarketplaceOffersService {
         if (input.categoryId || input.allegro?.categoryId || input.allegro?.parameters || input.emag?.parameters || input.erli?.parameters || input.featureValues) {
             confirmed.parameters = snapshot.parameters;
         }
-        if (input.coverImageId || input.emag?.gallery || input.erli?.gallery) confirmed.images = snapshot.images;
+        if (sync?.content?.images || input.coverImageId || input.emag?.gallery || input.erli?.gallery) confirmed.images = snapshot.images;
         if (Object.keys(confirmed).length) {
             const saved = await MarketplaceOffersRepository.updateMarketplaceSnapshot(integrationId, listingId, externalId, confirmed)
                 .catch((error: unknown) => appWinston.error(`Could not update the marketplace snapshot for listing ${listingId}`, error));
@@ -254,7 +258,7 @@ export class MarketplaceOffersService {
         }
         await createAuditLog({
             userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
-            operationStatus: 'SUCCESS', dataBefore: null, dataAfter: { listingId, ...input },
+            operationStatus: 'SUCCESS', dataBefore: null, dataAfter: { listingId, ...input, ...(sync?.content && { content: sync.content }) },
             comment: 'Zapisano zmiany w powiązanej ofercie.',
         });
         return updated;

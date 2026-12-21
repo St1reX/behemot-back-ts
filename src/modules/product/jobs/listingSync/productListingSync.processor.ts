@@ -14,7 +14,9 @@ export async function processProductListingSync(job: Job<ProductListingSyncJobDa
         if (!listing || listing.syncStatus !== 'PENDING') return;
         const { pendingUpdate } = ProductListingUpdateSnapshotSchema.parse(listing.marketplaceSnapshot);
         if (pendingUpdate.contentVersion !== contentVersion || pendingUpdate.attemptId !== job.data.attemptId || listing.integrationId !== integrationId) return;
-        await MarketplaceOffersService.updateListing(integrationId, listingId, requestedByUserId, pendingUpdate.input, {
+        const { content, ...input } = pendingUpdate.input;
+        await MarketplaceOffersService.updateListing(integrationId, listingId, requestedByUserId, input, {
+            content,
             confirmation: job.data.confirmation,
             waitForConfirmation: async (confirmation, delayMs) => {
                 await job.updateData({ ...job.data, confirmation });

@@ -1,6 +1,6 @@
 import { AppError, ErrorNames } from '../../../../errors/errorHandler';
-import { MarketplaceListingUpdateSchema } from '../../offers/schemas/offersUpdate.schema';
-import type { MarketplaceListingUpdate } from '../../offers/types/offers.request.types';
+import { ManagedListingUpdateSchema } from '../../offers/schemas/offersUpdate.schema';
+import type { ManagedListingUpdate } from '../../offers/types/offers.request.types';
 import type { ProductRepository } from '../../../product/repositories/productRepository';
 import { mapProductListingContent } from '../../../productListingTemplate/mappers/productListingContentMapper';
 
@@ -35,8 +35,9 @@ function mergeParameters<T>(previous: T[], changes: T[], key: (parameter: T) => 
     return [...new Map([...previous, ...changes].map((parameter) => [key(parameter), parameter])).values()];
 }
 
-export function mergeListingUpdate(previous: MarketplaceListingUpdate, changes: MarketplaceListingUpdate) {
+export function mergeListingUpdate(previous: ManagedListingUpdate, changes: ManagedListingUpdate) {
     const input = { ...previous, ...changes };
+    if (previous.content && changes.content) input.content = { ...previous.content, ...changes.content };
     if (previous.allegro && changes.allegro) {
         const old = previous.allegro;
         const next = changes.allegro;
@@ -63,7 +64,7 @@ export function mergeListingUpdate(previous: MarketplaceListingUpdate, changes: 
             previous.emag.parameters, changes.emag.parameters, ({ id, tag }) => JSON.stringify([id, tag]),
         ) };
     }
-    const merged = MarketplaceListingUpdateSchema.safeParse(input);
+    const merged = ManagedListingUpdateSchema.safeParse(input);
     if (!merged.success) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie można połączyć korekty z oczekującą aktualizacją oferty.');
     return merged.data;
 }

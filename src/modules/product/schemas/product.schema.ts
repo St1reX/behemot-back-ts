@@ -4,7 +4,7 @@ import { decimalSchema, dimensionSchema, weightSchema } from '../../../shared/sc
 import { ProductSide } from '@prisma/client';
 import { ProductFitmentFieldsSchema } from '../../productFitment/schemas/productFitment.schema';
 import { EmagListingTranslationsSchema } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
-import { MarketplaceListingDraftSettingsSchema, MarketplaceListingUpdateSchema } from '../../marketplaceIntegrations/offers/schemas/offersUpdate.schema';
+import { ManagedListingUpdateSchema, MarketplaceListingDraftSettingsSchema, MarketplaceListingUpdateSchema } from '../../marketplaceIntegrations/offers/schemas/offersUpdate.schema';
 import { BolmaPublicationSchema } from '../../bolma/schemas/bolma.schema';
 
 const imageUrlSchema = z.string().url().refine((url) => /^https?:\/\//i.test(url), 'Użyj adresu HTTP lub HTTPS.');
@@ -152,7 +152,7 @@ export type ProductListingEdit = Pick<z.infer<typeof UpdateProductRequestSchema>
 
 export const ProductListingUpdateSnapshotSchema = z.object({
     pendingUpdate: z.object({
-        attemptId: UuidSchema.optional(), input: MarketplaceListingUpdateSchema,
+        attemptId: UuidSchema.optional(), input: ManagedListingUpdateSchema,
         contentVersion: z.number().int(), verifyDraft: z.boolean().optional(),
     }),
 });

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, ErrorNames } from '../../../../../errors/errorHandler';
-import sanitizeHtml from 'sanitize-html';
+import { isDeepStrictEqual } from 'node:util';
 import type { UploadedFile } from '../../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../../providers/types/marketplaceConnection.types';
 import type { ListingUpdateSync, MarketplaceListingDeletion, MarketplaceListingDeletionTarget, MarketplaceListingDraft, MarketplaceListingDraftResult, MarketplaceOffersAdapter, MarketplaceListingsPage, MarketplaceListingsPageOptions, MarketplacePublicationResult } from '../../types/offers.types';
@@ -10,7 +10,7 @@ import { AllegroAccessTokenProvider, requireAllegroIntegrationId } from '../../.
 import { allegroOfferUrl, mapAllegroListingImages, mapAllegroOfferDetails, mapAllegroOfferPreview } from './allegroOffers.mapper';
 import type { MarketplaceListingUpdate } from '../../types/offers.request.types';
 import { loadAllegroEditorOptions } from './editing/allegroOfferEditOptions';
-import { buildAllegroOfferPatch } from './editing/allegroOfferUpdate';
+import { buildAllegroOfferPatch, prepareAllegroContent } from './editing/allegroOfferUpdate';
 import { mapAllegroEditorParameters } from './editing/allegroOfferParameters';
 
 export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
@@ -123,23 +123,9 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
             if (draft.ean && gtin && !fields.some(({ id }) => id === gtin.id)) {
                 fields.push({ id: gtin.id, values: [draft.ean] });
             }
-            const uploads = new Map<string, string>();
-            for (const url of new Set([...draft.images, ...draft.descriptionImages])) {
-                uploads.set(url, await AllegroOffersApiClient.uploadImageByUrl(token, url));
-            }
-            const images = draft.images.flatMap((url) => uploads.get(url) ?? []);
-            const content = sanitizeHtml(draft.description, {
-                allowedTags: ['h1', 'h2', 'p', 'b', 'ul', 'ol', 'li'],
-                allowedAttributes: {}, transformTags: { strong: 'b' },
-            }).replace(/(<h[12]>)([\s\S]*?)(<\/h[12]>)/g, (_, open: string, text: string, close: string) =>
-                open + text.replace(/<\/?b>/g, '') + close);
-            const sections = [
-                { items: [{ type: 'TEXT', content }] },
-                ...draft.descriptionImages.flatMap((url) => {
-                    const uploaded = uploads.get(url);
-                    return uploaded ? [{ items: [{ type: 'IMAGE', url: uploaded }] }] : [];
-                }),
-            ];
+            const { images, description: sections } = await prepareAllegroContent(token, {
+                images: draft.images, description: { html: draft.description, images: draft.descriptionImages },
+            });
             const shipping = draft.settings.shippingRateId ?? shippingRateId;
             await draft.setSubmissionStarted(true);
             const offer = await AllegroOffersApiClient.createDraft(baseUrl, token, {
@@ -230,17 +216,22 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
     }
 
     async updateListing(context: MarketplaceConnectionContext, externalId: string, input: MarketplaceListingUpdate, sync?: ListingUpdateSync) {
-        if (sync?.confirmation?.channel === 'ALLEGRO' && sync.confirmation.operationId) {
-            const result = await this.getListingPublication(context, externalId, sync.confirmation.operationId);
+        const confirmation = sync?.confirmation?.channel === 'ALLEGRO' ? sync.confirmation : undefined;
+        if (sync && confirmation?.operationId) {
+            const result = await this.getListingPublication(context, externalId, confirmation.operationId);
             if (result.error) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, result.error);
-            if (result.operationId) return sync.waitForConfirmation({ channel: 'ALLEGRO', operationId: result.operationId }, result.retryAfterMs);
+            if (result.operationId) return sync.waitForConfirmation({ ...confirmation, operationId: result.operationId }, result.retryAfterMs);
         }
         return this.editOffer(context, externalId, async (baseUrl, token, offer) => {
+            const content = confirmation?.content ?? (sync?.content && await prepareAllegroContent(token, sync.content));
             if (sync) {
                 if (input.grossPrice !== undefined && offer.sellingMode?.price?.currency !== 'PLN') {
                     throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta Allegro nie jest rozliczana w PLN.');
                 }
-                const matches = (!input.allegro?.categoryId || offer.category.id === input.allegro.categoryId)
+                const matches = (content?.title === undefined || content.title === offer.name)
+                    && (!content?.images || isDeepStrictEqual(content.images, offer.images))
+                    && (!content?.description || isDeepStrictEqual(content.description, offer.description?.sections))
+                    && (!input.allegro?.categoryId || offer.category.id === input.allegro.categoryId)
                     && (input.grossPrice === undefined || Number(offer.sellingMode?.price?.amount) === Number(input.grossPrice))
                     && (input.allegro?.parameters ?? []).every(({ id, productIndex, value }) => {
                         const fields = productIndex === undefined ? offer.parameters : offer.productSet?.[productIndex]?.product.parameters;
@@ -259,13 +250,15 @@ export class AllegroOffersAdapter implements MarketplaceOffersAdapter {
                 if (sync.confirmation) {
                     const errors = offer.validation?.errors?.map(({ userMessage, code }) => userMessage || code).join('\n');
                     if (errors) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, errors);
-                    return sync.waitForConfirmation({ channel: 'ALLEGRO' }, 3_000);
+                    return sync.waitForConfirmation({ channel: 'ALLEGRO', content }, 3_000);
                 }
             }
-            const patch = await buildAllegroOfferPatch(baseUrl, token, offer, input);
+            const patch = await buildAllegroOfferPatch(baseUrl, token, offer, content?.title ? { ...input, title: content.title } : input);
+            if (content?.images) patch.images = content.images;
+            if (content?.description) patch.description = { sections: content.description };
             if (!Object.keys(patch).length) return;
             const pending = await AllegroOffersApiClient.updateOffer(baseUrl, token, externalId, patch, Boolean(sync));
-            if (sync) return sync.waitForConfirmation({ channel: 'ALLEGRO', operationId: pending?.operationId }, pending?.retryAfterMs ?? 1_000);
+            if (sync) return sync.waitForConfirmation({ channel: 'ALLEGRO', content, operationId: pending?.operationId }, pending?.retryAfterMs ?? 1_000);
         });
     }
 

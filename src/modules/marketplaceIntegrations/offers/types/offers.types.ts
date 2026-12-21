@@ -2,9 +2,10 @@ import type { ListingPublicationStatus } from '@prisma/client';
 import type { MarketplacePublicationDefaultsUpdate } from '../../accounts/types/accounts.request.types';
 import type { UploadedFile } from '../../../../types/upload.types';
 import type { MarketplaceConnectionContext } from '../../providers/types/marketplaceConnection.types';
+import type { prepareAllegroContent } from '../adapters/allegro/editing/allegroOfferUpdate';
 import type { ErliOfferPatch } from '../adapters/erli/editing/erliOfferUpdate';
-import type { EmagListingTranslations } from '../adapters/emag/emagOffers.schema';
-import type { MarketplaceListingCreationParametersQuery, MarketplaceListingDraftSettings, MarketplaceListingUpdate } from './offers.request.types';
+import type { EmagListingTranslations, EmagProductSave } from '../adapters/emag/emagOffers.schema';
+import type { ManagedListingUpdate, MarketplaceListingCreationParametersQuery, MarketplaceListingDraftSettings, MarketplaceListingUpdate } from './offers.request.types';
 import type {
     AllegroListingEditOptions, EmagListingEditFeatures, EmagListingEditOptions, ErliListingEditOptions, MarketplaceListingDetails, MarketplaceListingImages, MarketplaceListingOption,
     MarketplaceListingPreview, MarketplaceListingPublication, PrestashopListingEditFeatures, PrestashopListingEditOptions,
@@ -16,11 +17,12 @@ export interface MarketplacePublicationResult extends MarketplaceListingPublicat
 }
 
 export type ListingUpdateConfirmation =
-    | { channel: 'ALLEGRO'; operationId?: string }
+    | { channel: 'ALLEGRO'; operationId?: string; content?: Awaited<ReturnType<typeof prepareAllegroContent>> }
     | { channel: 'ERLI'; patch: ErliOfferPatch }
-    | { channel: 'EMAG'; salePrice?: number; vatId?: string | null };
+    | { channel: 'EMAG'; salePrice?: number; vatId?: string | null; documentation?: Pick<EmagProductSave, 'name' | 'description' | 'images' | 'brand'> };
 
 export interface ListingUpdateSync {
+    content?: ManagedListingUpdate['content'];
     confirmation?: ListingUpdateConfirmation;
     waitForConfirmation: (confirmation: ListingUpdateConfirmation, delayMs: number) => Promise<never>;
 }

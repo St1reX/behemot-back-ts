@@ -8,7 +8,7 @@ import type { MarketplaceListingUpdate } from '../../types/offers.request.types'
 import { ErliOffersApiClient } from './erliOffers.apiClient';
 import { ErliExternalAttributesSchema, ErliOffersQuerySchema, type ErliOfferDetails } from './erliOffers.schema';
 import { mapErliListingEditOptions, mapErliOfferDetails, mapErliOfferPreview, mapErliPublicationStatus } from './erliOffers.mapper';
-import { buildErliOfferPatch, prepareErliDescriptionText } from './editing/erliOfferUpdate';
+import { buildErliOfferPatch, erliProductDescription } from './editing/erliOfferUpdate';
 import { buildErliParameterPatch, loadErliCategoryParameters, mapErliCategoryAttributeDefinition } from './editing/erliOfferParameters';
 import { confirmsErliOfferPatch } from './editing/erliOfferConfirmation';
 
@@ -119,10 +119,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
             weight: draft.weight === null ? undefined : Math.round(Number(draft.weight) * 1000),
             deliveryPriceList: shippingRate?.name,
             images: [...new Set([...draft.images, ...draft.descriptionImages])].map((url) => ({ url })),
-            description: { sections: [
-                { items: [{ type: 'TEXT', content: prepareErliDescriptionText(draft.description) }] },
-                ...draft.descriptionImages.map((url) => ({ items: [{ type: 'IMAGE', url }] })),
-            ] },
+            description: { sections: erliProductDescription(draft.description, draft.descriptionImages) },
             externalCategories: [{ source: 'marketplace', breadcrumb: [{ id: categoryId }], index: 0 }],
             externalAttributes: attributesResult.data ?? [],
         });
@@ -248,7 +245,7 @@ export class ErliOffersAdapter implements MarketplaceOffersAdapter {
             if (confirmsErliOfferPatch(offer, sync.confirmation.patch, parameters)) return mapErliOfferDetails(offer);
             return sync.waitForConfirmation(sync.confirmation, confirmationIntervalMs);
         }
-        const offerPatch = buildErliOfferPatch(offer, input);
+        const offerPatch = buildErliOfferPatch(offer, input, sync?.content);
         if (!parameters && Object.keys(offerPatch).length === 0) {
             if (sync) return mapErliOfferDetails(offer);
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazane wartości są już zapisane w ofercie ERLI.');

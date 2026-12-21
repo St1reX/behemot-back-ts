@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AppError, ErrorNames } from '../../../../../../errors/errorHandler';
 import { hasListingText, sanitizeListingHtml } from '../../../../../productListingTemplate/utils/rendering/listingHtml';
-import type { EmagDocumentationUpdate } from '../../../types/offers.request.types';
+import type { EmagDocumentationUpdate, ManagedListingUpdate } from '../../../types/offers.request.types';
 import type { EmagListingEditOptions, EmagListingParameter } from '../../../types/offers.response.types';
 import { emagMarketLanguages, translateEmagContent } from '../emagOfferTranslations';
 import { emagWarehouseId, type EmagOfferCategory, type EmagOfferDetails, type EmagOfferPatch, type EmagProductSave } from '../emagOffers.schema';
@@ -86,7 +86,7 @@ export function getEmagDocumentationOptions(offer: EmagOfferDetails): NonNullabl
 
 export async function buildEmagProductSave(
     offer: EmagOfferDetails, category: EmagOfferCategory | null, input: EmagDocumentationUpdate, sales: EmagOfferPatch, market: EmagMarket,
-    incompleteDictionary = false,
+    incompleteDictionary = false, content?: ManagedListingUpdate['content'],
 ): Promise<EmagProductSave | null> {
     const current = getEmagDocumentationOfferData(offer, market);
     if (!current.data) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, current.error);
@@ -98,6 +98,7 @@ export async function buildEmagProductSave(
     const { contentInPolish, gallery, parameters } = input;
     let { title, description } = input;
     const documentation: Partial<EmagProductSave> = {};
+    if (content?.producer && content.producer !== offer.brand) documentation.brand = content.producer;
     if (contentInPolish && (title !== undefined || description !== undefined)) {
         const marketLanguage = emagMarketLanguages[market];
         const target = marketLanguage.slice(0, 2);
@@ -173,7 +174,7 @@ export async function buildEmagProductSave(
         }
     }
     if (Object.keys(documentation).length === 0) {
-        if (Object.keys(sales).length > 0) return null;
+        if (content || Object.keys(sales).length > 0) return null;
         throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przekazane wartości są już zapisane w ofercie eMAG.');
     }
     const updatedStock = sales.stock?.[0];
@@ -186,7 +187,8 @@ export async function buildEmagProductSave(
     };
 }
 
-export function confirmsEmagDocumentation(offer: EmagOfferDetails, product: EmagProductSave) {
+export function confirmsEmagDocumentation(offer: EmagOfferDetails, product: Partial<EmagProductSave>) {
+    if (product.brand !== undefined && offer.brand !== product.brand) return false;
     if (product.name !== undefined && offer.name !== product.name) return false;
     if (product.description !== undefined && sanitizeListingHtml(offer.description ?? '', true, ['h1']) !== product.description) return false;
     if (product.images) {

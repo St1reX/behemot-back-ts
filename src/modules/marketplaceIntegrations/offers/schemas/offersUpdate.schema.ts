@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { weightSchema } from '../../../../shared/schema/productMeasurements.schema';
 import { UuidSchema } from '../../../../shared/schema/commonSchema';
 import { MarketplaceListingImageIdSchema, PrestashopListingIdSchema } from './offers.schema';
 
@@ -87,13 +88,27 @@ const emagChangesSchema = z.object({
     title !== undefined || description !== undefined || gallery !== undefined || parameters !== undefined,
 );
 
-export const MarketplaceListingUpdateSchema = z.object({
+const listingUpdate = z.object({
     ...commonFields,
     ...prestashopFields,
     allegro: AllegroListingChangesSchema.optional(),
     erli: erliChangesSchema.optional(),
     emag: emagChangesSchema.optional(),
-}).strict().refine(
-    ({ featureValues, ...fields }) => Object.keys(fields).length > 0 || Object.keys(featureValues ?? {}).length > 0,
-    'Wprowadź przynajmniej jedną zmianę w ofercie.',
-);
+}).strict();
+
+function hasChanges({ featureValues, ...fields }: z.infer<typeof listingUpdate>) {
+    return Object.keys(fields).length > 0 || Object.keys(featureValues ?? {}).length > 0;
+}
+
+export const MarketplaceListingUpdateSchema = listingUpdate.refine(hasChanges, 'Wprowadź przynajmniej jedną zmianę w ofercie.');
+
+const productImage = z.string().url().refine((url) => /^https?:\/\//i.test(url));
+export const ManagedListingUpdateSchema = listingUpdate.extend({
+    content: z.object({
+        title: z.string().min(1).optional(),
+        description: z.object({ html: z.string().min(1), images: z.array(productImage) }).strict().optional(),
+        images: z.array(productImage).min(1).optional(),
+        weight: weightSchema.optional(),
+        producer: z.string().min(1).optional(),
+    }).strict().refine((content) => Object.keys(content).length > 0).optional(),
+}).refine(hasChanges);

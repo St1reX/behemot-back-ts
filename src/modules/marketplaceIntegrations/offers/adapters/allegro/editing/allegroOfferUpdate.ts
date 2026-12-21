@@ -1,6 +1,6 @@
 import sanitizeHtml from 'sanitize-html';
 import { AppError, ErrorNames } from '../../../../../../errors/errorHandler';
-import type { MarketplaceListingUpdate } from '../../../types/offers.request.types';
+import type { ManagedListingUpdate, MarketplaceListingUpdate } from '../../../types/offers.request.types';
 import { mapAllegroCatalogCategories, mapAllegroListingImages } from '../allegroOffers.mapper';
 import { mergeAllegroParameters } from './allegroOfferParameters';
 import { AllegroOffersApiClient } from '../allegroOffers.apiClient';
@@ -8,6 +8,29 @@ import type { AllegroOfferDetails } from '../allegroOffers.schema';
 
 function invalid(message: string): never {
     throw new AppError(ErrorNames.VALIDATION_ERROR, 422, message);
+}
+
+export async function prepareAllegroContent(token: string, { title, images, description }: NonNullable<ManagedListingUpdate['content']>) {
+    const uploads = new Map<string, string>();
+    for (const url of new Set([...(images ?? []), ...(description?.images ?? [])])) {
+        uploads.set(url, await AllegroOffersApiClient.uploadImageByUrl(token, url));
+    }
+    const content = description && sanitizeHtml(description.html, {
+        allowedTags: ['h1', 'h2', 'p', 'b', 'ul', 'ol', 'li'],
+        allowedAttributes: {}, transformTags: { strong: 'b' },
+    }).replace(/(<h[12]>)([\s\S]*?)(<\/h[12]>)/g, (_, open: string, text: string, close: string) =>
+        open + text.replace(/<\/?b>/g, '') + close);
+    return {
+        title,
+        images: images?.flatMap((url) => uploads.get(url) ?? []),
+        description: description && [
+            { items: [{ type: 'TEXT' as const, content: content ?? '' }] },
+            ...description.images.flatMap((url) => {
+                const uploaded = uploads.get(url);
+                return uploaded ? [{ items: [{ type: 'IMAGE' as const, url: uploaded }] }] : [];
+            }),
+        ],
+    };
 }
 
 export async function buildAllegroOfferPatch(baseUrl: string, token: string, offer: AllegroOfferDetails, input: MarketplaceListingUpdate) {

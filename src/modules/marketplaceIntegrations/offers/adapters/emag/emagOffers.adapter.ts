@@ -296,8 +296,8 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             return saved && JSON.stringify(saved.map(({ value }) => value).sort()) === JSON.stringify([...values].sort());
         });
         if (sync?.confirmation?.channel === 'EMAG') {
-            const { salePrice, vatId } = sync.confirmation;
-            if (input.emag && offer.validation_status.some(({ value }) => [5, 6, 8, 10, 12].includes(value))) {
+            const { salePrice, vatId, documentation } = sync.confirmation;
+            if ((input.emag || documentation) && offer.validation_status.some(({ value }) => [5, 6, 8, 10, 12].includes(value))) {
                 throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'eMAG odrzucił zmianę dokumentacji produktu.');
             }
             if (salePrice !== undefined && offer.offer_validation_status.some(({ value }) => value === 2)) {
@@ -306,7 +306,9 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             if (salePrice !== undefined && (offer.currency !== 'PLN' || offer.vat_id !== vatId)) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Po zapisie zmieniła się waluta lub stawka VAT oferty eMAG.');
             }
-            if ((input.emag && (!hasApprovedEmagDocumentation(offer) || !parametersMatch))
+            if (((input.emag || documentation) && !hasApprovedEmagDocumentation(offer))
+                || (input.emag?.parameters && !parametersMatch)
+                || (documentation && !confirmsEmagDocumentation(offer, documentation))
                 || (salePrice !== undefined && Number(offer.sale_price) !== salePrice)) {
                 return sync.waitForConfirmation(sync.confirmation, 3_000);
             }
@@ -326,16 +328,24 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
         const vatRate = input.grossPrice !== undefined && offer.vat_id != null
             ? await EmagOffersApiClient.getVatRate(baseUrl, username, password, offer.vat_id)
             : null;
-        if (sync && input.emag && !hasApprovedEmagDocumentation(offer)) {
-            throw new AppError(ErrorNames.CONFLICT, 409, 'Poczekaj na zatwierdzenie dokumentacji eMAG przed edycją parametrów.');
+        if (sync && (input.emag || sync.content) && !hasApprovedEmagDocumentation(offer)) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Poczekaj na zatwierdzenie dokumentacji eMAG przed zmianą danych produktu.');
         }
         if (sync && input.grossPrice !== undefined && offer.currency !== 'PLN') {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta eMAG nie jest rozliczana w PLN.');
         }
         const patch = buildEmagOfferPatch(offer, input, vatRate, market, Boolean(sync));
-        const documentation = sync && parametersMatch ? undefined : input.emag;
-        if (sync && !documentation && !Object.keys(patch).length) return this.loadListingDetails(connection, offer);
-        const product = documentation ? await buildEmagProductSave(offer, category, documentation, patch, market, incompleteDictionary) : null;
+        const content = sync?.content;
+        const changes = sync && parametersMatch ? undefined : input.emag;
+        const documentation = content ? {
+            version: changes?.version ?? getEmagDocumentationVersion(offer),
+            parameters: changes?.parameters, contentInPolish: true,
+            title: content.title, description: content.description?.html, gallery: content.images,
+        } : changes;
+        const product = documentation
+            ? await buildEmagProductSave(offer, category, documentation, patch, market, incompleteDictionary, content)
+            : null;
+        if (sync && !product && !Object.keys(patch).length) return this.loadListingDetails(connection, offer);
         const pricing = sync && patch.sale_price !== undefined ? {
             sale_price: patch.sale_price, currency_type: patch.currency_type,
             min_sale_price: patch.sale_price, max_sale_price: new Prisma.Decimal(patch.sale_price).plus(0.01).toNumber(),
@@ -353,7 +363,12 @@ export class EmagOffersAdapter implements MarketplaceOffersAdapter {
             await EmagOffersApiClient.updateOffer(baseUrl, username, password, externalId, patch);
         }
 
-        if (sync) return sync.waitForConfirmation({ channel: 'EMAG', salePrice: patch.sale_price, vatId: offer.vat_id }, 3_000);
+        if (sync) return sync.waitForConfirmation({
+            channel: 'EMAG', salePrice: patch.sale_price, vatId: offer.vat_id,
+            documentation: product ? {
+                name: product.name, description: product.description, images: product.images, brand: product.brand,
+            } : undefined,
+        }, 3_000);
 
         try {
             for (let attempt = 0; attempt < 3; attempt++) {
