@@ -133,6 +133,12 @@ const productSelect = {
     updatedAt: true,
 };
 
+const listingWithSnapshotSelect = {
+    ...productSelect.externalListings.select,
+    updatedAt: true,
+    marketplaceSnapshot: true,
+} as const;
+
 const activeProductRelationsWhere = {
     AND: [
         { OR: [{ warehouseId: null }, { warehouse: { deletedAt: null } }] },
@@ -170,7 +176,7 @@ export class ProductRepository {
                 ...productSelect,
                 externalListings: {
                     where: activeListings,
-                    select: { ...productSelect.externalListings.select, updatedAt: true, marketplaceSnapshot: true },
+                    select: listingWithSnapshotSelect,
                 },
             },
             orderBy: { id: 'asc' },
@@ -190,7 +196,7 @@ export class ProductRepository {
                 bolmaPendingUpdate: true,
                 externalListings: {
                     ...productSelect.externalListings,
-                    select: { ...productSelect.externalListings.select, marketplaceSnapshot: true, updatedAt: true },
+                    select: listingWithSnapshotSelect,
                 },
             },
         });
@@ -414,23 +420,10 @@ export class ProductRepository {
         });
     }
 
-    static findConflictingProduct(
-        productData: CreateProductDTO | UpdateProductDTO,
-        excludedProductId?: string,
-    ) {
+    static findConflictingProduct(sku: string, excludedProductId?: string) {
         return prisma.product.findFirst({
-            where: {
-                id: excludedProductId
-                    ? {
-                        not: excludedProductId,
-                    }
-                    : undefined,
-                deletedAt: null,
-                sku: productData.sku,
-            },
-            select: {
-                id: true,
-            },
+            where: { id: excludedProductId ? { not: excludedProductId } : undefined, deletedAt: null, sku },
+            select: { id: true },
         });
     }
 

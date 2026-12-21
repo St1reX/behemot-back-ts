@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { ProductService } from './services/product.service';
+import { ProductUpdateService } from './services/productUpdate.service';
 import { ProductDeletionService } from './services/productDeletion.service';
 import { ProductPreviewService } from './services/productPreview.service';
 import { IdParamsSchema } from '../../shared/schema/commonSchema';
@@ -68,7 +69,7 @@ export class ProductController {
     static async retryBolmaUpdate(req: Request, res: Response<ProductResponse>, next: NextFunction) {
         try {
             const { id } = IdParamsSchema.parse(req.params);
-            res.json(await ProductService.retryBolmaUpdate(id, req.user!.id));
+            res.json(await ProductUpdateService.retryBolmaUpdate(id, req.user!.id));
         } catch (error) {
             next(error);
         }
@@ -78,7 +79,7 @@ export class ProductController {
         try {
             const { id, listingId } = ProductListingParamsSchema.parse(req.params);
             const input = RetryProductListingSchema.parse(req.body);
-            res.json(await ProductService.retryListingDraft(id, listingId, input, req.user?.id));
+            res.json(await ProductUpdateService.retryListingDraft(id, listingId, input, req.user?.id));
         } catch (error) {
             next(error);
         }
@@ -135,7 +136,7 @@ export class ProductController {
         try {
             const { id, listingId } = ProductListingParamsSchema.parse(req.params);
             const input = RetryProductListingUpdateSchema.parse(req.body ?? {});
-            res.status(200).json(await ProductService.retryListingUpdate(id, listingId, req.user!.id, input));
+            res.status(200).json(await ProductUpdateService.retryListingUpdate(id, listingId, req.user!.id, input));
         } catch (error) {
             next(error);
         }
@@ -148,7 +149,7 @@ export class ProductController {
             const { id: productId } = IdParamsSchema.parse(req.params);
             const { listingChanges, listingCreation, bolmaPublication, ...validatedData } = UpdateProductRequestSchema.parse(req.body);
             const canEditOffers = req.user!.role.privileges.some(({ name }) => name === `${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`);
-            const result = await ProductService.updateProduct(productId, validatedData, uploadedFiles, {
+            const result = await ProductUpdateService.updateProduct(productId, validatedData, uploadedFiles, {
                 listingChanges, listingCreation, bolmaPublication, userId: canEditOffers ? req.user!.id : undefined,
             });
 
@@ -165,7 +166,7 @@ export class ProductController {
             const { id: productId } = IdParamsSchema.parse(req.params);
             const validatedData = UpdateProductDetailsSchema.parse(req.body);
             const canEditOffers = req.user!.role.privileges.some(({ name }) => name === `${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`);
-            const result = await ProductService.updateProductDetails(productId, validatedData, canEditOffers ? req.user!.id : undefined);
+            const result = await ProductUpdateService.updateProductDetails(productId, validatedData, canEditOffers ? req.user!.id : undefined);
             res.status(200).json(result);
         } catch (error) {
             next(error);

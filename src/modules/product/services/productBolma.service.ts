@@ -14,10 +14,10 @@ import type { ProductRecord } from '../types/product.types';
 
 export class ProductBolmaService {
     static validateFitments(
-        added: NonNullable<CreateProductDTO['productFitments']>, publication?: BolmaPublicationDTO, existing?: ProductResponse,
+        added: NonNullable<CreateProductDTO['productFitments']>, publication?: BolmaPublicationDTO, existing?: ProductRecord,
     ) {
         if (!publication && !(added.length && existing?.bolmaListings.length)) return;
-        const linked = new Set(existing?.bolmaListings.flatMap(({ fitmentIds }) => fitmentIds));
+        const linked = new Set(existing?.bolmaListings.flatMap(({ fitments }) => fitments.map(({ productFitmentId }) => productFitmentId)));
         const missing = existing?.productFitments.filter(({ id }) => !linked.has(id)).map(({ carModel, carGeneration }) => ({
             carModelId: carModel?.id, carGenerationId: carGeneration?.id ?? null,
         })) ?? [];
