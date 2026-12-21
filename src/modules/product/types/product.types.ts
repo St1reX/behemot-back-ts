@@ -3,6 +3,10 @@ import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrati
 import type { ListingUpdateConfirmation } from '../../marketplaceIntegrations/offers/types/offers.types';
 import type { EmagListingTranslations } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 import type { PendingListingUpdate, UpdateProductDTO } from '../schemas/product.schema';
+import type { ProductRepository } from '../repositories/productRepository';
+
+export type ProductRecord = NonNullable<Awaited<ReturnType<typeof ProductRepository.findById>>>;
+export type ConfirmedListing = Pick<ProductRecord['externalListings'][number], 'id' | 'externalId' | 'publicationStatus'>;
 
 export interface ProductDraftIntegration {
     id: string;

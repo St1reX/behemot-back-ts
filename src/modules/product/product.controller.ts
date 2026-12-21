@@ -1,5 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
-import { ProductService } from './product.service';
+import { ProductService } from './services/product.service';
+import { ProductDeletionService } from './services/productDeletion.service';
+import { ProductPreviewService } from './services/productPreview.service';
 import { IdParamsSchema } from '../../shared/schema/commonSchema';
 import { BolmaService } from '../bolma/bolma.service';
 import { BolmaCategoryQuerySchema } from '../bolma/schemas/bolma.schema';
@@ -85,7 +87,7 @@ export class ProductController {
     static async previewProductListing(req: Request, res: Response<ProductListingTemplatePreviewResponse>, next: NextFunction) {
         try {
             const data = PreviewProductListingSchema.parse(req.body);
-            const result = await ProductService.previewProductListing(data);
+            const result = await ProductPreviewService.previewProductListing(data);
             res.status(200).json(result);
         } catch (error) {
             next(error);
@@ -95,7 +97,7 @@ export class ProductController {
     static async prepareEmagTranslations(req: Request, res: Response<EmagListingTranslations>, next: NextFunction) {
         try {
             const data = PreviewProductListingSchema.parse(req.body);
-            const translations = await ProductService.prepareEmagTranslations(data);
+            const translations = await ProductPreviewService.prepareEmagTranslations(data);
             res.status(200).json(translations);
         } catch (error) {
             next(error);
@@ -179,7 +181,7 @@ export class ProductController {
             const { id: productId } = IdParamsSchema.parse(req.params);
 
             const canDeleteExternalListings = req.user?.role.privileges.some(({ name }) => name === `${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`) ?? false;
-            const result = await ProductService.deleteProduct(productId, canDeleteExternalListings);
+            const result = await ProductDeletionService.deleteProduct(productId, canDeleteExternalListings);
 
             res.status(200).json(result);
         } catch (error) {

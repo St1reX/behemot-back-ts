@@ -1,38 +1,29 @@
 import { randomUUID } from 'node:crypto';
-import type { UploadedFile } from '../../types/upload.types';
+import type { UploadedFile } from '../../../types/upload.types';
 import { OperationStatus } from '@prisma/client';
-import { AppError, ErrorNames } from '../../errors/errorHandler';
-import { appWinston } from '../../config/logger/appWinston';
-import { createAuditLog, createAuditLogs } from '../../infrastructure/audit/auditLogger';
-import { translateWithLibreTranslate } from '../../infrastructure/libretranslate/libreTranslate.adapter';
-import { ACTIONS } from '../../shared/constants/actions';
-import { ENTITIES } from '../../shared/constants/entities';
-import { BolmaService } from '../bolma/bolma.service';
-import type { BolmaProductListing } from '../bolma/types/bolma.product.types';
-import { withBolmaCatalogLock } from '../bolma/bolma.lock';
-import { BolmaProductUpdateSchema, type BolmaProductUpdate, type BolmaPublicationDTO } from '../bolma/schemas/bolma.schema';
-import { CarGenerationRepository } from '../carGeneration/repositories/carGenerationRepository';
-import { CarModelRepository } from '../carModel/repositories/carModelRepository';
-import { MarketplaceOffersService } from '../marketplaceIntegrations/offers/offers.service';
-import { marketplaceListingSnapshot } from '../marketplaceIntegrations/offers/mappers/marketplaceListingSnapshot';
-import { listingContentChanges, mergeListingUpdate } from '../marketplaceIntegrations/offerSync/services/managedListingState';
-import { compareManagedListing } from '../marketplaceIntegrations/offerSync/services/nightlyListingChanges';
-import { MarketplaceAccountsService } from '../marketplaceIntegrations/accounts/accounts.service';
-import type { EmagListingTranslations } from '../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
-import type { MarketplaceListingDraftSettings } from '../marketplaceIntegrations/offers/types/offers.request.types';
-import type { MarketplaceListingDeletion, MarketplaceListingDeletionResult } from '../marketplaceIntegrations/offers/types/offers.types';
-import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../marketplaceIntegrations/providers/marketplaceConnection';
-import { productListingPlaceholders } from '../productListingTemplate/constants/productListingPlaceholders';
-import { mapProductListingContent } from '../productListingTemplate/mappers/productListingContentMapper';
-import type { ProductListingTemplatePreviewResponse } from '../productListingTemplate/types/productListingTemplate.types';
-import { mapProductResponse } from './mappers/productMapper';
-import { ProductRepository } from './repositories/productRepository';
-import { CreateProductDTO, PreviewProductListingDTO, ProductListingCreationDTO, ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema, type ProductListingChanges, type ProductListingEdit, RetryProductListingDTO, RetryProductListingUpdateDTO, UpdateProductDetailsDTO, UpdateProductDTO } from './schemas/product.schema';
-import { enqueueProductListingDrafts, enqueueProductListingUpdates, getInitialProductListingDraftJobData, getProductListingDraftJobState } from './jobs/productListing.queue';
-import type { DeleteProductResponse, ProductResponse, ProductListingDraftJobData, ProductListingSyncJobData, ProductListingUpdate, ProductUpdateOptions } from './types/product.types';
-import { storeProductImages } from './uploads/product.upload';
-
-type DraftProduct = NonNullable<Awaited<ReturnType<typeof ProductRepository.findById>>>;
+import { AppError, ErrorNames } from '../../../errors/errorHandler';
+import { appWinston } from '../../../config/logger/appWinston';
+import { createAuditLog } from '../../../infrastructure/audit/auditLogger';
+import { translateWithLibreTranslate } from '../../../infrastructure/libretranslate/libreTranslate.adapter';
+import { ACTIONS } from '../../../shared/constants/actions';
+import { ENTITIES } from '../../../shared/constants/entities';
+import { BolmaService } from '../../bolma/bolma.service';
+import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
+import { withBolmaCatalogLock } from '../../bolma/bolma.lock';
+import { BolmaProductUpdateSchema, type BolmaProductUpdate, type BolmaPublicationDTO } from '../../bolma/schemas/bolma.schema';
+import { MarketplaceOffersService } from '../../marketplaceIntegrations/offers/offers.service';
+import { marketplaceListingSnapshot } from '../../marketplaceIntegrations/offers/mappers/marketplaceListingSnapshot';
+import { listingContentChanges, mergeListingUpdate } from '../../marketplaceIntegrations/offerSync/services/managedListingState';
+import { compareManagedListing } from '../../marketplaceIntegrations/offerSync/services/nightlyListingChanges';
+import { MarketplaceAccountsService } from '../../marketplaceIntegrations/accounts/accounts.service';
+import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
+import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../marketplaceIntegrations/providers/marketplaceConnection';
+import { mapProductResponse } from '../mappers/productMapper';
+import { ProductRepository } from '../repositories/productRepository';
+import { CreateProductDTO, ProductListingCreationDTO, ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema, type ProductListingChanges, type ProductListingEdit, RetryProductListingDTO, RetryProductListingUpdateDTO, UpdateProductDetailsDTO, UpdateProductDTO } from '../schemas/product.schema';
+import { enqueueProductListingDrafts, enqueueProductListingUpdates, getInitialProductListingDraftJobData, getProductListingDraftJobState } from '../jobs/productListing.queue';
+import type { ProductRecord, ProductResponse, ProductListingDraftJobData, ProductListingSyncJobData, ProductListingUpdate, ProductUpdateOptions } from '../types/product.types';
+import { storeProductImages } from '../uploads/product.upload';
 
 export class ProductService {
     static async getProducts(): Promise<ProductResponse[]> {
@@ -41,7 +32,7 @@ export class ProductService {
         return products.map((product) => mapProductResponse(product));
     }
 
-    private static async getProductRecord(productId: string) {
+    static async getProductRecord(productId: string) {
         const product = await ProductRepository.findById(productId);
         if (!product) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono produktu.');
         return product;
@@ -132,7 +123,7 @@ export class ProductService {
     }
 
     static async verifyListingDraft(
-        product: DraftProduct, listing: DraftProduct['externalListings'][number], externalId: string,
+        product: ProductRecord, listing: ProductRecord['externalListings'][number], externalId: string,
         { integration, adapter }: Awaited<ReturnType<typeof loadOffersIntegration>>,
     ) {
         const context = buildMarketplaceConnectionContext(integration);
@@ -207,51 +198,6 @@ export class ProductService {
             await ProductRepository.failListingDrafts(drafts, 'Nie udało się dodać szkicu do kolejki.');
             return false;
         }
-    }
-
-    static async previewProductListing(product: PreviewProductListingDTO): Promise<ProductListingTemplatePreviewResponse> {
-        const [listingTemplate, department, producer, model, generation] = await Promise.all([
-            ProductRepository.findActiveListingTemplate(product.listingTemplateId, product.departmentId),
-            ProductRepository.findActiveDepartment(product.departmentId),
-            ProductRepository.findActiveProducer(product.producerId),
-            CarModelRepository.findById(product.carModelId),
-            product.carGenerationId ? CarGenerationRepository.findById(product.carGenerationId) : null,
-        ]);
-        if (!listingTemplate || !department || !producer) {
-            throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Sprawdź, czy dział, producent i szablon ogłoszenia są nadal dostępne.');
-        }
-        if (!model || (product.carGenerationId && generation?.carModel.id !== model.id)) {
-            throw new AppError(ErrorNames.BAD_REQUEST, 400, 'Sprawdź wybrany model i roczniki pojazdu.');
-        }
-
-        const { title, summary, description, listingContentError } = mapProductListingContent({
-            ...product,
-            listingTemplate,
-            department,
-            producer,
-            productFitments: [{ isPrimary: true, carBrand: model.carBrand, carModel: model, carGeneration: generation }],
-        });
-        if (title === null || summary === null || description === null) {
-            const variable = listingContentError?.match(/{{\s*([^{}]+?)\s*}}/)?.[1];
-            const label = productListingPlaceholders.find(({ name }) => name === variable)?.label;
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, label
-                ? `Wybrany szablon wymaga pola „${label}”. Uzupełnij dane, zmień dopasowanie lub wybierz inny szablon.`
-                : 'Sprawdź pola używane w wybranym szablonie ogłoszenia.');
-        }
-        return { title, summary, description };
-    }
-
-    static async prepareEmagTranslations(product: PreviewProductListingDTO): Promise<EmagListingTranslations> {
-        const { title, description } = await this.previewProductListing(product);
-        const translate = async (target: 'ro' | 'hu' | 'bg') => {
-            const [translatedTitle, translatedDescription] = await Promise.all([
-                translateWithLibreTranslate(title, 'pl', target, 'text'),
-                translateWithLibreTranslate(description, 'pl', target, 'html'),
-            ]);
-            return { title: translatedTitle, description: translatedDescription };
-        };
-        const [RO, HU, BG] = await Promise.all([translate('ro'), translate('hu'), translate('bg')]);
-        return { RO, HU, BG };
     }
 
     private static async prepareDraftIntegrations(
@@ -471,7 +417,7 @@ export class ProductService {
     }
 
     private static async prepareListingUpdates(
-        product: DraftProduct, price: number, changes: ProductListingChanges, userId?: string,
+        product: ProductRecord, price: number, changes: ProductListingChanges, userId?: string,
         { retryFailures, retryPriceId }: { retryFailures?: boolean; retryPriceId?: string } = {},
     ) {
         const managed = !product.isLegacy && product.isManagedByBehemot;
@@ -629,7 +575,7 @@ export class ProductService {
     }
 
     private static async saveProductUpdate(
-        before: DraftProduct,
+        before: ProductRecord,
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
         { userId, bolma, emagTranslations, updates, ...options }: ProductUpdateOptions & {
             userId?: string; bolma?: { publication: BolmaPublicationDTO; product: CreateProductDTO };
@@ -717,148 +663,6 @@ export class ProductService {
         });
 
         return updatedProductResponse;
-    }
-
-    static async deleteProduct(productId: string, canDeleteExternalListings: boolean): Promise<DeleteProductResponse> {
-        const product = await this.getProduct(productId);
-        if (!product.isLegacy && (product.externalListings.length || product.bolmaListings.length || product.deletionStatus) && !canDeleteExternalListings) {
-            throw new AppError(ErrorNames.FORBIDDEN, 403, 'Usunięcie produktów i ofert z katalogów zewnętrznych wymaga uprawnień do edycji integracji.');
-        }
-        if (product.deletionStatus === 'PENDING') throw new AppError(ErrorNames.CONFLICT, 409, 'Usuwanie tego produktu już trwa.');
-        const startedAt = new Date();
-        await ProductRepository.reserveDeletion(productId, product.updatedAt, startedAt);
-        let keepBlocked = product.deletionStatus === 'FAILED';
-        try {
-            const current = await ProductRepository.findById(productId);
-            if (!current) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono produktu.');
-            if (current.isLegacy !== product.isLegacy || (!current.isLegacy && !canDeleteExternalListings
-                && (current.externalListings.length || current.bolmaListings.length))) {
-                throw new AppError(ErrorNames.CONFLICT, 409, 'Powiązania produktu zmieniły się. Odśwież dane.');
-            }
-            const confirmed = current.isLegacy ? null : await this.deleteProductFromIntegrations(current, startedAt, () => {
-                keepBlocked = true;
-            });
-            return await this.deleteProductWithRelations(product, startedAt, confirmed);
-        } catch (error) {
-            const message = error instanceof AppError ? error.message : 'Nie potwierdzono usunięcia produktu. Ponów usuwanie.';
-            await ProductRepository.interruptDeletion(productId, startedAt, keepBlocked ? message : null);
-            throw error;
-        }
-    }
-
-    private static async deleteProductFromIntegrations(existingProduct: DraftProduct, startedAt: Date, markStarted: () => void) {
-        const productId = existingProduct.id;
-        const listings = existingProduct.externalListings;
-        type Listing = (typeof listings)[number];
-        const deletions: { listing: Listing; remove: MarketplaceListingDeletion }[] = [];
-        const confirmedListings: Pick<Listing, 'id' | 'externalId' | 'publicationStatus'>[] = [];
-        let completed = 0;
-        const recordResult = async (listing: Listing, result: MarketplaceListingDeletionResult, executed: boolean) => {
-            const { id, externalId, publicationStatus } = listing;
-            if (result.kind === 'publication') {
-                confirmedListings.push({ id, externalId, publicationStatus: result.publicationStatus });
-                if (!executed && publicationStatus === result.publicationStatus) return;
-            }
-            await ProductRepository.saveListingDeletionResult(startedAt, productId, { id, externalId }, result);
-            completed++;
-            await createAuditLog({
-                entityName: ENTITIES.PRODUCT, entityId: productId, action: ACTIONS.UPDATE, operationStatus: 'SUCCESS',
-                comment: result.kind === 'deleted'
-                    ? `Potwierdzono brak oferty na koncie „${listing.integration.name}” i usunięto jej powiązanie.`
-                    : `Potwierdzono, że oferta na koncie „${listing.integration.name}” nie jest aktywna.`,
-                dataBefore: { listingId: id, externalId, publicationStatus },
-                dataAfter: result.kind === 'deleted' ? null : { listingId: id, externalId, ...result },
-            });
-        };
-        const deletionError = (listing: Listing, error: unknown) => {
-            if (!(error instanceof AppError)) return error;
-            const progress = completed ? ` Zapisano lokalnie wyniki dla ${completed} ofert.` : '';
-            return new AppError(ErrorNames.CONFLICT, 409, `Konto „${listing.integration.name}”. ${error.message}${progress}`);
-        };
-        for (const listing of listings) {
-            try {
-                const draft = !listing.externalId && listing.syncStatus === 'FAILED'
-                    ? ProductListingDraftSnapshotSchema.safeParse(listing.marketplaceSnapshot).data?.draftCreation : undefined;
-                if (draft && !draft.submissionStarted) {
-                    deletions.push({ listing, remove: { kind: 'deleted' } });
-                    continue;
-                }
-                await ProductRepository.renewDeletion(productId, startedAt);
-                const { integration, adapter } = await loadOffersIntegration(listing.integrationId, listing.channel);
-                if (!adapter.prepareListingDeletion) {
-                    throw new AppError(ErrorNames.CONFLICT, 409, 'Trwałe usuwanie ofert tej integracji jest niedostępne.');
-                }
-                const deletion = await adapter.prepareListingDeletion(buildMarketplaceConnectionContext(integration), {
-                    id: listing.id, externalId: listing.externalId, sku: draft?.submittedSku ?? existingProduct.sku,
-                });
-                deletions.push({ listing, remove: deletion });
-            } catch (error) {
-                throw deletionError(listing, error);
-            }
-        }
-
-        for (const { listing, remove } of deletions) {
-            try {
-                await ProductRepository.renewDeletion(productId, startedAt);
-                if (typeof remove === 'function' || remove.kind === 'deleted') markStarted();
-                if (typeof remove === 'function') await recordResult(listing, await remove(), true);
-                else await recordResult(listing, remove, false);
-            } catch (error) {
-                throw deletionError(listing, error);
-            }
-        }
-
-        if (existingProduct.bolmaListings.length) {
-            const ids = existingProduct.bolmaListings.map(({ externalId }) => externalId);
-            await withBolmaCatalogLock(() => false, async (_token, ensureActive) => {
-                await ensureActive();
-                await ProductRepository.renewDeletion(productId, startedAt);
-                markStarted();
-                await BolmaService.deleteProducts(ids, existingProduct.sku);
-            });
-            await createAuditLog({
-                entityName: ENTITIES.PRODUCT, entityId: productId, action: ACTIONS.UPDATE, operationStatus: OperationStatus.SUCCESS,
-                comment: 'Usunięto wpisy z katalogu Bolmy.', dataBefore: { externalIds: ids }, dataAfter: null,
-            });
-        }
-        return confirmedListings;
-    }
-
-    private static async deleteProductWithRelations(
-        existingProduct: ProductResponse, startedAt: Date,
-        confirmedListings: Pick<ProductResponse['externalListings'][number], 'id' | 'externalId' | 'publicationStatus'>[] | null,
-    ): Promise<DeleteProductResponse> {
-        const productId = existingProduct.id;
-        const { fitments, crossReferences } = await ProductRepository.softDeleteWithRelations(startedAt, productId, new Date(), confirmedListings);
-
-        const relatedRecords = [
-            [ENTITIES.PRODUCT_FITMENT, fitments],
-            [ENTITIES.PRODUCT_CROSS_REFERENCE, crossReferences],
-        ] as const;
-
-        await createAuditLogs([
-            ...relatedRecords.flatMap(([entityName, records]) => records.map((record) => ({
-                entityName,
-                entityId: record.id,
-                action: ACTIONS.DELETE,
-                operationStatus: OperationStatus.SUCCESS,
-                comment: `Usunięto wraz z produktem ${existingProduct.sku} (${productId}).`,
-                dataBefore: record,
-                dataAfter: null,
-            }))),
-            {
-                entityName: ENTITIES.PRODUCT,
-                entityId: productId,
-                action: ACTIONS.DELETE,
-                operationStatus: OperationStatus.SUCCESS,
-                dataBefore: existingProduct,
-                dataAfter: null,
-            },
-        ]);
-
-        return {
-            message: 'Usunięto produkt.',
-        };
     }
 
     private static async ensureProductRelationsExist(
