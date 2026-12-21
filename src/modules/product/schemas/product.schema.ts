@@ -145,7 +145,10 @@ const listingChanges = z.array(z.object({
 export type ProductListingChanges = z.infer<typeof listingChanges>;
 export const UpdateProductRequestSchema = z.preprocess(parseProductBody, UpdateProductSchema.extend({
     listingChanges: listingChanges.optional(),
+    listingCreation: ProductListingCreationSchema.omit({ includePhotosInDescription: true }).optional(),
+    bolmaPublication: BolmaPublicationSchema.optional(),
 }));
+export type ProductListingEdit = Pick<z.infer<typeof UpdateProductRequestSchema>, 'listingChanges' | 'listingCreation' | 'bolmaPublication'>;
 
 export const ProductListingUpdateSnapshotSchema = z.object({
     pendingUpdate: z.object({ input: MarketplaceListingUpdateSchema, contentVersion: z.number().int(), verifyDraft: z.boolean().optional() }),

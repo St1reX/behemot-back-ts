@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { Prisma, type ListingPublicationStatus, type MarketplaceIntegrationChannel } from '@prisma/client';
+import { Prisma, type ListingPublicationStatus } from '@prisma/client';
 import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
 import type { MarketplaceListingDeletionResult, MarketplaceListingDraftResult } from '../../marketplaceIntegrations/offers/types/offers.types';
 import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
 import type { BolmaProductUpdate } from '../../bolma/schemas/bolma.schema';
-import type { ProductUpdateOptions } from '../types/product.types';
+import type { ProductDraftIntegration, ProductUpdateOptions } from '../types/product.types';
 import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { validateProductFitments } from '../../productFitment/validateProductFitments';
@@ -204,7 +204,7 @@ export class ProductRepository {
 
     static create(
         productData: CreateProductDTO,
-        integrations: { id: string; channel: MarketplaceIntegrationChannel; settings: MarketplaceListingDraftSettings }[] = [],
+        integrations: ProductDraftIntegration[] = [],
         bolmaListings: BolmaProductListing[] = [],
     ) {
         return prisma.$transaction(async (tx) => {
@@ -219,42 +219,49 @@ export class ProductRepository {
                 },
                 select: productSelect,
             });
-            if (bolmaListings.length) {
-                const listings = bolmaListings.map(({ externalId, categoryId, carModelId, carGenerationId }) => {
-                    const fitment = product.productFitments.find(({ carModel, carGeneration }) =>
-                        carModel?.id === carModelId && (carGeneration?.id ?? null) === carGenerationId);
-                    if (!fitment) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie znaleziono dopasowania produktu dla wpisu Bolmy.');
-                    return { id: randomUUID(), productId: product.id, externalId, categoryId, productFitmentId: fitment.id };
-                });
-                await tx.productBolmaListing.createMany({
-                    data: listings.map(({ productFitmentId: _, ...listing }) => listing),
-                });
-                await tx.productBolmaListingFitment.createMany({
-                    data: listings.map(({ id, productFitmentId }) => ({ bolmaListingId: id, productFitmentId })),
-                });
-            }
-            const drafts = product.productFitments.flatMap((fitment) => integrations.map(({ id, channel, settings }) => ({
-                id: randomUUID(), productId: product.id, integrationId: id, channel, productFitmentId: fitment.id, settings,
-            })));
-            if (!drafts.length && !bolmaListings.length) return { product, drafts };
-            if (drafts.length) {
-                await tx.productExternalListing.createMany({
-                    data: drafts.map(({ productFitmentId: _fitmentId, settings, ...draft }) => ({
-                        ...draft, syncStatus: 'PENDING',
-                        marketplaceSnapshot: { draftCreation: { attemptId: draft.id, settings, submissionStarted: false } },
-                    })),
-                });
-                await tx.productExternalListingFitment.createMany({
-                    data: drafts.map(({ id, productFitmentId }) => ({ externalListingId: id, productFitmentId })),
-                });
-            }
-            return { product: await tx.product.findUniqueOrThrow({ where: { id: product.id }, select: productSelect }), drafts };
+            return this.reserveListings(tx, product, product.productFitments, integrations, bolmaListings);
         });
     }
 
-    static findDraftIntegrations(ids: string[]) {
+    private static async reserveListings(
+        tx: Prisma.TransactionClient, product: Prisma.ProductGetPayload<{ select: typeof productSelect }>,
+        draftFitments: { id: string }[], integrations: ProductDraftIntegration[], bolmaListings: BolmaProductListing[],
+    ) {
+        if (bolmaListings.length) {
+            const listings = bolmaListings.map(({ externalId, categoryId, carModelId, carGenerationId }) => {
+                const fitment = product.productFitments.find(({ carModel, carGeneration }) =>
+                    carModel?.id === carModelId && (carGeneration?.id ?? null) === carGenerationId);
+                if (!fitment) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie znaleziono dopasowania produktu dla wpisu Bolmy.');
+                return { id: randomUUID(), productId: product.id, externalId, categoryId, productFitmentId: fitment.id };
+            });
+            await tx.productBolmaListing.createMany({
+                data: listings.map(({ productFitmentId: _, ...listing }) => listing),
+            });
+            await tx.productBolmaListingFitment.createMany({
+                data: listings.map(({ id, productFitmentId }) => ({ bolmaListingId: id, productFitmentId })),
+            });
+        }
+        const drafts = draftFitments.flatMap((fitment) => integrations.map(({ id, channel, settings }) => ({
+            id: randomUUID(), productId: product.id, integrationId: id, channel, productFitmentId: fitment.id, settings,
+        })));
+        if (!drafts.length && !bolmaListings.length) return { product, drafts };
+        if (drafts.length) {
+            await tx.productExternalListing.createMany({
+                data: drafts.map(({ productFitmentId: _fitmentId, settings, ...draft }) => ({
+                    ...draft, syncStatus: 'PENDING',
+                    marketplaceSnapshot: { draftCreation: { attemptId: draft.id, settings, submissionStarted: false } },
+                })),
+            });
+            await tx.productExternalListingFitment.createMany({
+                data: drafts.map(({ id, productFitmentId }) => ({ externalListingId: id, productFitmentId })),
+            });
+        }
+        return { product: await tx.product.findUniqueOrThrow({ where: { id: product.id }, select: productSelect }), drafts };
+    }
+
+    static findDraftIntegrations(ids?: string[]) {
         return prisma.marketplaceIntegration.findMany({
-            where: { id: { in: ids }, deletedAt: null, isEnabled: true, channel: { in: ['ALLEGRO', 'ERLI', 'EMAG'] } },
+            where: { id: ids ? { in: ids } : undefined, deletedAt: null, isEnabled: true, channel: { in: ['ALLEGRO', 'ERLI', 'EMAG'] } },
             select: { id: true, channel: true, name: true, publicationDefaults: true },
         });
     }
@@ -367,7 +374,8 @@ export class ProductRepository {
         productId: string,
         contentVersion: number,
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
-        { productFitments, updates = [], conflictId, bolmaUpdate }: ProductUpdateOptions & { bolmaUpdate?: BolmaProductUpdate },
+        { productFitments, updates = [], conflictId, bolmaUpdate, integrations = [], bolmaListings = [] }:
+            ProductUpdateOptions & { bolmaUpdate?: BolmaProductUpdate; bolmaListings?: BolmaProductListing[] },
     ) {
         return prisma.$transaction(async (tx) => {
             const [current] = await tx.$queryRaw<{ contentVersion: number; managed: boolean }[]>`
@@ -387,6 +395,7 @@ export class ProductRepository {
                     throw new AppError(ErrorNames.CONFLICT, 409, 'Stan synchronizacji ofert zmienił się. Odśwież produkt.');
                 }
             }
+            const addedFitments: { id: string }[] = [];
             if (productFitments !== undefined) {
                 const fitments = await validateProductFitments(tx, productFitments);
                 const existing = await tx.productFitment.findMany({
@@ -423,13 +432,14 @@ export class ProductRepository {
                 await tx.productFitment.updateMany({ where: { productId, deletedAt: null }, data: { deletedAt: new Date() } });
                 for (const { id, ...fitment } of fitments) {
                     if (id) await tx.productFitment.update({ where: { id }, data: { ...fitment, deletedAt: null } });
-                    else await tx.productFitment.create({ data: { ...fitment, productId } });
+                    else addedFitments.push(await tx.productFitment.create({ data: { ...fitment, productId }, select: { id: true } }));
                 }
             }
             const product = await tx.product.update({
                 where: { id: productId, deletedAt: null },
                 data: {
                     ...data, contentVersion: { increment: 1 },
+                    ...(bolmaListings.length > 0 && { bolmaSyncStatus: 'SYNCED' }),
                     ...(bolmaUpdate && { bolmaSyncStatus: 'PENDING', bolmaPendingUpdate: bolmaUpdate, bolmaLastError: null }),
                 },
                 select: productSelect,
@@ -443,8 +453,10 @@ export class ProductRepository {
                         AND "syncStatus" <> 'PENDING'`;
                 if (!count) throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta jest niedostępna lub trwa jej synchronizacja.');
             }
-            if (!updates.length) return product;
-            return tx.product.findUniqueOrThrow({ where: { id: productId }, select: productSelect });
+            if (updates.length && !integrations.length && !bolmaListings.length) {
+                return { product: await tx.product.findUniqueOrThrow({ where: { id: productId }, select: productSelect }), drafts: [] };
+            }
+            return this.reserveListings(tx, product, addedFitments, integrations, bolmaListings);
         });
     }
 

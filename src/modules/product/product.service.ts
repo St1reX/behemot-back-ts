@@ -7,6 +7,7 @@ import { translateWithLibreTranslate } from '../../infrastructure/libretranslate
 import { ACTIONS } from '../../shared/constants/actions';
 import { ENTITIES } from '../../shared/constants/entities';
 import { BolmaService } from '../bolma/bolma.service';
+import type { BolmaProductListing } from '../bolma/types/bolma.product.types';
 import { withBolmaCatalogLock } from '../bolma/bolma.lock';
 import { BolmaProductUpdateSchema, type BolmaProductUpdate, type BolmaPublicationDTO } from '../bolma/schemas/bolma.schema';
 import { CarGenerationRepository } from '../carGeneration/repositories/carGenerationRepository';
@@ -24,7 +25,7 @@ import { mapProductListingContent } from '../productListingTemplate/mappers/prod
 import type { ProductListingTemplatePreviewResponse } from '../productListingTemplate/types/productListingTemplate.types';
 import { mapProductResponse } from './mappers/productMapper';
 import { ProductRepository } from './repositories/productRepository';
-import { CreateProductDTO, PreviewProductListingDTO, ProductListingCreationDTO, ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema, type ProductListingChanges, RetryProductListingDTO, RetryProductListingUpdateDTO, UpdateProductDetailsDTO, UpdateProductDTO } from './schemas/product.schema';
+import { CreateProductDTO, PreviewProductListingDTO, ProductListingCreationDTO, ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema, type ProductListingChanges, type ProductListingEdit, RetryProductListingDTO, RetryProductListingUpdateDTO, UpdateProductDetailsDTO, UpdateProductDTO } from './schemas/product.schema';
 import { enqueueProductListingDrafts, enqueueProductListingUpdates, getInitialProductListingDraftJobData, getProductListingDraftJobState } from './jobs/productListing.queue';
 import type { DeleteProductResponse, ProductResponse, ProductListingDraftJobData, ProductListingSyncJobData, ProductUpdateOptions } from './types/product.types';
 import { storeProductImages } from './uploads/product.upload';
@@ -253,45 +254,73 @@ export class ProductService {
         return { RO, HU, BG };
     }
 
+    private static async prepareDraftIntegrations(
+        fitments: NonNullable<CreateProductDTO['productFitments']>, creation?: ProductListingCreationDTO, allAccounts = false,
+    ) {
+        const settings = new Map(creation?.integrations.map((integration) => [integration.integrationId, integration]));
+        const emagTranslations = creation?.emagTranslations;
+        const integrations = await ProductRepository.findDraftIntegrations(allAccounts ? undefined : [...settings.keys()]);
+        if (integrations.length !== settings.size) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Lista aktywnych kont zmieniła się. Odśwież formularz i sprawdź ustawienia szkiców.');
+        }
+        if ((allAccounts || emagTranslations) && integrations.some(({ channel }) => channel === 'EMAG')
+            && (!emagTranslations || emagTranslations.length !== fitments.length
+                || !fitments.every((fitment) => emagTranslations.some(({ carModelId, carGenerationId }) =>
+                    carModelId === fitment.carModelId && carGenerationId === fitment.carGenerationId,
+                )))) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przygotuj tłumaczenia eMAG dla wszystkich dopasowań produktu.');
+        }
+        return integrations.map((integration) => {
+            const listingSettings = settings.get(integration.id);
+            if (!listingSettings) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Podaj ustawienia dla wszystkich wybranych kont.');
+            this.validateListingDraftSettings(integration, listingSettings);
+            return { ...integration, settings: listingSettings };
+        });
+    }
+
+    private static async enqueueNewDrafts(
+        { product, drafts }: Awaited<ReturnType<typeof ProductRepository.create>>,
+        userId?: string, emagTranslations?: ProductListingCreationDTO['emagTranslations'],
+    ) {
+        return this.enqueueReservedListingDrafts(drafts.map(({ id, productId, productFitmentId, settings: listingSettings, channel }) => {
+            const fitment = product.productFitments.find(({ id }) => id === productFitmentId);
+            const translations = channel === 'EMAG' && fitment ? emagTranslations?.find(({ carModelId, carGenerationId }) =>
+                carModelId === fitment.carModel?.id && carGenerationId === (fitment.carGeneration?.id ?? null),
+            )?.translations : undefined;
+            return {
+                listingId: id, productId, fitmentId: productFitmentId, requestedByUserId: userId,
+                settings: listingSettings,
+                emagTranslations: translations,
+            };
+        }));
+    }
+
+    private static validateBolmaFitments(
+        required: { carModelId?: string | null; carGenerationId: string | null }[], publication?: BolmaPublicationDTO,
+    ) {
+        if (!publication || publication.fitments.length !== required.length
+            || !required.every((item) => publication.fitments.some(({ carModelId, carGenerationId }) =>
+                carModelId === item.carModelId && carGenerationId === item.carGenerationId))) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przypisz osobną kategorię Bolmy do każdego dopasowania bez wpisu.');
+        }
+    }
+
     static async createProduct(
         productData: CreateProductDTO, files: UploadedFile[] = [], listingCreation?: ProductListingCreationDTO,
         actor?: { userId?: string; canCreateDrafts: boolean },
         bolmaPublication?: BolmaPublicationDTO,
     ): Promise<ProductResponse> {
-        const settings = new Map(listingCreation?.integrations.map((integration) => [integration.integrationId, integration]));
-        const emagTranslations = listingCreation?.emagTranslations;
         if (listingCreation && !actor?.canCreateDrafts) {
             throw new AppError(ErrorNames.FORBIDDEN, 403, 'Nie masz uprawnień do tworzenia ofert w integracjach.');
         }
         if (bolmaPublication && !actor?.canCreateDrafts) {
             throw new AppError(ErrorNames.FORBIDDEN, 403, 'Nie masz uprawnień do dodawania produktów do Bolmy.');
         }
-        if (bolmaPublication && (bolmaPublication.fitments.length !== productData.productFitments?.length
-            || !productData.productFitments.every((fitment) => bolmaPublication.fitments.some(({ carModelId, carGenerationId }) =>
-                carModelId === fitment.carModelId && carGenerationId === fitment.carGenerationId,
-            )))) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przypisz osobną kategorię Bolmy do każdego dopasowania produktu.');
-        }
+        if (bolmaPublication) this.validateBolmaFitments(productData.productFitments ?? [], bolmaPublication);
         if (listingCreation && (!productData.productFitments?.length || productData.quantity === undefined || productData.price <= 0)) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Do utworzenia szkiców podaj dopasowanie, stan magazynowy i dodatnią cenę.');
         }
-        const integrations = settings.size ? await ProductRepository.findDraftIntegrations([...settings.keys()]) : [];
-        if (integrations.length !== settings.size) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Co najmniej jedna wybrana integracja została wyłączona lub nie obsługuje tworzenia ofert.');
-        }
-        if (emagTranslations && integrations.some(({ channel }) => channel === 'EMAG')
-            && (emagTranslations.length !== productData.productFitments?.length
-                || !productData.productFitments.every((fitment) => emagTranslations.some(({ carModelId, carGenerationId }) =>
-                    carModelId === fitment.carModelId && carGenerationId === fitment.carGenerationId,
-                )))) {
-            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Przygotuj tłumaczenia eMAG dla wszystkich dopasowań produktu.');
-        }
-        const draftIntegrations = integrations.map((integration) => {
-            const listingSettings = settings.get(integration.id);
-            if (!listingSettings) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Podaj ustawienia dla wszystkich wybranych kont.');
-            this.validateListingDraftSettings(integration, listingSettings);
-            return { ...integration, settings: listingSettings };
-        });
+        const draftIntegrations = listingCreation ? await this.prepareDraftIntegrations(productData.productFitments ?? [], listingCreation) : [];
         await this.ensureProductRelationsExist(productData);
         await this.ensureProductDataIsAvailable(productData);
 
@@ -302,23 +331,13 @@ export class ProductService {
             imagesUrls: [...productData.imagesUrls, ...uploaded.imagesUrls],
             descriptionImagesUrls: [...productData.descriptionImagesUrls, ...uploaded.descriptionImagesUrls],
         };
-        const { product: createdProduct, drafts } = bolmaPublication
-            ? await this.createProductWithBolma(data, draftIntegrations, bolmaPublication)
-            : await ProductRepository.create(data, draftIntegrations);
+        const save = (listings?: BolmaProductListing[]) => ProductRepository.create(data, draftIntegrations, listings);
+        const result = bolmaPublication ? await this.withBolmaPublication(data, bolmaPublication, [], save) : await save();
+        const { product: createdProduct, drafts } = result;
         let createdProductResponse = mapProductResponse(createdProduct);
-        if (listingCreation && drafts.length) {
+        if (drafts.length) {
             try {
-                const queued = await this.enqueueReservedListingDrafts(drafts.map(({ id, productId, productFitmentId, settings: listingSettings, channel }) => {
-                    const fitment = createdProduct.productFitments.find(({ id }) => id === productFitmentId);
-                    const translations = channel === 'EMAG' && fitment ? emagTranslations?.find(({ carModelId, carGenerationId }) =>
-                        carModelId === fitment.carModel?.id && carGenerationId === (fitment.carGeneration?.id ?? null),
-                    )?.translations : undefined;
-                    return {
-                        listingId: id, productId, fitmentId: productFitmentId, requestedByUserId: actor?.userId,
-                        settings: listingSettings,
-                        emagTranslations: translations,
-                    };
-                }));
+                const queued = await this.enqueueNewDrafts(result, actor?.userId, listingCreation?.emagTranslations);
                 if (!queued) createdProductResponse = await this.getProduct(createdProduct.id);
             } catch (statusError) {
                 appWinston.error(`Nie udało się odczytać statusów szkiców produktu ${createdProduct.id}.`, statusError);
@@ -337,10 +356,9 @@ export class ProductService {
         return createdProductResponse;
     }
 
-    private static async createProductWithBolma(
-        product: CreateProductDTO,
-        integrations: NonNullable<Parameters<typeof ProductRepository.create>[1]>,
-        publication: BolmaPublicationDTO,
+    private static async withBolmaPublication<T>(
+        product: CreateProductDTO, publication: BolmaPublicationDTO, existing: ProductResponse['bolmaListings'],
+        save: (listings: BolmaProductListing[]) => Promise<T>,
     ) {
         return withBolmaCatalogLock(() => false, async (_token, ensureActive) => {
             await ensureActive();
@@ -348,10 +366,10 @@ export class ProductService {
             const bolmaListings = await BolmaService.createProducts(publication, {
                 sku: product.sku, title: product.customName, warehouseLocation: product.warehouseLocation,
                 department: department?.shortcut, grossPrice: product.price, quantity: product.quantity ?? 0,
-            });
+            }, existing);
             try {
                 await ensureActive();
-                return await ProductRepository.create(product, integrations, bolmaListings);
+                return await save(bolmaListings);
             } catch (error) {
                 const ids = bolmaListings.map(({ externalId }) => externalId);
                 try {
@@ -381,12 +399,29 @@ export class ProductService {
         productId: string,
         productData: UpdateProductDTO,
         files: UploadedFile[] = [],
-        listingChanges: ProductListingChanges = [],
-        userId?: string,
+        { listingChanges = [], listingCreation, bolmaPublication, userId }: ProductListingEdit & { userId?: string } = {},
     ): Promise<ProductResponse> {
         const existingProduct = await this.getProduct(productId);
         this.ensureProductEditable(existingProduct);
         const managed = !existingProduct.isLegacy && existingProduct.isManagedByBehemot;
+        const added = managed ? productData.productFitments?.filter(({ id }) => !id) ?? [] : [];
+        if ((added.length || listingCreation || bolmaPublication) && (!managed || !userId)) {
+            throw new AppError(ErrorNames.FORBIDDEN, 403, 'Dodawanie ofert wymaga produktu zarządzanego przez Behemota i uprawnień do integracji.');
+        }
+        if (listingCreation && !added.length) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Szkice można utworzyć tylko dla nowych dopasowań.');
+        }
+        const integrations = added.length ? await this.prepareDraftIntegrations(added, listingCreation, true) : [];
+        if (integrations.length && (existingProduct.quantity === null || productData.price <= 0 || added.some(({ carModelId }) => !carModelId))) {
+            throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Do utworzenia szkiców wymagane są model, stan magazynowy i dodatnia cena.');
+        }
+        if (bolmaPublication || (added.length && existingProduct.bolmaListings.length)) {
+            const linked = new Set(existingProduct.bolmaListings.flatMap(({ fitmentIds }) => fitmentIds));
+            const missing = existingProduct.productFitments.filter(({ id }) => !linked.has(id)).map(({ carModel, carGeneration }) => ({
+                carModelId: carModel?.id, carGenerationId: carGeneration?.id ?? null,
+            }));
+            this.validateBolmaFitments([...missing, ...added], bolmaPublication);
+        }
         if (managed && (productData.sku !== existingProduct.sku || productData.isManagedByBehemot === false)) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Nie można zmienić SKU ani sposobu zarządzania produktem.');
         }
@@ -417,7 +452,10 @@ export class ProductService {
             ...data,
             imagesUrls: [...productData.imagesUrls, ...uploaded.imagesUrls],
             descriptionImagesUrls: [...productData.descriptionImagesUrls, ...uploaded.descriptionImagesUrls],
-        }, { userId, productFitments, updates });
+        }, {
+            userId, productFitments, updates, integrations, emagTranslations: listingCreation?.emagTranslations,
+            bolma: bolmaPublication && { publication: bolmaPublication, product: { ...productData, quantity: existingProduct.quantity ?? 0 } },
+        });
     }
 
     private static async prepareListingUpdates(
@@ -570,7 +608,10 @@ export class ProductService {
     private static async saveProductUpdate(
         existingProduct: ProductResponse,
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
-        { userId, ...options }: ProductUpdateOptions & { userId?: string },
+        { userId, bolma, emagTranslations, ...options }: ProductUpdateOptions & {
+            userId?: string; bolma?: { publication: BolmaPublicationDTO; product: CreateProductDTO };
+            emagTranslations?: ProductListingCreationDTO['emagTranslations'];
+        },
     ): Promise<ProductResponse> {
         let bolmaUpdate: BolmaProductUpdate | undefined;
         if (!existingProduct.isLegacy && existingProduct.isManagedByBehemot && existingProduct.bolmaListings.length) {
@@ -584,7 +625,7 @@ export class ProductService {
                 changes.department = data.departmentId ? (await ProductRepository.findActiveDepartment(data.departmentId))?.shortcut ?? null : null;
             }
             for (const field of ['length', 'weight'] as const) {
-                if (data[field] !== undefined && data[field] !== existingProduct[field]?.toNumber()) changes[field] = data[field];
+                if (data[field] !== undefined && data[field] !== existingProduct[field]?.toNumber()) changes[field] = bolma?.publication[field] ?? data[field];
             }
             if (Object.keys(changes).length) {
                 if (!userId) throw new AppError(ErrorNames.FORBIDDEN, 403, 'Zmiana danych Bolmy wymaga uprawnień do edycji integracji.');
@@ -593,12 +634,17 @@ export class ProductService {
                 bolmaUpdate = parsed.data;
             }
         }
-        const updatedProduct = await ProductRepository.update(existingProduct.id, existingProduct.contentVersion, data, { ...options, bolmaUpdate });
+        const save = (bolmaListings?: BolmaProductListing[]) => ProductRepository.update(
+            existingProduct.id, existingProduct.contentVersion, data, { ...options, bolmaUpdate, bolmaListings },
+        );
+        const result = bolma ? await this.withBolmaPublication(bolma.product, bolma.publication, existingProduct.bolmaListings, save) : await save();
+        const updatedProduct = result.product;
+        if (result.drafts.length) await this.enqueueNewDrafts(result, userId, emagTranslations);
         if (options.updates?.length) {
             await this.enqueueListingUpdates(options.updates.map((update) => ({ ...update, contentVersion: updatedProduct.contentVersion })));
         }
         if (bolmaUpdate) await this.syncBolmaListings(updatedProduct, bolmaUpdate, userId);
-        const updatedProductResponse = options.updates?.length || bolmaUpdate
+        const updatedProductResponse = options.updates?.length || bolmaUpdate || result.drafts.length
             ? await this.getProduct(existingProduct.id) : mapProductResponse(updatedProduct);
 
         await createAuditLog({

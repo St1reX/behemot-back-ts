@@ -133,18 +133,23 @@ export async function createBolmaProducts(
     product: BolmaProductInput & { title: string; department: string },
     vehicles: BolmaProductVehicle[],
     publication: Pick<BolmaPublicationDTO, 'length' | 'weight'>,
+    existing: Pick<BolmaProductListing, 'externalId' | 'categoryId'>[],
 ): Promise<BolmaProductListing[]> {
     const connection = await bolmaDatabasePool.getConnection();
     const listings: BolmaProductListing[] = [];
     let committing = false;
     try {
         await connection.beginTransaction();
-        const [duplicates] = await connection.execute<RowDataPacket[]>({
-            sql: 'SELECT id FROM products WHERE TRIM(nr_kat) = ? LIMIT 1', values: [product.sku], timeout,
+        const [duplicates] = await connection.execute<(RowDataPacket & { id: number; id_kat: string; nr_kat: string })[]>({
+            sql: 'SELECT id, id_kat, nr_kat FROM products WHERE TRIM(nr_kat) = ?', values: [product.sku], timeout,
         });
-        if (duplicates.length) throw new AppError(ErrorNames.CONFLICT, 409, 'Produkt z tym SKU jest już w katalogu Bolmy.');
+        if (!existing.length && duplicates.length) throw new AppError(ErrorNames.CONFLICT, 409, 'Produkt z tym SKU jest już w katalogu Bolmy.');
+        if (duplicates.length !== existing.length || duplicates.some((row) => row.nr_kat !== product.sku
+            || !existing.some(({ externalId, categoryId }) => externalId === String(row.id) && categoryId === row.id_kat))) {
+            throw new AppError(ErrorNames.CONFLICT, 409, 'Wpisy dla tego SKU w Bolmie nie odpowiadają powiązaniom produktu. Sprawdź ID i kategorie.');
+        }
 
-        const categories = new Set<string>();
+        const categories = new Set(existing.map(({ categoryId }) => categoryId));
         for (const vehicle of vehicles) {
             const categoryId = await resolveCategory(connection, vehicle);
             if (categories.has(categoryId)) {

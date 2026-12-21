@@ -12,14 +12,14 @@ const router = Router();
 const canCreateProduct = requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`);
 const canReadProduct = requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.READ}`);
 const canUpdateProduct = requirePrivilege(`${ENTITIES.PRODUCT}:${ACTIONS.UPDATE}`);
-const canPreviewProductListing = requirePrivilege([`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`, `${ENTITIES.PRODUCT}:${ACTIONS.UPDATE}`]);
+const canPrepareProductListing = requirePrivilege([`${ENTITIES.PRODUCT}:${ACTIONS.CREATE}`, `${ENTITIES.PRODUCT}:${ACTIONS.UPDATE}`]);
 const canReadListingTemplates = requirePrivilege(`${ENTITIES.PRODUCT_LISTING_TEMPLATE}:${ACTIONS.READ}`);
 const canUpdateIntegrations = requirePrivilege(`${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`);
 
 router.use(requireAuth);
 
 router.get('/', canReadProduct, ProductController.getProducts);
-router.get('/bolma-categories', canCreateProduct, canUpdateIntegrations, ProductController.getBolmaCategories);
+router.get('/bolma-categories', canPrepareProductListing, canUpdateIntegrations, ProductController.getBolmaCategories);
 router.get(
     '/:id',
     canReadProduct,
@@ -32,13 +32,13 @@ router.post('/:id/listings/:listingId/retry', canReadProduct, canUpdateProduct, 
 router.post('/:id/listings/:listingId/retry-update', canReadProduct, canUpdateProduct, canUpdateIntegrations, ProductController.retryListingUpdate);
 router.post(
     '/preview',
-    canPreviewProductListing,
+    canPrepareProductListing,
     canReadListingTemplates,
     ProductController.previewProductListing,
 );
 router.post(
     '/emag-translations',
-    canCreateProduct,
+    canPrepareProductListing,
     canReadListingTemplates,
     canUpdateIntegrations,
     ProductController.prepareEmagTranslations,

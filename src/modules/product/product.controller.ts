@@ -144,9 +144,11 @@ export class ProductController {
 
         try {
             const { id: productId } = IdParamsSchema.parse(req.params);
-            const { listingChanges, ...validatedData } = UpdateProductRequestSchema.parse(req.body);
+            const { listingChanges, listingCreation, bolmaPublication, ...validatedData } = UpdateProductRequestSchema.parse(req.body);
             const canEditOffers = req.user!.role.privileges.some(({ name }) => name === `${ENTITIES.INTEGRATION}:${ACTIONS.UPDATE}`);
-            const result = await ProductService.updateProduct(productId, validatedData, uploadedFiles, listingChanges, canEditOffers ? req.user!.id : undefined);
+            const result = await ProductService.updateProduct(productId, validatedData, uploadedFiles, {
+                listingChanges, listingCreation, bolmaPublication, userId: canEditOffers ? req.user!.id : undefined,
+            });
 
             res.status(200).json(result);
         } catch (error) {

@@ -4,7 +4,14 @@ import type { ListingUpdateConfirmation } from '../../marketplaceIntegrations/of
 import type { EmagListingTranslations } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
 import type { UpdateProductDTO } from '../schemas/product.schema';
 
+export interface ProductDraftIntegration {
+    id: string;
+    channel: MarketplaceIntegrationChannel;
+    settings: MarketplaceListingDraftSettings;
+}
+
 export interface ProductUpdateOptions {
+    integrations?: ProductDraftIntegration[];
     productFitments?: UpdateProductDTO['productFitments'];
     updates?: Omit<ProductListingSyncJobData, 'contentVersion'>[];
     conflictId?: string;

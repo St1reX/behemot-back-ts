@@ -146,6 +146,11 @@ docs.paths['/product'].post.requestBody = { required: true, content: {
     data: { ...multipart.schema.properties.data, description: 'JSON-encoded ProductCreateInput. Existing image URLs are retained; uploaded files are appended.' },
   } } },
 } };
+docs.schemas.ProductInput.properties.bolmaPublication = docs.schemas.ProductCreateInput.properties.bolmaPublication;
+docs.schemas.ProductInput.properties.listingCreation = {
+  type: 'object', required: ['integrations'],
+  properties: { integrations: listingCreation.properties.integrations, emagTranslations: listingCreation.properties.emagTranslations },
+};
 docs.schemas.ProductInput.properties.listingChanges = {
   type: 'array', description: 'One change per linked offer. Use the channel-specific parameter format of the listing editor.',
   items: object({
@@ -158,6 +163,7 @@ docs.schemas.ProductInput.properties.listingChanges = {
   }),
 };
 docs.paths['/product/{id}'].put.description = 'Managed non-legacy products keep their SKU and stock. With linked listings, price changes require all accounts to support PLN pricing and a template without an embedded price. Changing the price or listing settings requires INTEGRATION:UPDATE. Check syncStatus and lastError on each listing until confirmed.';
+docs.paths['/product/{id}'].put.description += ' New fitments require INTEGRATION:UPDATE and one shared set of draft settings per enabled Allegro, ERLI and eMAG account. Supply eMAG translations for new fitments only. Bolma can be enabled on edit. Include every unlinked fitment in bolmaPublication when enabling Bolma or adding fitments to a product already in Bolma.';
 docs.paths['/product/{id}'].put.requestBody.content['multipart/form-data'] = multipart;
 docs.paths['/product/{id}/listing-errors'] = {
   get: {
@@ -246,7 +252,7 @@ docs.paths['/product/bolma-categories'] = {
     tags: ['Products'],
     security: [{ cookieAuth: [] }],
     summary: 'List Bolma categories and match the main vehicle',
-    description: 'Requires PRODUCT:CREATE and INTEGRATION:UPDATE.',
+    description: 'Requires PRODUCT:CREATE or PRODUCT:UPDATE, plus INTEGRATION:UPDATE.',
     parameters: [
       { name: 'carModelId', in: 'query', required: true, schema: uuid },
       { name: 'carGenerationId', in: 'query', schema: uuid },
@@ -283,8 +289,8 @@ docs.paths['/product/emag-translations'] = {
   post: {
     tags: ['Products'],
     security: [{ cookieAuth: [] }],
-    summary: 'Prepare eMAG translations for a new product',
-    description: 'Requires PRODUCT:CREATE, PRODUCT_LISTING_TEMPLATE:READ and INTEGRATION:UPDATE. Translates the rendered title and description for one vehicle fitment into Romanian, Hungarian and Bulgarian.',
+    summary: 'Prepare eMAG translations for a vehicle fitment',
+    description: 'Requires PRODUCT:CREATE or PRODUCT:UPDATE, plus PRODUCT_LISTING_TEMPLATE:READ and INTEGRATION:UPDATE. Translates the rendered title and description for one vehicle fitment into Romanian, Hungarian and Bulgarian.',
     requestBody: { required: true, content: json(ref('ProductListingPreviewInput')) },
     responses: {
       ...errors,

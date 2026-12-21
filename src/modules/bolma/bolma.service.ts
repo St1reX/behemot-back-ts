@@ -53,7 +53,7 @@ export class BolmaService {
         return { categories, branches, matchedCategoryId: matches.length === 1 ? matches[0] : null };
     }
 
-    static async createProducts(publication: BolmaPublicationDTO, product: BolmaProductInput) {
+    static async createProducts(publication: BolmaPublicationDTO, product: BolmaProductInput, existing: { externalId: string; categoryId: string }[] = []) {
         const title = product.title?.trim();
         if (!title) {
             throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Do dodania produktu do Bolmy podaj nazwę produktu.');
@@ -74,7 +74,7 @@ export class BolmaService {
             return { ...fitment, ...vehicle };
         }));
         try {
-            return await createBolmaProducts({ ...product, title, department }, vehicles, publication);
+            return await createBolmaProducts({ ...product, title, department }, vehicles, publication, existing);
         } catch (error) {
             if (error instanceof AppError) throw error;
             appWinston.error(`Nie udało się zapisać produktu ${product.sku} w Bolmie.`, error);
