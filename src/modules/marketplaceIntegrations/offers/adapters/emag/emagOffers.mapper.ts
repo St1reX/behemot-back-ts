@@ -3,6 +3,19 @@ import type { MarketplaceListingDetails, MarketplaceListingPreview } from '../..
 import type { EmagOfferCategory, EmagOfferDetails } from './emagOffers.schema';
 import { Prisma, type ListingPublicationStatus } from '@prisma/client';
 
+const documentationWarnings: Partial<Record<number, string>> = {
+    1: 'Produkt oczekuje na weryfikację eMAG. Sprzedaż jest wstrzymana.',
+    2: 'Marka oczekuje na weryfikację eMAG. Sprzedaż jest wstrzymana.',
+    3: 'Kod EAN oczekuje na weryfikację eMAG. Sama weryfikacja EAN nie blokuje sprzedaży.',
+    4: 'Dokumentacja oczekuje na zatwierdzenie przez eMAG. Sprzedaż jest wstrzymana.',
+    5: 'eMAG odrzucił markę. Sprzedaż jest zablokowana.',
+    6: 'eMAG odrzucił kod EAN. Sprzedaż jest zablokowana.',
+    8: 'eMAG odrzucił dokumentację produktu. Sprzedaż jest zablokowana.',
+    10: 'eMAG zablokował produkt. Sprawdź powód w panelu sprzedawcy.',
+    11: 'Zmiany dokumentacji oczekują na weryfikację eMAG.',
+    12: 'eMAG odrzucił ostatnią aktualizację dokumentacji. Sprawdź powód w panelu sprzedawcy.',
+};
+
 export function mapEmagPublicationStatus(status: EmagOfferDetails['status']): ListingPublicationStatus {
     return status === 1 ? 'ACTIVE' : status === 2 ? 'ENDED' : 'INACTIVE';
 }
@@ -57,9 +70,25 @@ export function mapEmagOfferDetails(offer: EmagOfferDetails, category: EmagOffer
     ].filter((field) => field.value !== '');
     const missingContent = [!offer.description?.trim() ? 'opisu' : null, preview.images.length === 0 ? 'zdjęć' : null]
         .filter((field): field is string => field !== null);
+    const validationMessages: MarketplaceListingDetails['messages'] = [];
+    const statuses = new Set(offer.validation_status.map(({ value }) => value));
+    const invalidPrice = offer.offer_validation_status.some(({ value }) => value === 2);
+    let emagSaleStatus: MarketplaceListingDetails['emagSaleStatus'];
+    if (statuses.has(10)) emagSaleStatus = 'BLOCKED';
+    else if (statuses.has(5) || statuses.has(6) || statuses.has(8)) emagSaleStatus = 'DOCUMENTATION_REJECTED';
+    else if (invalidPrice) emagSaleStatus = 'INVALID_PRICE';
+    else if (statuses.has(1) || statuses.has(2) || statuses.has(4)) emagSaleStatus = 'PENDING_APPROVAL';
+    if (invalidPrice) {
+        validationMessages.push({ type: 'warning', message: 'eMAG oznaczył cenę oferty jako nieprawidłową.' });
+    }
+    for (const value of statuses) {
+        const message = documentationWarnings[value];
+        if (message) validationMessages.push({ type: 'warning', message });
+    }
 
     return {
         ...preview,
+        emagSaleStatus,
         externalId: offer.id,
         category: offer.category_id ? { id: offer.category_id, name: category?.name ?? null } : null,
         summary: null,
@@ -72,10 +101,7 @@ export function mapEmagOfferDetails(offer: EmagOfferDetails, category: EmagOffer
                 type: 'warning' as const,
                 message: `eMAG nie udostępnił ${missingContent.join(' ani ')} przez API dla tej oferty. Dane mogą być widoczne na publicznej stronie eMAG, ale nie są dostępne w podglądzie Behemota.`,
             }] : []),
-            ...(offer.offer_validation_status.some((status) => status.value === 2) ? [{ type: 'warning' as const, message: 'eMAG oznaczył cenę oferty jako nieprawidłową.' }] : []),
-            ...(offer.validation_status.some((status) => [5, 6, 8, 10].includes(status.value)) ? [{ type: 'warning' as const, message: 'Status dokumentacji eMAG blokuje sprzedaż produktu.' }] : []),
-            ...(offer.validation_status.some(({ value }) => value === 11) ? [{ type: 'warning' as const, message: 'Zmiany dokumentacji oczekują na weryfikację eMAG.' }] : []),
-            ...(offer.validation_status.some(({ value }) => value === 12) ? [{ type: 'warning' as const, message: 'eMAG odrzucił ostatnią aktualizację dokumentacji. Sprawdź powód w panelu sprzedawcy.' }] : []),
+            ...validationMessages,
         ],
     };
 }

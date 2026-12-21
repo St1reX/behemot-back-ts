@@ -107,9 +107,14 @@ module.exports = {
             retryAfterMs: { type: 'integer', minimum: 0 },
             error: nullableText,
         }),
-        MarketplaceListingDetails: object({
+        MarketplaceListingDetails: { type: 'object', required: [
+            'externalId', 'title', 'externalReference', 'publicationStatus', 'category', 'price', 'stock', 'images',
+            'summary', 'description', 'parameterGroups', 'informationGroups', 'messages',
+        ], properties: {
             externalId: text, title: text, externalReference: nullableText,
             publicationStatus: { ...text, enum: ['UNKNOWN', 'INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED'] },
+            emagSaleStatus: { ...text, enum: ['PENDING_APPROVAL', 'DOCUMENTATION_REJECTED', 'INVALID_PRICE', 'BLOCKED'],
+                description: 'Known eMAG validation issue. Absence does not guarantee availability for sale.' },
             category: { ...object({ id: text, name: nullableText }), nullable: true },
             price: listingPrice,
             stock: listingStock,
@@ -121,7 +126,7 @@ module.exports = {
             }) } }) },
             informationGroups: { type: 'array', items: object({ title: text, fields: { type: 'array', items: object({ label: text, value: text }) } }) },
             messages: { type: 'array', items: object({ type: { ...text, enum: ['error', 'warning'] }, message: text }) },
-        }),
+        } },
         MarketplaceListingPreview: object({
             title: text, externalReference: nullableText,
             publicationStatus: { ...text, enum: ['UNKNOWN', 'INACTIVE', 'ACTIVATING', 'ACTIVE', 'ENDED'] },

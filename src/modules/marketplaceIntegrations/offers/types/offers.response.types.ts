@@ -51,6 +51,7 @@ export interface MarketplaceListingDetails {
     title: string;
     externalReference: string | null;
     publicationStatus: ListingPublicationStatus;
+    emagSaleStatus?: 'PENDING_APPROVAL' | 'DOCUMENTATION_REJECTED' | 'INVALID_PRICE' | 'BLOCKED';
     category: { id: string; name: string | null } | null;
     price: { amount: string; currency: string | null; label?: string } | null;
     stock: { available: number; unit: string } | null;
