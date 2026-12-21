@@ -1,4 +1,5 @@
 import { AppError, ErrorNames } from '../../errors/errorHandler';
+import { normalizeSourceIp } from '../../infrastructure/requestContext/requestContext';
 import { AuditLogRepository } from './repositories/auditLogRepository';
 import { AuditLogQuery } from './schemas/auditLog.schema';
 
@@ -8,7 +9,10 @@ export class AuditLogService {
         const users = await AuditLogRepository.findUsers([...new Set(items.map((item) => item.userId))]);
         const usernames = new Map(users.map((user) => [user.id, user.username]));
         return {
-            items: items.map((item) => ({ ...item, username: usernames.get(item.userId) ?? null })),
+            items: items.map((item) => ({
+                ...item, username: usernames.get(item.userId) ?? null,
+                sourceIp: item.sourceIp && normalizeSourceIp(item.sourceIp),
+            })),
             total, page: query.page, pageSize: query.pageSize,
         };
     }
@@ -19,6 +23,7 @@ export class AuditLogService {
         const [user] = await AuditLogRepository.findUsers([log.userId]);
         return {
             ...log, username: user?.username ?? null,
+            sourceIp: log.sourceIp && normalizeSourceIp(log.sourceIp),
         };
     }
 }
