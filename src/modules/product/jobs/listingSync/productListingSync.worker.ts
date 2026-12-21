@@ -2,7 +2,7 @@ import { Worker } from 'bullmq';
 import { BULLMQ_PREFIX, BULLMQ_QUEUE_NAMES } from '../../../../config/bullmq';
 import { createBullmqWorkerRedisConnectionOptions } from '../../../../config/redis';
 import { appWinston } from '../../../../config/logger/appWinston';
-import { ProductRepository } from '../../repositories/productRepository';
+import { ProductListingRepository } from '../../repositories/productListingRepository';
 import { processProductListingSync } from './productListingSync.processor';
 import type { ProductListingSyncJobData } from '../../types/product.types';
 
@@ -23,7 +23,7 @@ export function createProductListingSyncWorker() {
         if (!job) return;
         void job.getState().then((state) => {
             if (state === 'failed') {
-                return ProductRepository.failListingUpdates([job.data], 'Zadanie aktualizacji oferty nie zostało zakończone.');
+                return ProductListingRepository.failListingUpdates([job.data], 'Zadanie aktualizacji oferty nie zostało zakończone.');
             }
         }).catch((error: unknown) => appWinston.error('Nie udało się zapisać końcowego stanu aktualizacji oferty.', error));
     });

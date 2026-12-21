@@ -2,7 +2,7 @@ import { Worker } from 'bullmq';
 import { BULLMQ_PREFIX, BULLMQ_QUEUE_NAMES } from '../../../../config/bullmq';
 import { createBullmqWorkerRedisConnectionOptions } from '../../../../config/redis';
 import { appWinston } from '../../../../config/logger/appWinston';
-import { ProductRepository } from '../../repositories/productRepository';
+import { ProductListingRepository } from '../../repositories/productListingRepository';
 import { processProductListingCreation } from './productListingCreation.processor';
 import type { ProductListingDraftJobData } from '../../types/product.types';
 
@@ -16,7 +16,7 @@ export function createProductListingCreationWorker() {
         if (!job) return;
         void job.getState().then((state) => {
             if (state === 'failed') {
-                return ProductRepository.failListingDrafts([job.data], 'Zadanie tworzenia szkicu nie zostało zakończone.');
+                return ProductListingRepository.failListingDrafts([job.data], 'Zadanie tworzenia szkicu nie zostało zakończone.');
             }
         }).catch((error: unknown) => appWinston.error('Nie udało się zapisać końcowego stanu zadania szkicu.', error));
     });

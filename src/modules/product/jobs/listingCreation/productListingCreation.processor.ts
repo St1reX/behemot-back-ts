@@ -9,8 +9,9 @@ import { translateEmagContent } from '../../../marketplaceIntegrations/offers/ad
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../../marketplaceIntegrations/providers/marketplaceConnection';
 import { expectedListingState } from '../../../marketplaceIntegrations/offers/services/managedListingState';
 import { sanitizeListingHtml } from '../../../productListingTemplate/utils/rendering/listingHtml';
+import { ProductListingRepository } from '../../repositories/productListingRepository';
 import { ProductRepository } from '../../repositories/productRepository';
-import { ProductService } from '../../services/product.service';
+import { ProductListingService } from '../../services/productListing.service';
 import { ProductListingDraftSnapshotSchema } from '../../schemas/productListingSnapshot.schema';
 import type { ProductListingDraftJobData } from '../../types/product.types';
 
@@ -18,7 +19,7 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
     const { listingId, productId, fitmentId, settings, requestedByUserId } = job.data;
     const attemptId = job.data.attemptId ?? listingId;
     try {
-        if (!await ProductRepository.isListingDraftActive(listingId, attemptId)) return;
+        if (!await ProductListingRepository.isListingDraftActive(listingId, attemptId)) return;
         const product = await ProductRepository.findById(productId);
         const listing = product?.externalListings.find(({ id }) => id === listingId);
         if (!product || !listing) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Sprawdź dane produktu powiązanego ze szkicem.');
@@ -40,7 +41,7 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
         }
         const defaults = await MarketplaceAccountsService.getPublicationDefaults(integration.id);
         const market = integration.market === 'RO' || integration.market === 'HU' || integration.market === 'BG' ? integration.market : null;
-        const snapshot = ProductListingDraftSnapshotSchema.safeParse((await ProductRepository.findListingDraftSnapshot(productId, listingId))?.marketplaceSnapshot);
+        const snapshot = ProductListingDraftSnapshotSchema.safeParse((await ProductListingRepository.findListingDraftSnapshot(productId, listingId))?.marketplaceSnapshot);
         const submissionStarted = snapshot.success ? snapshot.data.draftCreation.submissionStarted : Boolean(job.data.submissionStarted);
         let emagTranslations = job.data.emagTranslations;
         if (listing.channel === 'EMAG' && market && !emagTranslations?.[market]) {
@@ -64,7 +65,7 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
             submittedSku: snapshot.success ? snapshot.data.draftCreation.submittedSku : undefined,
             confirmMissingAllegroDraft: job.data.confirmMissingAllegroDraft,
             setSubmissionStarted: async (submissionStarted) => {
-                const recorded = await ProductRepository.recordListingDraftSubmission(listingId, attemptId, settings, submissionStarted ? product.sku : null);
+                const recorded = await ProductListingRepository.recordListingDraftSubmission(listingId, attemptId, settings, submissionStarted ? product.sku : null);
                 if (!recorded.count) {
                     throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic, produkt lub integracja są już niedostępne.');
                 }
@@ -74,7 +75,7 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
         let verifiedSnapshot: MarketplaceListingSnapshot | undefined;
         if (!draft.error && (submissionStarted || job.data.attemptId)) {
             try {
-                const verified = await ProductService.verifyListingDraft(product, listing, draft.externalId, { integration, adapter });
+                const verified = await ProductListingService.verifyListingDraft(product, listing, draft.externalId, { integration, adapter });
                 draft.error = verified.error;
                 verifiedSnapshot = verified.snapshot;
             } catch (error) {
@@ -82,7 +83,7 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
             }
         }
         const translation = market ? emagTranslations?.[market] : undefined;
-        await ProductRepository.saveListingDraft(listingId, attemptId, product.contentVersion, draft, verifiedSnapshot ?? {
+        await ProductListingRepository.saveListingDraft(listingId, attemptId, product.contentVersion, draft, verifiedSnapshot ?? {
             category: settings.categoryId,
             ...(listing.channel === 'EMAG' ? {
                 title: translation?.title ?? title,
@@ -102,7 +103,7 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
         const message = error instanceof AppError ? error.message : 'Nie udało się utworzyć szkicu oferty.';
         const retryable = !(error instanceof AppError) || error.statusCode === 429 || error.statusCode >= 500;
         if (!retryable || job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
-            await ProductRepository.failListingDrafts([{ listingId, attemptId }], message);
+            await ProductListingRepository.failListingDrafts([{ listingId, attemptId }], message);
             if (!retryable) throw new UnrecoverableError(message);
         }
         throw error;
