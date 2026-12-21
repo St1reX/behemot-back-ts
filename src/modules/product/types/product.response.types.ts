@@ -58,6 +58,7 @@ export interface ProductResponse {
         fitmentIds: string[];
         integration: { id: string; name: string; isEnabled: boolean };
         canVerifyDraft: boolean;
+        canRetryPending: boolean;
         canRetryUpdate?: boolean;
         channel: MarketplaceIntegrationChannel;
         externalId: string | null;

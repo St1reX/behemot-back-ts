@@ -11797,7 +11797,7 @@
             "cookieAuth": []
           }
         ],
-        "summary": "Retry a failed offer update (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)",
+        "summary": "Retry an interrupted update or correct a failed linked offer (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)",
         "parameters": [
           {
             "name": "id",
@@ -20486,6 +20486,11 @@
                   "readOnly": true,
                   "description": "Product details include a failed update available for retry."
                 },
+                "canRetryPending": {
+                  "type": "boolean",
+                  "readOnly": true,
+                  "description": "After five minutes a pending operation can be checked for retry. The server blocks retry while its queue job is live."
+                },
                 "canVerifyDraft": {
                   "type": "boolean",
                   "readOnly": true
@@ -20551,6 +20556,7 @@
                 "integration",
                 "fitmentIds",
                 "canRetryUpdate",
+                "canRetryPending",
                 "canVerifyDraft",
                 "channel",
                 "externalId",

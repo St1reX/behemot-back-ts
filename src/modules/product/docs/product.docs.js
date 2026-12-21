@@ -72,6 +72,7 @@ const docs = createCrudDocs({
       id: uuid, integrationId: uuid, integration: object({ id: uuid, name: text, isEnabled: { type: 'boolean' } }),
       fitmentIds: { type: 'array', items: uuid },
       canRetryUpdate: { type: 'boolean', readOnly: true, description: 'Product details include a failed update available for retry.' },
+      canRetryPending: { type: 'boolean', readOnly: true, description: 'After five minutes a pending operation can be checked for retry. The server blocks retry while its queue job is live.' },
       canVerifyDraft: { type: 'boolean', readOnly: true },
       channel: { ...text, enum: ['ALLEGRO', 'EMAG', 'ERLI', 'PRESTASHOP'] },
       externalId: { ...text, nullable: true }, syncStatus: { ...text, enum: ['PENDING', 'SYNCED', 'FAILED'], description: 'Explicit operation status. A successful offer import is SYNCED with lastSyncedAt left null; PENDING is reserved for an explicitly queued operation.' },
@@ -209,7 +210,7 @@ docs.paths['/product/{id}/listings/{listingId}/retry'] = {
 docs.paths['/product/{id}/listings/{listingId}/retry-update'] = {
   post: {
     tags: ['Products'], security: [{ cookieAuth: [] }],
-    summary: 'Retry or correct a failed linked offer (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)',
+    summary: 'Retry an interrupted update or correct a failed linked offer (PRODUCT:READ, PRODUCT:UPDATE, INTEGRATION:UPDATE)',
     description: 'An empty body retries the saved update. Supply input to merge parameter corrections with pending changes. A new category supersedes the previous category parameters. A changed price applies to every linked listing. Resending the current price targets this listing only.',
     requestBody: { content: json({
       type: 'object', additionalProperties: false, properties: {

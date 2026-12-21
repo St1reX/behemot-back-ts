@@ -148,6 +148,18 @@ export class ProductListingRepository {
         });
     }
 
+    static markAbandonedListingUpdate(productId: string, listingId: string, updatedAt: Date, attemptId?: string) {
+        return prisma.productExternalListing.updateManyAndReturn({
+            where: {
+                id: listingId, productId, updatedAt, deletedAt: null, syncStatus: 'PENDING', externalId: { not: null },
+                ...(attemptId && { pendingOperation: { path: ['pendingUpdate', 'attemptId'], equals: attemptId } }),
+                product: { deletedAt: null, deletionStartedAt: null, isLegacy: false },
+            },
+            data: { syncStatus: 'FAILED', lastError: 'Nie ukończono zadania aktualizacji oferty.' },
+            select: { updatedAt: true },
+        });
+    }
+
     static findListingUpdate(productId: string, listingId: string) {
         return prisma.productExternalListing.findFirst({
             where: { id: listingId, productId, deletedAt: null, externalId: { not: null },

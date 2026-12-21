@@ -34,10 +34,13 @@ export function mapProductResponse(product: ProductWithListingData): ProductResp
             ...listing, fitmentIds: fitments.map(({ productFitmentId }) => productFitmentId),
         })),
         externalListings: product.externalListings.map((row) => {
-            const { integration: { channel, ...integration }, fitments, pendingOperation, updatedAt: _updatedAt, ...listing }: typeof row & { pendingOperation?: Prisma.JsonValue; updatedAt?: Date } = row;
+            const { integration: { channel, ...integration }, fitments, pendingOperation, updatedAt, ...listing }: typeof row & { pendingOperation?: Prisma.JsonValue; updatedAt?: Date } = row;
             return {
                 ...listing, integration, channel, fitmentIds: fitments.map(({ productFitmentId }) => productFitmentId),
                 externalUrl: channel === 'ERLI' && listing.publicationStatus !== 'ACTIVE' ? null : listing.externalUrl,
+                canRetryPending: !product.isLegacy && !deletionStartedAt && listing.syncStatus === 'PENDING'
+                    && updatedAt !== undefined && Date.now() - updatedAt.getTime() >= PRODUCT_OPERATION_TIMEOUT_MS
+                    && (listing.externalId ? hasPendingListingUpdate(pendingOperation) : PendingDraftCreationSchema.safeParse(pendingOperation).success),
                 canVerifyDraft: !product.isLegacy && listing.syncStatus === 'FAILED' && Boolean(listing.externalId)
                     && !hasPendingListingUpdate(pendingOperation) && PendingDraftCreationSchema.safeParse(pendingOperation).success,
                 canRetryUpdate: listing.syncStatus === 'FAILED' && hasPendingListingUpdate(pendingOperation),

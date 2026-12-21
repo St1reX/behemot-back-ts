@@ -2,6 +2,7 @@ import { DelayedError, Job, UnrecoverableError } from 'bullmq';
 import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import { MarketplaceOffersService } from '../../../marketplaceIntegrations/offers/services/offers.service';
 import { loadOffersIntegration } from '../../../marketplaceIntegrations/providers/marketplaceConnection';
+import { PRODUCT_OPERATION_TIMEOUT_MS } from '../../constants/productOperations';
 import { PendingListingUpdateSchema } from '../../schemas/pendingListingOperation.schema';
 import { ProductListingService } from '../../services/productListing.service';
 import { ProductListingRepository } from '../../repositories/productListingRepository';
@@ -21,9 +22,14 @@ export async function processProductListingSync(job: Job<ProductListingSyncJobDa
                 content,
                 confirmation: job.data.confirmation,
                 waitForConfirmation: async (confirmation, delayMs) => {
-                    await job.updateData({ ...job.data, confirmation });
+                    const now = Date.now();
+                    const confirmationDeadline = job.data.confirmationDeadline ?? now + PRODUCT_OPERATION_TIMEOUT_MS;
+                    if (now >= confirmationDeadline) {
+                        throw new UnrecoverableError('Marketplace nie potwierdził aktualizacji oferty w wyznaczonym czasie.');
+                    }
+                    await job.updateData({ ...job.data, confirmation, confirmationDeadline });
                     const interval = job.attemptsStarted > 20 ? Math.max(delayMs, 30_000) : delayMs;
-                    await job.moveToDelayed(Date.now() + interval, token);
+                    await job.moveToDelayed(Math.min(now + interval, confirmationDeadline), token);
                     throw new DelayedError();
                 },
             });
@@ -48,9 +54,10 @@ export async function processProductListingSync(job: Job<ProductListingSyncJobDa
         }
     } catch (error) {
         if (error instanceof DelayedError) throw error;
-        const retryable = error instanceof AppError && (error.statusCode === 429 || (job.data.confirmation && error.statusCode >= 500));
+        const retryable = (!job.data.confirmationDeadline || Date.now() < job.data.confirmationDeadline)
+            && error instanceof AppError && (error.statusCode === 429 || (job.data.confirmation && error.statusCode >= 500));
         if (retryable && job.attemptsMade + 1 < (job.opts.attempts ?? 1)) throw error;
-        const message = error instanceof AppError ? error.message : 'Nie udało się potwierdzić aktualizacji oferty.';
+        const message = error instanceof AppError || error instanceof UnrecoverableError ? error.message : 'Nie udało się potwierdzić aktualizacji oferty.';
         await ProductListingRepository.failListingUpdates([job.data], message);
         throw new UnrecoverableError(message);
     }

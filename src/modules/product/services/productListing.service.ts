@@ -10,9 +10,10 @@ import { listingPriceUpdate, mergeListingUpdate, supportsManagedListingUpdate, v
 import { compareManagedListing, listingContentChanges } from '../../marketplaceIntegrations/offers/services/managedListingState';
 import { loadOffersIntegration } from '../../marketplaceIntegrations/providers/marketplaceConnection';
 import type { ProductResponse } from '../types/product.response.types';
+import { PRODUCT_OPERATION_TIMEOUT_MS } from '../constants/productOperations';
 import { ProductRepository } from '../repositories/productRepository';
 import { hasPendingListingUpdate, PendingDraftCreationSchema, PendingListingUpdateSchema } from '../schemas/pendingListingOperation.schema';
-import { enqueueProductListingDrafts, enqueueProductListingUpdates, getInitialProductListingDraftJobData, getProductListingDraftJobState } from '../jobs/productListing.queue';
+import { enqueueProductListingDrafts, enqueueProductListingUpdates, getInitialProductListingDraftJobData, getProductListingJobState } from '../jobs/productListing.queue';
 import type { ProductRecord, ProductListingDraftJobData, ProductListingSyncJobData, ProductListingUpdate, ProductDraftRetry } from '../types/product.types';
 import { ProductListingRepository } from '../repositories/productListingRepository';
 import type { CreateProductDTO, ProductListingChanges, ProductListingCreationDTO, RetryProductListingDTO, RetryProductListingUpdateDTO } from '../types/product.request.types';
@@ -46,6 +47,16 @@ export class ProductListingService {
         };
     }
 
+    private static async ensureListingJobStopped(kind: 'draft' | 'update', listingId: string, updatedAt: Date, attemptId?: string) {
+        const state = await getProductListingJobState(kind, listingId, attemptId).catch(() => {
+            throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'Nie udało się sprawdzić zlecenia w kolejce. Spróbuj ponownie później.');
+        });
+        if (state === 'completed' || state === 'failed') return;
+        const timeout = kind === 'draft' ? 30_000 : PRODUCT_OPERATION_TIMEOUT_MS;
+        if (state === 'unknown' && Date.now() - updatedAt.getTime() >= timeout) return;
+        throw new AppError(ErrorNames.CONFLICT, 409, 'Zadanie jest jeszcze w toku. Poczekaj na wynik zlecenia.');
+    }
+
     static async prepareDraftRetry(product: ProductRecord, listingId: string, input: RetryProductListingDTO, userId?: string) {
         const productId = product.id;
         const listing = this.getManagedListingForRetry(product, listingId);
@@ -66,13 +77,7 @@ export class ProductListingService {
         }
         let draft = await this.readListingDraftSettings(productId, listingId);
         if (listing.syncStatus === 'PENDING') {
-            const jobState = await getProductListingDraftJobState(draft.attemptId).catch(() => {
-                throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 503, 'Nie udało się sprawdzić zlecenia w kolejce. Spróbuj ponownie później.');
-            });
-            if (!['completed', 'failed', 'unknown'].includes(jobState)
-                || (jobState === 'unknown' && Date.now() - draft.updatedAt.getTime() < 30_000)) {
-                throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic jest jeszcze w przygotowaniu. Poczekaj na wynik zlecenia.');
-            }
+            await this.ensureListingJobStopped('draft', listingId, draft.updatedAt, draft.attemptId);
             const abandoned = await ProductListingRepository.markAbandonedListingDraft(listingId, draft.attemptId, draft.updatedAt);
             if (!abandoned.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic się zmienił. Odśwież produkt.');
             draft = await this.readListingDraftSettings(productId, listingId);
@@ -299,8 +304,15 @@ export class ProductListingService {
     static async retryListingUpdate(productId: string, listingId: string, userId: string) {
         const listing = await ProductListingRepository.findListingUpdate(productId, listingId);
         const operation = PendingListingUpdateSchema.safeParse(listing?.pendingOperation);
-        if (!listing || listing.syncStatus !== 'FAILED' || !operation.success) {
+        if (!listing || listing.syncStatus === 'SYNCED' || !operation.success) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Brak nieudanej aktualizacji do ponowienia.');
+        }
+        if (listing.syncStatus === 'PENDING') {
+            const { attemptId } = operation.data.pendingUpdate;
+            await this.ensureListingJobStopped('update', listingId, listing.updatedAt, attemptId);
+            const [abandoned] = await ProductListingRepository.markAbandonedListingUpdate(productId, listingId, listing.updatedAt, attemptId);
+            if (!abandoned) throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta się zmieniła. Odśwież produkt.');
+            listing.updatedAt = abandoned.updatedAt;
         }
         const { price, version } = listing.product;
         const { input } = operation.data.pendingUpdate;

@@ -31,8 +31,8 @@ export interface ProductUpdateOptions {
     draftRetries?: ProductDraftRetry[];
 }
 
-export type ProductListingUpdate = Pick<ProductListingSyncJobData, 'listingId' | 'integrationId' | 'requestedByUserId'>
-    & Omit<PendingListingUpdate, 'version'>;
+export type ProductListingUpdate = Pick<ProductListingSyncJobData, 'attemptId' | 'listingId' | 'integrationId' | 'requestedByUserId'>
+    & Omit<PendingListingUpdate, 'version' | 'attemptId'>;
 
 export interface ProductListingSyncJobData {
     productId: string;
@@ -40,7 +40,8 @@ export interface ProductListingSyncJobData {
     integrationId: string;
     requestedByUserId: string;
     contentVersion: number;
-    attemptId?: string;
+    attemptId: string;
+    confirmationDeadline?: number;
     confirmation?: ListingUpdateConfirmation;
 }
 
