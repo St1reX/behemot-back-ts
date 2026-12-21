@@ -3,7 +3,7 @@ import type { MarketplaceIntegrationChannel, IntegrationSyncStatus, ListingPubli
 export interface ProductResponse {
     id: string;
     isLegacy: boolean;
-    contentVersion: number;
+    version: number;
     deletionStatus: 'PENDING' | 'FAILED' | null;
     deletionError: string | null;
     bolmaSyncStatus: IntegrationSyncStatus | null;
@@ -57,7 +57,7 @@ export interface ProductResponse {
         integrationId: string;
         fitmentIds: string[];
         integration: { id: string; name: string; isEnabled: boolean };
-        lastSyncedContentVersion: number | null;
+        canVerifyDraft: boolean;
         canRetryUpdate?: boolean;
         channel: MarketplaceIntegrationChannel;
         externalId: string | null;

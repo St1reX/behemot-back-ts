@@ -311,12 +311,12 @@ model Product {
   id String @id @default(uuid())
 
   isLegacy Boolean @default(false)
-  contentVersion Int @default(1)
+  version Int @default(1)
   deletionStartedAt DateTime?
   deletionError     String?
   bolmaSyncStatus IntegrationSyncStatus?
   bolmaLastError String?
-  bolmaPendingUpdate Json?
+  bolmaPendingFields Json?
 
   imagesUrls            String[]
   descriptionImagesUrls String[]
@@ -439,8 +439,7 @@ model ProductExternalListing {
   syncStatus  IntegrationSyncStatus
   lastSyncedAt DateTime?
   lastError    String?
-  lastSyncedContentVersion Int?
-  marketplaceSnapshot Json?
+  pendingOperation Json?
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt

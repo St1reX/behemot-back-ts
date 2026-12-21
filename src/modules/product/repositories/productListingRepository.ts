@@ -7,11 +7,10 @@ import { prisma } from '../../../config/database';
 import type { PendingListingUpdate, ProductDraftRetry, ProductDraftIntegration, ProductListingSyncJobData, ProductListingUpdate } from '../types/product.types';
 
 function pendingListingDraft(listingId: string, attemptId: string): Prisma.ProductExternalListingWhereInput {
-    // An unlinked draft stores its attempt in the snapshot column until a marketplace offer is available.
-    const attempt = { marketplaceSnapshot: { path: ['draftCreation', 'attemptId'], equals: attemptId } };
+    const attempt = { pendingOperation: { path: ['draftCreation', 'attemptId'], equals: attemptId } };
     return {
         id: listingId, deletedAt: null, externalId: null, syncStatus: 'PENDING', product: { deletedAt: null },
-        OR: attemptId === listingId ? [attempt, { marketplaceSnapshot: { equals: Prisma.DbNull } }] : [attempt],
+        OR: attemptId === listingId ? [attempt, { pendingOperation: { equals: Prisma.DbNull } }] : [attempt],
     };
 }
 
@@ -26,7 +25,7 @@ export class ProductListingRepository {
             await tx.productExternalListing.createMany({
                 data: drafts.map(({ productFitmentId: _fitmentId, channel: _channel, settings, ...draft }) => ({
                     ...draft, syncStatus: 'PENDING',
-                    marketplaceSnapshot: { draftCreation: { attemptId: draft.id, settings, submissionStarted: false } },
+                    pendingOperation: { draftCreation: { attemptId: draft.id, settings, submissionStarted: false } },
                 })),
             });
             await tx.productExternalListingFitment.createMany({
@@ -43,10 +42,10 @@ export class ProductListingRepository {
         });
     }
 
-    static findListingDraftSnapshot(productId: string, listingId: string) {
+    static findPendingDraft(productId: string, listingId: string) {
         return prisma.productExternalListing.findFirst({
             where: { id: listingId, productId, deletedAt: null, externalId: null },
-            select: { marketplaceSnapshot: true, updatedAt: true },
+            select: { pendingOperation: true, updatedAt: true },
         });
     }
 
@@ -81,7 +80,7 @@ export class ProductListingRepository {
             where: { id: listing.id },
             data: {
                 syncStatus: 'PENDING', lastError: null,
-                marketplaceSnapshot: { draftCreation: {
+                pendingOperation: { draftCreation: {
                     attemptId, settings, submissionStarted: retry.submissionStarted,
                     ...(retry.submittedSku === undefined ? {} : { submittedSku: retry.submittedSku }),
                 } },
@@ -90,30 +89,30 @@ export class ProductListingRepository {
         return { listingId: listing.id, productId, attemptId, settings, submissionStarted: retry.submissionStarted, fitmentId: listing.fitments[0].productFitmentId };
     }
 
-    static saveListingDraft(id: string, attemptId: string, version: number, draft: MarketplaceListingDraftResult, marketplaceSnapshot: Prisma.InputJsonObject) {
+    static saveListingDraft(id: string, attemptId: string, draft: MarketplaceListingDraftResult) {
         const { error, ...data } = draft;
         return prisma.productExternalListing.updateMany({
             where: pendingListingDraft(id, attemptId),
             data: {
                 ...data, syncStatus: error ? 'FAILED' : 'SYNCED', lastError: error ?? null,
-                ...(!error && { marketplaceSnapshot, lastSyncedAt: new Date(), lastSyncedContentVersion: version }),
+                ...(!error && { pendingOperation: Prisma.DbNull, lastSyncedAt: new Date() }),
             },
         });
     }
 
     static saveDraftVerification(
-        listingId: string, externalId: string, updatedAt: Date, version: number, snapshot: Prisma.InputJsonObject,
-        error?: string, status: 'FAILED' | 'PENDING' = 'FAILED',
+        listingId: string, externalId: string, updatedAt: Date, version: number,
+        error?: string, remaining?: Prisma.InputJsonObject,
     ) {
         return prisma.productExternalListing.updateMany({
             where: {
-                id: listingId, externalId, updatedAt, deletedAt: null, syncStatus: status, lastSyncedContentVersion: null,
-                product: { deletedAt: null, deletionStartedAt: null, contentVersion: version, isLegacy: false },
+                id: listingId, externalId, updatedAt, deletedAt: null, syncStatus: remaining ? 'PENDING' : 'FAILED', lastSyncedAt: null,
+                product: { deletedAt: null, deletionStartedAt: null, version, isLegacy: false },
                 integration: { isEnabled: true, deletedAt: null },
             },
-            data: error ? { syncStatus: 'FAILED', lastError: error, ...(status === 'PENDING' && { marketplaceSnapshot: snapshot }) } : {
-                syncStatus: 'SYNCED', lastError: null, lastSyncedAt: new Date(), lastSyncedContentVersion: version,
-                publicationStatus: 'INACTIVE', marketplaceSnapshot: snapshot,
+            data: error ? { syncStatus: 'FAILED', lastError: error, ...(remaining && { pendingOperation: remaining }) } : {
+                syncStatus: 'SYNCED', lastError: null, lastSyncedAt: new Date(),
+                publicationStatus: 'INACTIVE', pendingOperation: Prisma.DbNull,
             },
         });
     }
@@ -128,7 +127,7 @@ export class ProductListingRepository {
     static recordListingDraftSubmission(id: string, attemptId: string, settings: MarketplaceListingDraftSettings, submittedSku: string | null) {
         return prisma.productExternalListing.updateMany({
             where: { ...pendingListingDraft(id, attemptId), integration: { deletedAt: null, isEnabled: true } },
-            data: { marketplaceSnapshot: { draftCreation: {
+            data: { pendingOperation: { draftCreation: {
                 attemptId, settings, submissionStarted: submittedSku !== null,
                 ...(submittedSku === null ? {} : { submittedSku }),
             } } },
@@ -153,19 +152,19 @@ export class ProductListingRepository {
         return prisma.productExternalListing.findFirst({
             where: { id: listingId, productId, deletedAt: null, externalId: { not: null },
                 product: { deletedAt: null, isLegacy: false } },
-            select: { integrationId: true, syncStatus: true, marketplaceSnapshot: true, updatedAt: true,
-                product: { select: { contentVersion: true, price: true } }, integration: { select: { name: true } } },
+            select: { integrationId: true, syncStatus: true, pendingOperation: true, updatedAt: true,
+                product: { select: { version: true, price: true } }, integration: { select: { name: true } } },
         });
     }
 
     static async reserveListingUpdates(
-        tx: Prisma.TransactionClient, productId: string, contentVersion: number, updates: ProductListingUpdate[],
+        tx: Prisma.TransactionClient, productId: string, version: number, updates: ProductListingUpdate[],
     ) {
-        for (const { listingId, input, verifyDraft, attemptId } of updates) {
-            const pendingUpdate = JSON.stringify({ attemptId, input, contentVersion, verifyDraft });
+        for (const { listingId, input, attemptId } of updates) {
+            const pendingUpdate = JSON.stringify({ attemptId, input, version });
             const count = await tx.$executeRaw`
                 UPDATE "ProductExternalListing" SET "syncStatus" = 'PENDING', "lastError" = NULL, "updatedAt" = CURRENT_TIMESTAMP,
-                    "marketplaceSnapshot" = COALESCE("marketplaceSnapshot", '{}'::jsonb) || jsonb_build_object('pendingUpdate', ${pendingUpdate}::jsonb)
+                    "pendingOperation" = COALESCE("pendingOperation", '{}'::jsonb) || jsonb_build_object('pendingUpdate', ${pendingUpdate}::jsonb)
                 WHERE id = ${listingId} AND "productId" = ${productId} AND "externalId" IS NOT NULL AND "deletedAt" IS NULL
                     AND "syncStatus" <> 'PENDING'`;
             if (!count) throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta jest niedostępna lub trwa jej synchronizacja.');
@@ -174,21 +173,21 @@ export class ProductListingRepository {
 
     static savePendingListingUpdate(
         tx: Prisma.TransactionClient, productId: string, listingId: string,
-        listing: { updatedAt: Date; marketplaceSnapshot: Prisma.JsonValue }, update: PendingListingUpdate,
+        listing: { updatedAt: Date; pendingOperation: Prisma.JsonValue }, update: PendingListingUpdate,
     ) {
-        const snapshot = listing.marketplaceSnapshot;
-        if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return { count: 0 };
+        const operation = listing.pendingOperation;
+        if (!operation || typeof operation !== 'object' || Array.isArray(operation)) return { count: 0 };
         return tx.productExternalListing.updateMany({
             where: { id: listingId, productId, updatedAt: listing.updatedAt, deletedAt: null, syncStatus: 'FAILED',
-                product: { contentVersion: update.contentVersion }, integration: { isEnabled: true, deletedAt: null } },
-            data: { syncStatus: 'PENDING', lastError: null, marketplaceSnapshot: { ...snapshot, pendingUpdate: update } },
+                product: { version: update.version }, integration: { isEnabled: true, deletedAt: null } },
+            data: { syncStatus: 'PENDING', lastError: null, pendingOperation: { ...operation, pendingUpdate: update } },
         });
     }
 
-    private static listingUpdateCondition({ listingId, contentVersion, attemptId }: ProductListingSyncJobData) {
+    private static listingUpdateCondition({ listingId, contentVersion: version, attemptId }: ProductListingSyncJobData) {
         return Prisma.sql`(id = ${listingId}
-            AND "marketplaceSnapshot" #>> '{pendingUpdate,contentVersion}' = ${String(contentVersion)}
-            AND "marketplaceSnapshot" #>> '{pendingUpdate,attemptId}' IS NOT DISTINCT FROM ${attemptId ?? null}::text)`;
+            AND "pendingOperation" #>> '{pendingUpdate,version}' = ${String(version)}
+            AND "pendingOperation" #>> '{pendingUpdate,attemptId}' IS NOT DISTINCT FROM ${attemptId ?? null}::text)`;
     }
 
     static failListingUpdates(updates: ProductListingSyncJobData[], lastError: string) {
@@ -201,8 +200,7 @@ export class ProductListingRepository {
     static confirmListingUpdate(job: ProductListingSyncJobData) {
         return prisma.$executeRaw`
             UPDATE "ProductExternalListing" SET "syncStatus" = 'SYNCED', "lastError" = NULL, "updatedAt" = CURRENT_TIMESTAMP,
-                "lastSyncedAt" = CURRENT_TIMESTAMP, "lastSyncedContentVersion" = ${job.contentVersion},
-                "marketplaceSnapshot" = "marketplaceSnapshot" - 'pendingUpdate'
+                "lastSyncedAt" = CURRENT_TIMESTAMP, "pendingOperation" = NULL
             WHERE "deletedAt" IS NULL AND "syncStatus" = 'PENDING' AND ${this.listingUpdateCondition(job)}`;
     }
 }

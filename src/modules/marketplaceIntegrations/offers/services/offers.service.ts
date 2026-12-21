@@ -1,6 +1,5 @@
 import type { MarketplaceIntegrationChannel } from '@prisma/client';
 import { MarketplaceAccountsService } from '../../accounts/accounts.service';
-import { appWinston } from '../../../../config/logger/appWinston';
 import { validateImageSignature } from '../../../../config/multer';
 import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import { createAuditLog } from '../../../../infrastructure/audit/auditLogger';
@@ -9,7 +8,6 @@ import { ENTITIES } from '../../../../shared/constants/entities';
 import type { UploadedFile } from '../../../../types/upload.types';
 import { MarketplaceOffersRepository } from '../repositories/offers.repository';
 import type { ListingUpdateSync, MarketplacePublicationResult } from '../types/offers.types';
-import { marketplaceListingSnapshot, type MarketplaceListingSnapshot } from '../mappers/marketplaceListingSnapshot';
 import type { MarketplaceListingCreationParametersQuery, MarketplaceListingDraftSettings, MarketplaceListingsMerge, MarketplaceListingUpdate } from '../types/offers.request.types';
 import type { MarketplaceListingCategorySearch, MarketplaceListingMergeOutcome, MarketplaceListingPublication } from '../types/offers.response.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../providers/marketplaceConnection';
@@ -255,32 +253,8 @@ export class MarketplaceOffersService {
         const details = await this.withListingMutation(listingId, productId, integrationId, externalId,
             () => update(context, externalId, input, sync));
         const updated = details ?? await adapter.getListingDetails(context, externalId);
-        const snapshot = marketplaceListingSnapshot(updated);
-        if (managed && input.grossPrice !== undefined && (snapshot.currency !== 'PLN' || Number(snapshot.price) !== Number(input.grossPrice))) {
+        if (managed && input.grossPrice !== undefined && (updated.price?.currency !== 'PLN' || Number(updated.price.amount) !== Number(input.grossPrice))) {
             throw new AppError(ErrorNames.EXTERNAL_SERVICE_ERROR, 502, 'Marketplace nie potwierdził oczekiwanej ceny w PLN.');
-        }
-        const confirmed: Partial<MarketplaceListingSnapshot> = {};
-        if (input.reference !== undefined) confirmed.sku = snapshot.sku;
-        if (input.ean !== undefined) confirmed.ean = snapshot.ean;
-        if (input.grossPrice !== undefined) {
-            confirmed.price = snapshot.price;
-            confirmed.currency = snapshot.currency;
-        }
-        if (input.quantity !== undefined) confirmed.quantity = String(input.quantity);
-        if (sync?.content?.title || input.title !== undefined || input.emag?.title !== undefined) confirmed.title = snapshot.title;
-        if (sync?.content?.description || input.description !== undefined || input.allegro?.description || input.emag?.description !== undefined || input.erli?.description !== undefined) {
-            confirmed.description = snapshot.description;
-        }
-        if (input.summary !== undefined) confirmed.summary = snapshot.summary;
-        if (input.categoryId || input.allegro?.categoryId) confirmed.category = snapshot.category;
-        if (input.categoryId || input.allegro?.categoryId || input.allegro?.parameters || input.emag?.parameters || input.erli?.parameters || input.featureValues) {
-            confirmed.parameters = snapshot.parameters;
-        }
-        if (sync?.content?.images || input.coverImageId || input.emag?.gallery || input.erli?.gallery) confirmed.images = snapshot.images;
-        if (Object.keys(confirmed).length) {
-            const saved = await MarketplaceOffersRepository.updateMarketplaceSnapshot(integrationId, listingId, externalId, confirmed)
-                .catch((error: unknown) => appWinston.error(`Could not update the marketplace snapshot for listing ${listingId}`, error));
-            if (managed && saved !== 1) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się zapisać potwierdzonych danych oferty.');
         }
         await createAuditLog({
             userId, entityName: ENTITIES.INTEGRATION, entityId: integrationId, action: ACTIONS.UPDATE,
@@ -306,10 +280,6 @@ export class MarketplaceOffersService {
             dataAfter: { listingId, ...('imageId' in change ? { imageId: change.imageId } : {}) },
             comment: 'file' in change ? 'Dodano zdjęcie powiązanej oferty.' : 'Usunięto zdjęcie powiązanej oferty.',
         });
-        const urls = images.images.map(({ url }) => url);
-        await MarketplaceOffersRepository.updateMarketplaceSnapshot(integrationId, listingId, externalId, {
-            images: urls.length ? JSON.stringify(urls) : null,
-        }).catch((error: unknown) => appWinston.error(`Could not update the marketplace snapshot for listing ${listingId}`, error));
         return images;
     }
 

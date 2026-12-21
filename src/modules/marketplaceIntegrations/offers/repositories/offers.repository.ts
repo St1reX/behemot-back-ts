@@ -64,22 +64,6 @@ export class MarketplaceOffersRepository {
         });
     }
 
-    static updateMarketplaceSnapshot(integrationId: string, listingId: string, externalId: string, patch: Prisma.InputJsonObject) {
-        return prisma.$executeRaw`
-            UPDATE "ProductExternalListing"
-            SET "marketplaceSnapshot" = COALESCE("marketplaceSnapshot", '{}'::jsonb)
-                    || ${JSON.stringify(patch)}::jsonb
-                    || jsonb_build_object('confirmedFields',
-                        COALESCE("marketplaceSnapshot"->'confirmedFields', '{}'::jsonb)
-                        || ${JSON.stringify(Object.fromEntries(Object.keys(patch).map((field) => [field, true])))}::jsonb),
-                "updatedAt" = CURRENT_TIMESTAMP
-            WHERE "id" = ${listingId} AND "integrationId" = ${integrationId} AND "externalId" = ${externalId}
-                AND "deletedAt" IS NULL
-                AND EXISTS (SELECT 1 FROM "Product" WHERE "id" = "ProductExternalListing"."productId" AND "deletedAt" IS NULL
-                    AND NOT "isLegacy")
-        `;
-    }
-
     static findLinkedListing(integrationId: string, listingId: string) {
         return prisma.productExternalListing.findFirst({
             where: { id: listingId, integrationId, deletedAt: null, product: { deletedAt: null }, integration: { deletedAt: null } },

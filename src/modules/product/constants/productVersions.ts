@@ -1,4 +1,4 @@
-export const PRODUCT_CONTENT_VERSIONS = {
+export const PRODUCT_VERSIONS = {
     IMPORTED: 0,
     INITIAL: 1,
 } as const;

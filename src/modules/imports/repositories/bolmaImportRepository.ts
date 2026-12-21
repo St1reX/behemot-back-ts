@@ -3,7 +3,7 @@ import { Prisma, OperationStatus } from '@prisma/client';
 import { prisma } from '../../../config/database';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
-import { PRODUCT_CONTENT_VERSIONS } from '../../product/constants/productVersions';
+import { PRODUCT_VERSIONS } from '../../product/constants/productVersions';
 import { ImportProductSchema } from '../../product/schemas/product.schema';
 import { validateProductFitments } from '../../product/repositories/validateProductFitments';
 import { BolmaProductRow, BolmaImportDictionaries, mapBolmaProduct, mapBolmaMeasurements } from '../mapper/bolmaProduct.mapper';
@@ -34,7 +34,7 @@ export class BolmaImportRepository {
             // Include soft-deleted products: their SKU must not be silently reassigned.
             const existing = await tx.product.findMany({
                 where: { sku: row.nr_kat }, select: {
-                    id: true, isLegacy: true, contentVersion: true, deletedAt: true, customName: true, length: true, weight: true,
+                    id: true, isLegacy: true, version: true, deletedAt: true, customName: true, length: true, weight: true,
                     bolmaListings: { where: { deletedAt: null }, select: { externalId: true, categoryId: true } },
                 },
             });
@@ -48,7 +48,7 @@ export class BolmaImportRepository {
                 if (!product.deletedAt && !product.isLegacy) {
                     return { status: 'existing', productId: product.id, message: 'Produkt został dodany do Bolmy z Behemota.' };
                 }
-                if (product.deletedAt || product.contentVersion !== PRODUCT_CONTENT_VERSIONS.IMPORTED) {
+                if (product.deletedAt || product.version !== PRODUCT_VERSIONS.IMPORTED) {
                     return conflict('SKU zajęte przez produkt zarządzany przez Behemotha lub usunięty. Bez zmian.', product.id);
                 }
                 const measurements = mapBolmaMeasurements(row.params);
@@ -75,7 +75,7 @@ export class BolmaImportRepository {
                     };
                     const details = { dataBefore, dataAfter: data, warnings: measurements.warnings, productSnapshot };
                     await tx.product.update({ where: { id: product.id, isLegacy: true, deletedAt: null,
-                        contentVersion: PRODUCT_CONTENT_VERSIONS.IMPORTED }, data });
+                        version: PRODUCT_VERSIONS.IMPORTED }, data });
                     await tx.log.create({ data: {
                         userId, entityName: ENTITIES.PRODUCT, entityId: product.id,
                         action: ACTIONS.UPDATE, operationStatus: OperationStatus.SUCCESS,
@@ -106,7 +106,7 @@ export class BolmaImportRepository {
             const product = await tx.product.create({ data: {
                 ...data,
                 isLegacy: true,
-                contentVersion: PRODUCT_CONTENT_VERSIONS.IMPORTED,
+                version: PRODUCT_VERSIONS.IMPORTED,
                 productFitments: { create: fitments },
             } });
             const listings = mapped.listings.map(({ externalId, categoryId, fitmentIndexes }) => ({
@@ -125,7 +125,7 @@ export class BolmaImportRepository {
                 operationStatus: OperationStatus.SUCCESS,
                 comment: `Import Bolma: products / ${rows.map(({ id }) => id).join(', ')}`,
                 dataBefore: Prisma.DbNull,
-                dataAfter: { ...mapped.data, productFitments: fitments, bolmaListings: listings, isLegacy: true, contentVersion: PRODUCT_CONTENT_VERSIONS.IMPORTED },
+                dataAfter: { ...mapped.data, productFitments: fitments, bolmaListings: listings, isLegacy: true, version: PRODUCT_VERSIONS.IMPORTED },
             } });
             return { status: 'created', productId: product.id, message: `Utworzono produkt legacy. Wpisy Bolmy: ${rows.length}. Dane wspólne z ID ${row.id}.`,
                 warnings: mapped.warnings, mappedProduct: mapped.data,

@@ -6,13 +6,12 @@ import { translateWithLibreTranslate } from '../../../infrastructure/libretransl
 import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
 import { MarketplaceOffersService } from '../../marketplaceIntegrations/offers/services/offers.service';
-import { marketplaceListingSnapshot } from '../../marketplaceIntegrations/offers/mappers/marketplaceListingSnapshot';
 import { listingPriceUpdate, mergeListingUpdate, supportsManagedListingUpdate, validateListingUpdate } from '../../marketplaceIntegrations/offers/services/managedListingUpdate';
 import { compareManagedListing, listingContentChanges } from '../../marketplaceIntegrations/offers/services/managedListingState';
 import { loadOffersIntegration } from '../../marketplaceIntegrations/providers/marketplaceConnection';
 import type { ProductResponse } from '../types/product.response.types';
 import { ProductRepository } from '../repositories/productRepository';
-import { hasPendingListingUpdate, ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema } from '../schemas/productListingSnapshot.schema';
+import { hasPendingListingUpdate, PendingDraftCreationSchema, PendingListingUpdateSchema } from '../schemas/pendingListingOperation.schema';
 import { enqueueProductListingDrafts, enqueueProductListingUpdates, getInitialProductListingDraftJobData, getProductListingDraftJobState } from '../jobs/productListing.queue';
 import type { ProductRecord, ProductListingDraftJobData, ProductListingSyncJobData, ProductListingUpdate, ProductDraftRetry } from '../types/product.types';
 import { ProductListingRepository } from '../repositories/productListingRepository';
@@ -55,8 +54,8 @@ export class ProductListingService {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic ma już identyfikator. Odśwież produkt i popraw powiązaną ofertę.');
             }
             const connection = await loadOffersIntegration(listing.integrationId, listing.integration.channel);
-            const { error, snapshot } = await this.verifyListingDraft(product, listing, listing.externalId, connection);
-            const saved = await ProductListingRepository.saveDraftVerification(listingId, listing.externalId, listing.updatedAt, product.contentVersion, snapshot, error);
+            const error = await this.verifyListingDraft(product, listing, listing.externalId, connection);
+            const saved = await ProductListingRepository.saveDraftVerification(listingId, listing.externalId, listing.updatedAt, product.version, error);
             if (!saved.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic lub produkt zmienił się. Odśwież dane.');
             await createAuditLog({
                 userId, entityName: ENTITIES.PRODUCT, entityId: productId, action: ACTIONS.UPDATE,
@@ -102,29 +101,25 @@ export class ProductListingService {
     ) {
         const result = await MarketplaceOffersService.getListingDraftDetails(connection, externalId);
         const { details, contentLanguage, draftError } = result;
-        const snapshot = marketplaceListingSnapshot(details);
-        const draft = ProductListingDraftSnapshotSchema.safeParse(listing.marketplaceSnapshot);
-        const category = draft.data?.confirmedFields?.category ? draft.data.category : draft.data?.draftCreation.settings.categoryId;
+        const draft = PendingDraftCreationSchema.safeParse(listing.pendingOperation);
         const differences = compareManagedListing(product, {
-            listing: {
-                ...listing, publicationStatus: 'INACTIVE',
-                marketplaceSnapshot: category ? { category } : null,
-            },
-            details, contentLanguage, snapshot, verifyDraft: true,
+            listing: { ...listing, publicationStatus: 'INACTIVE' },
+            expectedCategory: draft.data?.draftCreation.settings.categoryId,
+            details, contentLanguage, verifyDraft: true,
         });
         const error = draftError ?? details.messages.find(({ type }) => type === 'error')?.message
             ?? (details.publicationStatus !== 'INACTIVE' ? 'Oferta nie ma statusu szkicu.' : undefined)
             ?? (!product.price || product.quantity === null ? 'Uzupełnij cenę i stan produktu.' : undefined)
             ?? (differences.length ? `Nie potwierdzono danych szkicu: ${differences.map(({ field }) => field).join(', ')}.` : undefined);
-        return { snapshot, error };
+        return error;
     }
 
     private static getManagedListingForRetry(product: ProductRecord, listingId: string) {
         const listing = product.externalListings.find(({ id }) => id === listingId);
         if (!listing) throw new AppError(ErrorNames.RESOURCE_NOT_FOUND, 404, 'Nie znaleziono oferty dla tego produktu.');
         const canRetry = listing.externalId
-            ? listing.syncStatus === 'FAILED' && listing.lastSyncedContentVersion === null
-                && !hasPendingListingUpdate(listing.marketplaceSnapshot)
+            ? listing.syncStatus === 'FAILED' && PendingDraftCreationSchema.safeParse(listing.pendingOperation).success
+                && !hasPendingListingUpdate(listing.pendingOperation)
             : listing.syncStatus === 'FAILED' || listing.syncStatus === 'PENDING';
         if (product.deletionStartedAt || product.isLegacy || !canRetry || listing.integration.channel === 'PRESTASHOP') {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Ta oferta nie jest dostępna do ponowienia.');
@@ -133,10 +128,10 @@ export class ProductListingService {
     }
 
     private static async readListingDraftSettings(productId: string, listingId: string) {
-        const listing = await ProductListingRepository.findListingDraftSnapshot(productId, listingId);
+        const listing = await ProductListingRepository.findPendingDraft(productId, listingId);
         if (!listing) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic się zmienił. Odśwież produkt.');
-        const snapshot = ProductListingDraftSnapshotSchema.safeParse(listing.marketplaceSnapshot);
-        if (snapshot.success) return { ...snapshot.data.draftCreation, updatedAt: listing.updatedAt };
+        const operation = PendingDraftCreationSchema.safeParse(listing.pendingOperation);
+        if (operation.success) return { ...operation.data.draftCreation, updatedAt: listing.updatedAt };
         const previous = await getInitialProductListingDraftJobData(listingId).catch(() => undefined);
         return {
             settings: previous?.settings ?? null, submissionStarted: previous ? Boolean(previous.submissionStarted) : true,
@@ -200,7 +195,7 @@ export class ProductListingService {
         const draftRetries: ProductDraftRetry[] = [];
         for (const listing of failed) {
             if (listing.externalId || !listing.integration.isEnabled || listing.fitments.length !== 1) continue;
-            const draft = ProductListingDraftSnapshotSchema.safeParse(listing.marketplaceSnapshot).data?.draftCreation
+            const draft = PendingDraftCreationSchema.safeParse(listing.pendingOperation).data?.draftCreation
                 ?? await this.readListingDraftSettings(productId, listing.id);
             if (!draft.settings || draft.settings.integrationId !== listing.integrationId) continue;
             draftRetries.push({
@@ -236,17 +231,17 @@ export class ProductListingService {
                 throw new AppError(ErrorNames.CONFLICT, 409, `Nie można teraz edytować oferty na koncie ${integration.name}.`);
             }
             let pendingInput: ProductListingUpdate['input'] | undefined;
-            const saved = listing.marketplaceSnapshot;
+            const saved = listing.pendingOperation;
             if (listing.syncStatus === 'FAILED' && hasPendingListingUpdate(saved)) {
-                const snapshot = ProductListingUpdateSnapshotSchema.safeParse(saved);
-                if (!snapshot.success) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się odczytać poprzedniej aktualizacji. Odśwież produkt.');
-                pendingInput = snapshot.data.pendingUpdate.input;
+                const operation = PendingListingUpdateSchema.safeParse(saved);
+                if (!operation.success) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się odczytać poprzedniej aktualizacji. Odśwież produkt.');
+                pendingInput = operation.data.pendingUpdate.input;
             }
             const input = pendingInput && change ? mergeListingUpdate(pendingInput, change) : change ?? pendingInput;
             if (retry && !change) {
                 // Retry in the worker so an unavailable account cannot stop updates on other accounts.
                 const resendPrice = priceChanged || input?.grossPrice !== undefined;
-                if (input || resendPrice || listing.lastSyncedContentVersion === null) {
+                if (input || resendPrice || PendingDraftCreationSchema.safeParse(listing.pendingOperation).success) {
                     updates.set(id, { ...input, ...(resendPrice && { grossPrice: price.toFixed(2) }) });
                 }
                 continue;
@@ -282,7 +277,6 @@ export class ProductListingService {
             }
             planned.push({
                 attemptId: randomUUID(), listingId: id, integrationId, requestedByUserId: userId,
-                verifyDraft: listing.syncStatus === 'FAILED' && listing.lastSyncedContentVersion === null,
                 input,
             });
         }
@@ -304,20 +298,20 @@ export class ProductListingService {
 
     static async retryListingUpdate(productId: string, listingId: string, userId: string) {
         const listing = await ProductListingRepository.findListingUpdate(productId, listingId);
-        const snapshot = ProductListingUpdateSnapshotSchema.safeParse(listing?.marketplaceSnapshot);
-        if (!listing || listing.syncStatus !== 'FAILED' || !snapshot.success) {
+        const operation = PendingListingUpdateSchema.safeParse(listing?.pendingOperation);
+        if (!listing || listing.syncStatus !== 'FAILED' || !operation.success) {
             throw new AppError(ErrorNames.CONFLICT, 409, 'Brak nieudanej aktualizacji do ponowienia.');
         }
-        const { price, contentVersion } = listing.product;
-        const { input, verifyDraft } = snapshot.data.pendingUpdate;
+        const { price, version } = listing.product;
+        const { input } = operation.data.pendingUpdate;
         if (!price) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Podaj dodatnią cenę produktu.');
         const options = await MarketplaceOffersService.getListingEditOptions(listing.integrationId, listingId);
         const grossPrice = listingPriceUpdate(options, price.toNumber(), listing.integration.name, false, input.grossPrice !== undefined);
         if (grossPrice) input.grossPrice = grossPrice;
         const attemptId = randomUUID();
-        const reserved = await ProductRepository.reserveListingUpdateRetry(productId, listingId, listing, { input, verifyDraft, contentVersion, attemptId });
+        const reserved = await ProductRepository.reserveListingUpdateRetry(productId, listingId, listing, { input, version, attemptId });
         if (!reserved.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Oferta zmieniła się lub konto jest wyłączone.');
-        await this.enqueueListingUpdates([{ attemptId, contentVersion, productId, listingId, requestedByUserId: userId, integrationId: listing.integrationId }]);
+        await this.enqueueListingUpdates([{ attemptId, contentVersion: version, productId, listingId, requestedByUserId: userId, integrationId: listing.integrationId }]);
     }
 
     static async enqueueAfterUpdate(
@@ -329,7 +323,7 @@ export class ProductListingService {
         }
         if (result.updates.length) {
             await this.enqueueListingUpdates(result.updates.map(({ listingId, integrationId, attemptId, requestedByUserId }) => ({
-                productId: result.product.id, listingId, integrationId, attemptId, requestedByUserId, contentVersion: result.product.contentVersion,
+                productId: result.product.id, listingId, integrationId, attemptId, requestedByUserId, contentVersion: result.product.version,
             })));
         }
     }

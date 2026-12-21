@@ -3,7 +3,7 @@ import { Int, NVarChar } from 'mssql';
 import { prisma } from '../../../config/database';
 import { ACTIONS } from '../../../shared/constants/actions';
 import { ENTITIES } from '../../../shared/constants/entities';
-import { PRODUCT_CONTENT_VERSIONS } from '../../product/constants/productVersions';
+import { PRODUCT_VERSIONS } from '../../product/constants/productVersions';
 import { readBolmaActiveSkus } from '../../bolma/adapters/bolmaProduct.adapter';
 import { getOptimaDatabasePool } from '../config/optima.database';
 import { OPTIMA_PRICE } from '../config/imports.config';
@@ -23,7 +23,7 @@ export class OptimaImportRepository {
         for (let offset = 0; offset < bolmaSkus.length; offset += 1000) {
             const products = await prisma.product.findMany({
                 where: { sku: { in: bolmaSkus.slice(offset, offset + 1000) }, deletedAt: null,
-                    isLegacy: true, contentVersion: PRODUCT_CONTENT_VERSIONS.IMPORTED },
+                    isLegacy: true, version: PRODUCT_VERSIONS.IMPORTED },
                 select: { sku: true }, orderBy: { sku: 'asc' },
             });
             for (const product of products) skus.add(product.sku);
@@ -71,12 +71,12 @@ export class OptimaImportRepository {
         return prisma.$transaction(async (tx): Promise<ProductImportResult> => {
             await tx.$queryRaw`SELECT id FROM "Product" WHERE sku = ${sku} FOR UPDATE`;
             const products = await tx.product.findMany({ where: { sku }, select: {
-                id: true, isLegacy: true, contentVersion: true, deletedAt: true,
+                id: true, isLegacy: true, version: true, deletedAt: true,
                 customName: true, price: true, weight: true, length: true, width: true, height: true,
             } });
             if (products.length !== 1) return { status: 'conflict', message: 'Brak jednoznacznego produktu w Behemocie. Bez zmian.' };
             const product = products[0];
-            if (product.deletedAt || !product.isLegacy || product.contentVersion !== PRODUCT_CONTENT_VERSIONS.IMPORTED) {
+            if (product.deletedAt || !product.isLegacy || product.version !== PRODUCT_VERSIONS.IMPORTED) {
                 return { status: 'conflict', productId: product.id, message: 'Produkt został usunięty lub jest zarządzany przez Behemotha. Bez zmian.' };
             }
             const dataBefore: ProductImportValues = {};
@@ -99,7 +99,7 @@ export class OptimaImportRepository {
             const details = { productId: product.id, warnings: mapped.warnings, productSnapshot };
             if (!Object.keys(dataAfter).length) return { status: 'existing', message: 'Brak zmian.', ...details };
             await tx.product.update({ where: { id: product.id, deletedAt: null,
-                isLegacy: true, contentVersion: PRODUCT_CONTENT_VERSIONS.IMPORTED }, data: dataAfter });
+                isLegacy: true, version: PRODUCT_VERSIONS.IMPORTED }, data: dataAfter });
             await tx.log.create({ data: {
                 userId, entityName: ENTITIES.PRODUCT, entityId: product.id, action: ACTIONS.UPDATE,
                 operationStatus: OperationStatus.SUCCESS, comment: `Import Optima: towar ${row.sourceId}, cennik ${OPTIMA_PRICE.number}, ${OPTIMA_PRICE.label} ${OPTIMA_PRICE.currency}.`,

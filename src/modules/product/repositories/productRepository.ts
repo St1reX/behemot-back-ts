@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
-import type { BolmaProductUpdate } from '../../bolma/schemas/bolma.schema';
 import type { PendingListingUpdate, ProductDraftIntegration, ProductListingUpdate, ProductUpdateOptions } from '../types/product.types';
-import { PRODUCT_CONTENT_VERSIONS } from '../constants/productVersions';
+import { PRODUCT_VERSIONS } from '../constants/productVersions';
 import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { ProductListingTemplateRepository } from '../../productListingTemplate/repositories/productListingTemplateRepository';
 import { validateProductFitments } from './validateProductFitments';
@@ -14,7 +13,7 @@ import { ProductListingRepository } from './productListingRepository';
 const productSelect = {
     id: true,
     isLegacy: true,
-    contentVersion: true,
+    version: true,
     deletionStartedAt: true,
     deletionError: true,
     bolmaSyncStatus: true,
@@ -123,7 +122,6 @@ const productSelect = {
             syncStatus: true,
             lastSyncedAt: true,
             lastError: true,
-            lastSyncedContentVersion: true,
             fitments: { where: { deletedAt: null }, select: { productFitmentId: true } },
         },
     },
@@ -131,10 +129,10 @@ const productSelect = {
     updatedAt: true,
 };
 
-const listingWithSnapshotSelect = {
+const listingWithOperationSelect = {
     ...productSelect.externalListings.select,
     updatedAt: true,
-    marketplaceSnapshot: true,
+    pendingOperation: true,
 } as const;
 
 const activeProductRelationsWhere = {
@@ -174,7 +172,7 @@ export class ProductRepository {
                 ...productSelect,
                 externalListings: {
                     where: activeListings,
-                    select: listingWithSnapshotSelect,
+                    select: { ...productSelect.externalListings.select, updatedAt: true },
                 },
             },
             orderBy: { id: 'asc' },
@@ -191,10 +189,10 @@ export class ProductRepository {
             },
             select: {
                 ...productSelect,
-                bolmaPendingUpdate: true,
+                bolmaPendingFields: true,
                 externalListings: {
                     ...productSelect.externalListings,
-                    select: listingWithSnapshotSelect,
+                    select: listingWithOperationSelect,
                 },
             },
         });
@@ -213,7 +211,7 @@ export class ProductRepository {
                 data: {
                     ...data, isLegacy: false,
                     bolmaSyncStatus: bolmaListings.length ? 'SYNCED' : null,
-                    contentVersion: PRODUCT_CONTENT_VERSIONS.INITIAL,
+                    version: PRODUCT_VERSIONS.INITIAL,
                     productFitments: { create: fitments.map(({ id: _id, ...fitment }) => fitment) },
                 },
                 select: productSelect,
@@ -247,20 +245,20 @@ export class ProductRepository {
 
     static update(
         productId: string,
-        contentVersion: number,
+        version: number,
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
-        { productFitments, conflictId, failedListings, draftRetries = [], bolmaUpdate, integrations = [], bolmaListings = [] }:
-            ProductUpdateOptions & { bolmaUpdate?: BolmaProductUpdate; bolmaListings?: BolmaProductListing[] },
+        { productFitments, conflictId, failedListings, draftRetries = [], bolmaPendingFields, integrations = [], bolmaListings = [] }:
+            ProductUpdateOptions & { bolmaPendingFields?: string[]; bolmaListings?: BolmaProductListing[] },
         prepareUpdates: (product: Prisma.ProductGetPayload<{ select: typeof productSelect }>) => ProductListingUpdate[],
     ) {
         return prisma.$transaction(async (tx) => {
-            const [current] = await tx.$queryRaw<{ contentVersion: number; managed: boolean }[]>`
-                SELECT "contentVersion", NOT "isLegacy" AS managed FROM "Product"
+            const [current] = await tx.$queryRaw<{ version: number; managed: boolean }[]>`
+                SELECT "version", NOT "isLegacy" AS managed FROM "Product"
                 WHERE id = ${productId} AND "deletedAt" IS NULL
                     AND "deletionStartedAt" IS NULL AND ("isLegacy" OR "bolmaSyncStatus" IS NULL OR "bolmaSyncStatus" = 'SYNCED'
-                        OR ("bolmaSyncStatus" = 'FAILED' AND ${Boolean(failedListings && bolmaUpdate)}))
+                        OR ("bolmaSyncStatus" = 'FAILED' AND ${Boolean(failedListings && bolmaPendingFields)}))
                 FOR UPDATE`;
-            if (!current || (current.managed && current.contentVersion !== contentVersion) || (conflictId && !current.managed)) {
+            if (!current || (current.managed && current.version !== version) || (conflictId && !current.managed)) {
                 throw new AppError(ErrorNames.CONFLICT, 409, 'Produkt zmienił się. Odśwież dane.');
             }
             if (current.managed) {
@@ -317,14 +315,14 @@ export class ProductRepository {
             const product = await tx.product.update({
                 where: { id: productId, deletedAt: null },
                 data: {
-                    ...data, contentVersion: { increment: 1 },
+                    ...data, version: { increment: 1 },
                     ...(bolmaListings.length > 0 && { bolmaSyncStatus: 'SYNCED' }),
-                    ...(bolmaUpdate && { bolmaSyncStatus: 'PENDING', bolmaPendingUpdate: bolmaUpdate, bolmaLastError: null }),
+                    ...(bolmaPendingFields && { bolmaSyncStatus: 'PENDING', bolmaPendingFields, bolmaLastError: null }),
                 },
                 select: productSelect,
             });
             const updates = prepareUpdates(product);
-            await ProductListingRepository.reserveListingUpdates(tx, productId, product.contentVersion, updates);
+            await ProductListingRepository.reserveListingUpdates(tx, productId, product.version, updates);
             const retriedDrafts = [];
             for (const draft of draftRetries) retriedDrafts.push(await ProductListingRepository.reserveFailedDraft(tx, productId, draft));
             if ((updates.length || draftRetries.length) && !integrations.length && !bolmaListings.length) {
@@ -341,7 +339,7 @@ export class ProductRepository {
                 bolmaSyncStatus: { in: ['FAILED', 'PENDING'] },
             },
             data: { bolmaSyncStatus: 'PENDING', bolmaLastError: null },
-            select: { bolmaPendingUpdate: true, updatedAt: true },
+            select: { bolmaPendingFields: true, updatedAt: true },
         });
     }
 
@@ -349,7 +347,7 @@ export class ProductRepository {
         return prisma.product.updateMany({
             where: { id, updatedAt, deletedAt: null, bolmaSyncStatus: 'PENDING' },
             data: error ? { bolmaSyncStatus: 'FAILED', bolmaLastError: error }
-                : { bolmaSyncStatus: 'SYNCED', bolmaLastError: null, bolmaPendingUpdate: Prisma.DbNull },
+                : { bolmaSyncStatus: 'SYNCED', bolmaLastError: null, bolmaPendingFields: Prisma.DbNull },
         });
     }
 
@@ -439,7 +437,7 @@ export class ProductRepository {
     }
 
     static reserveListingUpdateRetry(
-        productId: string, listingId: string, listing: { updatedAt: Date; marketplaceSnapshot: Prisma.JsonValue }, update: PendingListingUpdate,
+        productId: string, listingId: string, listing: { updatedAt: Date; pendingOperation: Prisma.JsonValue }, update: PendingListingUpdate,
     ) {
         return prisma.$transaction(async (tx) => {
             await this.lockEditableProduct(tx, productId);

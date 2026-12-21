@@ -143,12 +143,12 @@ export class ProductUpdateService {
         },
     ): Promise<ProductResponse> {
         const existingProduct = mapProductResponse(before);
-        const bolmaUpdate = await ProductBolmaService.prepareUpdate(existingProduct, data, {
+        const bolmaPendingFields = await ProductBolmaService.prepareUpdate(existingProduct, data, {
             userId,
-            pendingUpdate: options.failedListings ? before.bolmaPendingUpdate : undefined,
+            pendingFields: options.failedListings ? before.bolmaPendingFields : undefined,
         });
         const save = (bolmaListings?: BolmaProductListing[]) => ProductRepository.update(
-            existingProduct.id, existingProduct.contentVersion, data, { ...options, bolmaUpdate, bolmaListings },
+            existingProduct.id, existingProduct.version, data, { ...options, bolmaPendingFields, bolmaListings },
             (after) => ProductListingService.planListingUpdates(before, after, updates, userId),
         );
 
@@ -157,9 +157,9 @@ export class ProductUpdateService {
             : await save();
         const updatedProduct = result.product;
         await ProductListingService.enqueueAfterUpdate(result, userId, emagTranslations);
-        if (bolmaUpdate) await ProductBolmaService.syncListings(updatedProduct, bolmaUpdate, userId);
+        if (bolmaPendingFields) await ProductBolmaService.syncListings(updatedProduct, bolmaPendingFields, userId);
 
-        const updatedProductResponse = result.updates.length || result.retriedDrafts.length || bolmaUpdate || result.drafts.length
+        const updatedProductResponse = result.updates.length || result.retriedDrafts.length || bolmaPendingFields || result.drafts.length
             ? await ProductService.getProduct(existingProduct.id) : mapProductResponse(updatedProduct);
 
         await createAuditLog({

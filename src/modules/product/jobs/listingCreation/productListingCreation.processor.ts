@@ -4,15 +4,13 @@ import { createAuditLog } from '../../../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../../../shared/constants/actions';
 import { ENTITIES } from '../../../../shared/constants/entities';
 import { MarketplaceAccountsService } from '../../../marketplaceIntegrations/accounts/accounts.service';
-import type { MarketplaceListingSnapshot } from '../../../marketplaceIntegrations/offers/mappers/marketplaceListingSnapshot';
 import { translateEmagContent } from '../../../marketplaceIntegrations/offers/adapters/emag/emagOfferTranslations';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../../marketplaceIntegrations/providers/marketplaceConnection';
 import { expectedListingState } from '../../../marketplaceIntegrations/offers/services/managedListingState';
-import { sanitizeListingHtml } from '../../../productListingTemplate/utils/rendering/listingHtml';
 import { ProductListingRepository } from '../../repositories/productListingRepository';
 import { ProductRepository } from '../../repositories/productRepository';
 import { ProductListingService } from '../../services/productListing.service';
-import { ProductListingDraftSnapshotSchema } from '../../schemas/productListingSnapshot.schema';
+import { PendingDraftCreationSchema } from '../../schemas/pendingListingOperation.schema';
 import type { ProductListingDraftJobData } from '../../types/product.types';
 
 export async function processProductListingCreation(job: Job<ProductListingDraftJobData>, token?: string) {
@@ -41,8 +39,8 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
         }
         const defaults = await MarketplaceAccountsService.getPublicationDefaults(integration.id);
         const market = integration.market === 'RO' || integration.market === 'HU' || integration.market === 'BG' ? integration.market : null;
-        const snapshot = ProductListingDraftSnapshotSchema.safeParse((await ProductListingRepository.findListingDraftSnapshot(productId, listingId))?.marketplaceSnapshot);
-        const submissionStarted = snapshot.success ? snapshot.data.draftCreation.submissionStarted : Boolean(job.data.submissionStarted);
+        const operation = PendingDraftCreationSchema.safeParse((await ProductListingRepository.findPendingDraft(productId, listingId))?.pendingOperation);
+        const submissionStarted = operation.success ? operation.data.draftCreation.submissionStarted : Boolean(job.data.submissionStarted);
         let emagTranslations = job.data.emagTranslations;
         if (listing.integration.channel === 'EMAG' && market && !emagTranslations?.[market]) {
             const translated = await translateEmagContent({ title, description }, 'pl', market.toLowerCase());
@@ -62,7 +60,7 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
                 await job.moveToDelayed(Math.min(now + intervalMs, confirmationDeadline), token);
                 throw new DelayedError();
             },
-            submittedSku: snapshot.success ? snapshot.data.draftCreation.submittedSku : undefined,
+            submittedSku: operation.success ? operation.data.draftCreation.submittedSku : undefined,
             confirmMissingAllegroDraft: job.data.confirmMissingAllegroDraft,
             setSubmissionStarted: async (submissionStarted) => {
                 const recorded = await ProductListingRepository.recordListingDraftSubmission(listingId, attemptId, settings, submissionStarted ? product.sku : null);
@@ -72,26 +70,14 @@ export async function processProductListingCreation(job: Job<ProductListingDraft
                 await job.updateData({ ...job.data, submissionStarted, confirmMissingAllegroDraft: false });
             },
         });
-        let verifiedSnapshot: MarketplaceListingSnapshot | undefined;
         if (!draft.error && (submissionStarted || job.data.attemptId)) {
             try {
-                const verified = await ProductListingService.verifyListingDraft(product, listing, draft.externalId, { integration, adapter });
-                draft.error = verified.error;
-                verifiedSnapshot = verified.snapshot;
+                draft.error = await ProductListingService.verifyListingDraft(product, listing, draft.externalId, { integration, adapter });
             } catch (error) {
                 draft.error = error instanceof AppError ? error.message : 'Nie udało się potwierdzić danych istniejącego szkicu.';
             }
         }
-        const translation = market ? emagTranslations?.[market] : undefined;
-        await ProductListingRepository.saveListingDraft(listingId, attemptId, product.contentVersion, draft, verifiedSnapshot ?? {
-            category: settings.categoryId,
-            ...(listing.integration.channel === 'EMAG' ? {
-                title: translation?.title ?? title,
-                description: JSON.stringify([{ items: [{
-                    type: 'TEXT', content: sanitizeListingHtml(translation?.description ?? description, false, ['h1']),
-                }] }]),
-            } : {}),
-        });
+        await ProductListingRepository.saveListingDraft(listingId, attemptId, draft);
         await createAuditLog({
             userId: requestedByUserId, entityName: ENTITIES.PRODUCT, entityId: productId,
             action: ACTIONS.UPDATE, operationStatus: draft.error ? 'FAILED' : 'SUCCESS',

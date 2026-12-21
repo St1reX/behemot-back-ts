@@ -3,11 +3,10 @@ import sanitizeHtml from 'sanitize-html';
 import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import type { ManagedListingUpdate } from '../types/offers.request.types';
 import type { MarketplaceListingDetails } from '../types/offers.response.types';
-import type { MarketplaceListingSnapshot } from '../mappers/marketplaceListingSnapshot';
+import { Prisma } from '@prisma/client';
 import { mapProductListingContent } from '../../../productListingTemplate/mappers/productListingContentMapper';
 import { hasListingText, sanitizeListingHtml } from '../../../productListingTemplate/utils/rendering/listingHtml';
 import type { ProductRepository } from '../../../product/repositories/productRepository';
-import type { ProductRecord } from '../../../product/types/product.types';
 
 type Product = Awaited<ReturnType<typeof ProductRepository.findAll>>[number];
 type Listing = Product['externalListings'][number];
@@ -65,27 +64,13 @@ export function listingContentChanges(before: Product, after: Product, listing: 
 }
 
 interface ListingObservation {
-    listing: ProductRecord['externalListings'][number];
+    listing: Listing;
     details: MarketplaceListingDetails;
     externalUrl?: string | null;
-    snapshot: MarketplaceListingSnapshot;
+    expectedCategory?: string;
     contentLanguage?: string;
     verifyDraft?: boolean;
 }
-
-const fieldLabels = {
-    sku: 'SKU / sygnatura',
-    title: 'Tytuł',
-    description: 'Opis',
-    summary: 'Skrót opisu',
-    price: 'Cena brutto',
-    currency: 'Waluta',
-    quantity: 'Stan magazynowy',
-    ean: 'EAN',
-    category: 'Kategoria oferty',
-    images: 'Zdjęcia',
-    parameters: 'Parametry kategorii',
-} satisfies Record<keyof MarketplaceListingSnapshot, string>;
 
 function listingHtml(sections: MarketplaceListingDetails['description'] | null) {
     const html = sanitizeListingHtml((sections ?? []).flatMap(({ items }) =>
@@ -102,7 +87,7 @@ function comparableText(html: string | null) {
 }
 
 export function compareManagedListing(product: Product, observation: ListingObservation) {
-    const { listing, snapshot, details, externalUrl } = observation;
+    const { listing, details, externalUrl } = observation;
     const differences: { field: string; before: string | null; after: string | null }[] = [];
     const compare = (field: string, before: string | null, after: string | null) => {
         if (before !== after) differences.push({ field, before, after });
@@ -111,49 +96,33 @@ export function compareManagedListing(product: Product, observation: ListingObse
     if (details.publicationStatus !== 'UNKNOWN') compare('Status publikacji', listing.publicationStatus, details.publicationStatus);
     if (externalUrl) compare('Adres oferty', listing.externalUrl, externalUrl);
 
-    const baseline = listing.marketplaceSnapshot;
-    const saved = baseline && typeof baseline === 'object' && !Array.isArray(baseline) ? baseline : {};
-    const flags = saved.confirmedFields;
-    const confirmedFields = flags && typeof flags === 'object' && !Array.isArray(flags) ? flags : {};
-    const managed = !product.isLegacy;
     const state = expectedListingState(product, listing);
-    const local: Partial<MarketplaceListingSnapshot> = {
-        sku: !managed && listing.integration.channel === 'ALLEGRO' && listing.lastSyncedContentVersion === null ? state.sku : state.reference,
-        price: snapshot.currency === 'PLN' || observation.verifyDraft ? state.grossPrice : null,
-        quantity: state.quantity === null ? null : String(state.quantity),
-        ean: state.ean,
-    };
-    if ((observation.contentLanguage === undefined || observation.contentLanguage === 'pl') && listing.fitments.length <= 1) {
-        local.title = state.title;
-        local.description = state.description;
-        local.summary = state.summary;
+    const ean = details.informationGroups.flatMap(({ fields }) => fields).find(({ label }) => label === 'EAN')?.value
+        ?? details.parameterGroups.flatMap(({ parameters }) => parameters).find(({ name }) => /^(ean|gtin)(\s|$)/i.test(name))?.values.join(', ')
+        ?? null;
+    const price = details.price ? new Prisma.Decimal(details.price.amount).toString() : null;
+    const quantity = details.stock?.unit === 'UNIT' ? String(details.stock.available) : null;
+    if (observation.verifyDraft || details.externalReference !== null) {
+        compare('SKU / sygnatura', state.reference, details.externalReference);
     }
-
-    for (const [field, label] of Object.entries(fieldLabels) as [keyof MarketplaceListingSnapshot, string][]) {
-        const previous = saved[field];
-        const actual = snapshot[field];
-        const expected = local[field];
-        const stored = typeof previous === 'string' || previous === null;
-        // Imported offers retain per-account overrides. Managed offers follow the current product.
-        if (!managed && stored && previous !== actual) {
-            compare(label, previous, actual);
-            continue;
+    if (state.grossPrice && (observation.verifyDraft || (price && details.price?.currency === 'PLN'))) {
+        compare('Cena brutto', state.grossPrice, details.price?.currency === 'PLN' ? price : null);
+    }
+    if (state.quantity !== null && (observation.verifyDraft || quantity !== null)) {
+        compare('Stan magazynowy', String(state.quantity), quantity);
+    }
+    if (state.ean && ean !== null) compare('EAN', state.ean, ean);
+    if (observation.expectedCategory) compare('Kategoria oferty', observation.expectedCategory, details.category?.id ?? null);
+    if ((observation.contentLanguage === undefined || observation.contentLanguage === 'pl') && listing.fitments.length <= 1) {
+        if (state.title && details.title && state.title.trim().normalize('NFC') !== details.title.trim().normalize('NFC')) {
+            compare('Tytuł', state.title, details.title);
         }
-        const required = observation.verifyDraft && (field === 'price' || field === 'sku' || field === 'quantity');
-        const text = field === 'description' || field === 'summary';
-        const observed = text ? listingHtml(details[field]) : actual;
-        if (!expected || (!managed && confirmedFields[field] === true) || (observed === null && !required)) {
-            if (stored) compare(label, previous, actual);
-            continue;
-        }
-        if (field === 'price' && snapshot.currency !== 'PLN') {
-            compare(label, expected, null);
-        } else if (text) {
-            if (comparableText(expected) !== comparableText(observed)) compare(label, expected, observed);
-        } else if (field === 'title') {
-            if (expected.trim().normalize('NFC') !== observed?.trim().normalize('NFC')) compare(label, expected, observed);
-        } else {
-            compare(label, expected, observed);
+        for (const field of ['description', 'summary'] as const) {
+            const expected = state[field];
+            const observed = listingHtml(details[field] ?? null);
+            if (expected && observed && comparableText(expected) !== comparableText(observed)) {
+                compare(field === 'description' ? 'Opis' : 'Skrót opisu', expected, observed);
+            }
         }
     }
     return differences;

@@ -2,16 +2,18 @@ import { AppError, ErrorNames } from '../../../errors/errorHandler';
 import { appWinston } from '../../../config/logger/appWinston';
 import { createAuditLog } from '../../../infrastructure/audit/auditLogger';
 import { ACTIONS } from '../../../shared/constants/actions';
-import { dimensionSchema, weightSchema } from '../../../shared/schema/productMeasurements.schema';
 import { ENTITIES } from '../../../shared/constants/entities';
 import { BolmaService } from '../../bolma/bolma.service';
 import type { BolmaProductListing } from '../../bolma/types/bolma.product.types';
 import { withBolmaCatalogLock } from '../../bolma/bolma.lock';
-import { BolmaProductUpdateSchema, type BolmaProductUpdate, type BolmaPublicationDTO } from '../../bolma/schemas/bolma.schema';
+import { BolmaPendingFieldsSchema, BolmaProductUpdateSchema, type BolmaProductUpdate, type BolmaPublicationDTO } from '../../bolma/schemas/bolma.schema';
 import { ProductRepository } from '../repositories/productRepository';
 import type { CreateProductDTO, UpdateProductDetailsDTO, UpdateProductDTO } from '../types/product.request.types';
 import type { ProductResponse } from '../types/product.response.types';
 import type { ProductRecord } from '../types/product.types';
+
+type BolmaProduct = Pick<ProductResponse, 'id' | 'sku' | 'updatedAt' | 'customName' | 'price' | 'department' | 'warehouseLocation' | 'length' | 'weight'>
+    & { bolmaListings: { externalId: string }[] };
 
 export class ProductBolmaService {
     static validateFitments(
@@ -60,18 +62,16 @@ export class ProductBolmaService {
     static async prepareUpdate(
         existingProduct: ProductResponse,
         data: Omit<UpdateProductDTO, 'productFitments'> | UpdateProductDetailsDTO,
-        { userId, pendingUpdate }: {
+        { userId, pendingFields }: {
             userId?: string;
-            pendingUpdate?: ProductRecord['bolmaPendingUpdate'];
+            pendingFields?: ProductRecord['bolmaPendingFields'];
         },
-    ): Promise<BolmaProductUpdate | undefined> {
+    ): Promise<string[] | undefined> {
         if (existingProduct.isLegacy || !existingProduct.bolmaListings.length) return;
 
-        const changes: { [K in keyof BolmaProductUpdate]?: BolmaProductUpdate[K] | null } = {};
-        if (pendingUpdate !== undefined && existingProduct.bolmaSyncStatus === 'FAILED') {
-            const pending = BolmaProductUpdateSchema.safeParse(pendingUpdate);
-            if (!pending.success) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się odczytać oczekującej aktualizacji Bolmy.');
-            Object.assign(changes, pending.data);
+        let changes: { [K in keyof BolmaProductUpdate]?: BolmaProductUpdate[K] | null } = {};
+        if (pendingFields !== undefined && existingProduct.bolmaSyncStatus === 'FAILED') {
+            changes = this.pendingValues(existingProduct, pendingFields);
         }
         if (data.price !== undefined && data.price !== existingProduct.price?.toNumber()) changes.grossPrice = data.price;
         if (data.customName !== undefined && data.customName !== existingProduct.customName) changes.title = data.customName;
@@ -88,26 +88,37 @@ export class ProductBolmaService {
         if (!userId) throw new AppError(ErrorNames.FORBIDDEN, 403, 'Zmiana danych Bolmy wymaga uprawnień do edycji integracji.');
         const parsed = BolmaProductUpdateSchema.safeParse(changes);
         if (!parsed.success) throw new AppError(ErrorNames.VALIDATION_ERROR, 422, 'Sprawdź nazwę, cenę, lokalizację, skrót działu (do 2 znaków), długość i wagę dla Bolmy.');
-        return parsed.data;
+        return Object.keys(parsed.data);
+    }
+
+    private static pendingValues(product: BolmaProduct, fields: unknown) {
+        const pending = BolmaPendingFieldsSchema.safeParse(fields);
+        if (!pending.success) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie udało się odczytać oczekującej aktualizacji Bolmy.');
+        const values = {
+            title: product.customName,
+            grossPrice: product.price?.toNumber() ?? null,
+            department: product.department?.shortcut ?? null,
+            warehouseLocation: product.warehouseLocation,
+            length: product.length?.toNumber() ?? null,
+            weight: product.weight?.toNumber() ?? null,
+        } satisfies { [K in keyof BolmaProductUpdate]-?: BolmaProductUpdate[K] | null };
+        return Object.fromEntries(pending.data.map((field) => [field, values[field]]));
     }
 
     static async retryUpdate(product: ProductResponse, userId: string) {
         if (!product.canRetryBolmaUpdate) throw new AppError(ErrorNames.CONFLICT, 409, 'Nie ma aktualizacji Bolmy do ponowienia.');
         const [reserved] = await ProductRepository.reserveBolmaRetry(product.id, product.updatedAt);
         if (!reserved) throw new AppError(ErrorNames.CONFLICT, 409, 'Aktualizacja Bolmy jest w toku lub nie wymaga ponowienia. Odśwież produkt.');
-        await this.syncListings({ ...product, updatedAt: reserved.updatedAt }, reserved.bolmaPendingUpdate, userId);
+        await this.syncListings({ ...product, updatedAt: reserved.updatedAt }, reserved.bolmaPendingFields, userId);
     }
 
     static async syncListings(
-        product: Pick<ProductResponse, 'id' | 'sku' | 'updatedAt' | 'length' | 'weight'> & { bolmaListings: { externalId: string }[] },
-        changes: unknown, userId?: string,
+        product: BolmaProduct, fields: unknown, userId?: string,
     ) {
         const ids = product.bolmaListings.map(({ externalId }) => externalId);
         let message: string | null = null;
         try {
-            const update = BolmaProductUpdateSchema.parse(changes);
-            if (update.length !== undefined) update.length = dimensionSchema.parse(product.length?.toNumber());
-            if (update.weight !== undefined) update.weight = weightSchema.parse(product.weight?.toNumber());
+            const update = BolmaProductUpdateSchema.parse(this.pendingValues(product, fields));
             await BolmaService.updateProducts(ids, product.sku, update);
         } catch (error) {
             appWinston.error(`Nie udało się zaktualizować wpisów Bolmy dla produktu ${product.id}.`, error);

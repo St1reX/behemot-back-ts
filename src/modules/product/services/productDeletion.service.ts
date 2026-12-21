@@ -8,7 +8,7 @@ import { withBolmaCatalogLock } from '../../bolma/bolma.lock';
 import type { MarketplaceListingDeletion, MarketplaceListingDeletionResult } from '../../marketplaceIntegrations/offers/types/offers.types';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../marketplaceIntegrations/providers/marketplaceConnection';
 import { ProductDeletionRepository } from '../repositories/productDeletionRepository';
-import { ProductListingDraftSnapshotSchema } from '../schemas/productListingSnapshot.schema';
+import { PendingDraftCreationSchema } from '../schemas/pendingListingOperation.schema';
 import type { DeleteProductResponse, ProductResponse } from '../types/product.response.types';
 import type { ConfirmedListing, ProductRecord } from '../types/product.types';
 import { ProductService } from './product.service';
@@ -72,7 +72,7 @@ export class ProductDeletionService {
         for (const listing of listings) {
             try {
                 const draft = !listing.externalId && listing.syncStatus === 'FAILED'
-                    ? ProductListingDraftSnapshotSchema.safeParse(listing.marketplaceSnapshot).data?.draftCreation : undefined;
+                    ? PendingDraftCreationSchema.safeParse(listing.pendingOperation).data?.draftCreation : undefined;
                 if (draft && !draft.submissionStarted) {
                     deletions.push({ listing, remove: { kind: 'deleted' } });
                     continue;

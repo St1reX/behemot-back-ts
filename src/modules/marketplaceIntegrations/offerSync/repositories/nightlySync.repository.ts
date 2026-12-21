@@ -57,17 +57,6 @@ export class MarketplaceNightlySyncRepository {
         return [...rows.values()];
     }
 
-    static initializeSnapshot(listing: { id: string; updatedAt: Date }, snapshot: Prisma.InputJsonObject) {
-        return prisma.productExternalListing.updateMany({
-            where: {
-                id: listing.id, updatedAt: listing.updatedAt, deletedAt: null,
-                product: { deletedAt: null, isLegacy: false },
-                integration: { deletedAt: null, isEnabled: true },
-            },
-            data: { marketplaceSnapshot: snapshot },
-        });
-    }
-
     static listingIsCurrent(listing: { id: string; updatedAt: Date }, product: { updatedAt: Date }) {
         return prisma.productExternalListing.findFirst({
             where: {

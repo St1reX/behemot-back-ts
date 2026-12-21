@@ -2,9 +2,7 @@ import { z } from 'zod';
 import { UuidSchema } from '../../../shared/schema/commonSchema';
 import { ManagedListingUpdateSchema, MarketplaceListingDraftSettingsSchema } from '../../marketplaceIntegrations/offers/schemas/offersUpdate.schema';
 
-export const ProductListingDraftSnapshotSchema = z.object({
-    category: z.string().nullable().optional(),
-    confirmedFields: z.object({ category: z.boolean().optional() }).optional(),
+export const PendingDraftCreationSchema = z.object({
     draftCreation: z.object({
         attemptId: UuidSchema,
         settings: MarketplaceListingDraftSettingsSchema,
@@ -13,14 +11,15 @@ export const ProductListingDraftSnapshotSchema = z.object({
     }),
 });
 
-export const ProductListingUpdateSnapshotSchema = z.object({
+export const PendingListingUpdateSchema = z.object({
+    draftCreation: PendingDraftCreationSchema.shape.draftCreation.optional(),
     pendingUpdate: z.object({
         attemptId: UuidSchema.optional(), input: ManagedListingUpdateSchema,
-        contentVersion: z.number().int(), verifyDraft: z.boolean().optional(),
-    }).refine(({ input, verifyDraft }) => verifyDraft || Object.keys(input).length > 0),
-});
+        version: z.number().int(),
+    }),
+}).refine(({ draftCreation, pendingUpdate }) => draftCreation || Object.keys(pendingUpdate.input).length > 0);
 
 // A malformed pending update still blocks a draft retry.
-export function hasPendingListingUpdate(snapshot: unknown): boolean {
-    return snapshot !== null && typeof snapshot === 'object' && 'pendingUpdate' in snapshot;
+export function hasPendingListingUpdate(operation: unknown): boolean {
+    return operation !== null && typeof operation === 'object' && 'pendingUpdate' in operation;
 }

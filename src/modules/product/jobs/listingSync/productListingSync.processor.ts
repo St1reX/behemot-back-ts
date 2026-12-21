@@ -2,19 +2,19 @@ import { DelayedError, Job, UnrecoverableError } from 'bullmq';
 import { AppError, ErrorNames } from '../../../../errors/errorHandler';
 import { MarketplaceOffersService } from '../../../marketplaceIntegrations/offers/services/offers.service';
 import { loadOffersIntegration } from '../../../marketplaceIntegrations/providers/marketplaceConnection';
-import { ProductListingUpdateSnapshotSchema } from '../../schemas/productListingSnapshot.schema';
+import { PendingListingUpdateSchema } from '../../schemas/pendingListingOperation.schema';
 import { ProductListingService } from '../../services/productListing.service';
 import { ProductListingRepository } from '../../repositories/productListingRepository';
 import { ProductRepository } from '../../repositories/productRepository';
 import type { ProductListingSyncJobData } from '../../types/product.types';
 
 export async function processProductListingSync(job: Job<ProductListingSyncJobData>, token?: string) {
-    const { productId, listingId, integrationId, requestedByUserId, contentVersion } = job.data;
+    const { productId, listingId, integrationId, requestedByUserId, contentVersion: version } = job.data;
     try {
         const listing = await ProductListingRepository.findListingUpdate(productId, listingId);
         if (!listing || listing.syncStatus !== 'PENDING') return;
-        const { pendingUpdate } = ProductListingUpdateSnapshotSchema.parse(listing.marketplaceSnapshot);
-        if (pendingUpdate.contentVersion !== contentVersion || pendingUpdate.attemptId !== job.data.attemptId || listing.integrationId !== integrationId) return;
+        const { pendingUpdate, draftCreation } = PendingListingUpdateSchema.parse(listing.pendingOperation);
+        if (pendingUpdate.version !== version || pendingUpdate.attemptId !== job.data.attemptId || listing.integrationId !== integrationId) return;
         const { content, ...input } = pendingUpdate.input;
         if (content || Object.keys(input).length) {
             await MarketplaceOffersService.updateListing(integrationId, listingId, requestedByUserId, input, {
@@ -28,18 +28,19 @@ export async function processProductListingSync(job: Job<ProductListingSyncJobDa
                 },
             });
         }
-        if (pendingUpdate.verifyDraft) {
+        if (draftCreation) {
             const product = await ProductRepository.findById(productId);
             const draft = product?.externalListings.find(({ id }) => id === listingId);
             if (!product || !draft?.externalId || draft.syncStatus !== 'PENDING') return;
-            const current = ProductListingUpdateSnapshotSchema.safeParse(draft.marketplaceSnapshot).data?.pendingUpdate;
-            if (current?.contentVersion !== contentVersion || current.attemptId !== job.data.attemptId) return;
+            const current = PendingListingUpdateSchema.safeParse(draft.pendingOperation).data?.pendingUpdate;
+            if (current?.version !== version || current.attemptId !== job.data.attemptId) return;
             const connection = await loadOffersIntegration(integrationId, draft.integration.channel);
-            const result = await ProductListingService.verifyListingDraft(product, draft, draft.externalId, connection);
-            const previous = draft.marketplaceSnapshot;
-            const { pendingUpdate: _confirmed, ...remaining } = previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {};
+            const categoryId = input.allegro?.categoryId ?? input.categoryId;
+            if (categoryId) draftCreation.settings.categoryId = categoryId;
+            const remaining = { draftCreation };
+            const error = await ProductListingService.verifyListingDraft(product, { ...draft, pendingOperation: remaining }, draft.externalId, connection);
             const saved = await ProductListingRepository.saveDraftVerification(
-                listingId, draft.externalId, draft.updatedAt, product.contentVersion, result.error ? remaining : result.snapshot, result.error, 'PENDING',
+                listingId, draft.externalId, draft.updatedAt, product.version, error, remaining,
             );
             if (!saved.count) throw new AppError(ErrorNames.CONFLICT, 409, 'Szkic zmienił się podczas weryfikacji.');
         } else {

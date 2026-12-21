@@ -158,14 +158,14 @@ export class MarketplaceOfferSyncRepository {
                     const id = randomUUID();
                     creates.push({
                         id, productId: matches[0].id, integrationId, externalId: listing.externalId,
-                        syncStatus: 'SYNCED', lastSyncedContentVersion: null, ...metadata,
+                        syncStatus: 'SYNCED', ...metadata,
                     });
                     logs.push({
                         userId, entityName: ENTITIES.PRODUCT, entityId: matches[0].id,
                         action: ACTIONS.UPDATE, operationStatus: 'SUCCESS',
                         comment: `Powiązano istniejącą ofertę ${channel} z produktem po SKU.`,
                         dataBefore: { externalListing: null },
-                        dataAfter: { externalListing: { id, ...snapshot, syncStatus: 'SYNCED', lastSyncedContentVersion: null } },
+                        dataAfter: { externalListing: { id, ...snapshot, syncStatus: 'SYNCED' } },
                     });
                     counts.created++;
                 }

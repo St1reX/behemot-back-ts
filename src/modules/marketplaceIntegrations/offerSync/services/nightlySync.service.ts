@@ -6,7 +6,6 @@ import type { MarketplaceListingsPage } from '../../offers/types/offers.types';
 import { getListingCategoryCatalogueScope, loadListingCategoryCatalogue } from '../../providers/listingCategoryCatalogue';
 import { buildMarketplaceConnectionContext, loadOffersIntegration } from '../../providers/marketplaceConnection';
 import { compareManagedListing } from '../../offers/services/managedListingState';
-import { marketplaceListingSnapshot } from '../../offers/mappers/marketplaceListingSnapshot';
 import { readMarketplaceListingPages } from './offerSyncListingPages';
 import { MarketplaceNightlySyncRepository } from '../repositories/nightlySync.repository';
 import { MarketplaceOfferSyncRepository } from '../repositories/offerSync.repository';
@@ -161,7 +160,7 @@ export class MarketplaceNightlySyncService {
                         ? await readForSync.call(adapter, context, externalId)
                         : readDetails && { details: await readDetails.call(adapter, context, externalId), contentLanguage: undefined };
                     if (!result) throw new Error('Missing marketplace details reader');
-                    return { ...result, listing, externalUrl: remote?.externalUrl, snapshot: marketplaceListingSnapshot(result.details) };
+                    return { ...result, listing, externalUrl: remote?.externalUrl };
                 });
                 if (!await MarketplaceNightlySyncRepository.listingIsCurrent(listing, product)) {
                     await MarketplaceNightlySyncRepository.record(runId, [{
@@ -173,11 +172,6 @@ export class MarketplaceNightlySyncService {
                 await MarketplaceNightlySyncRepository.record(runId, differences.map((difference) => ({
                     ...row, externalId: observation.details.externalId, kind: 'conflict', ...difference,
                 })));
-                const baseline = listing.marketplaceSnapshot;
-                const expected = baseline && typeof baseline === 'object' && !Array.isArray(baseline) ? baseline : {};
-                if (Object.keys(observation.snapshot).some((field) => !Object.hasOwn(expected, field))) {
-                    await MarketplaceNightlySyncRepository.initializeSnapshot(listing, { ...observation.snapshot, ...expected });
-                }
             } catch (error) {
                 if (error instanceof AppError && error.statusCode === 404) {
                     await MarketplaceNightlySyncRepository.record(runId, [{

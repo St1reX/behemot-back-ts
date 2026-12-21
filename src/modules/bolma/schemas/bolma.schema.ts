@@ -33,14 +33,17 @@ export const BolmaPublicationSchema = z.object({
 
 export type BolmaPublicationDTO = z.infer<typeof BolmaPublicationSchema>;
 
-export const BolmaProductUpdateSchema = z.object({
+const bolmaFields = z.object({
     title: z.string().trim().min(1).max(255),
     warehouseLocation: z.string().min(1).max(1000),
     department: z.string().trim().toUpperCase().min(1).max(2),
     grossPrice: decimalSchema,
     length: dimensionSchema,
     weight: weightSchema,
-}).partial().strict().refine((data) => Object.keys(data).length > 0);
+});
+
+export const BolmaPendingFieldsSchema = z.array(bolmaFields.keyof()).min(1);
+export const BolmaProductUpdateSchema = bolmaFields.partial().strict().refine((data) => Object.keys(data).length > 0);
 
 export type BolmaProductUpdate = z.infer<typeof BolmaProductUpdateSchema>;
 

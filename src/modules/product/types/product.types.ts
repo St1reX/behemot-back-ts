@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { MarketplaceListingDraftSettings } from '../../marketplaceIntegrations/offers/types/offers.request.types';
 import type { ListingUpdateConfirmation } from '../../marketplaceIntegrations/offers/types/offers.types';
 import type { EmagListingTranslations } from '../../marketplaceIntegrations/offers/adapters/emag/emagOffers.schema';
-import type { ProductListingDraftSnapshotSchema, ProductListingUpdateSnapshotSchema } from '../schemas/productListingSnapshot.schema';
+import type { PendingDraftCreationSchema, PendingListingUpdateSchema } from '../schemas/pendingListingOperation.schema';
 import type { UpdateProductDTO } from './product.request.types';
 import type { ProductRepository } from '../repositories/productRepository';
 
@@ -16,9 +16,9 @@ export interface ProductDraftIntegration {
     settings: MarketplaceListingDraftSettings;
 }
 
-export type PendingListingUpdate = z.infer<typeof ProductListingUpdateSnapshotSchema>['pendingUpdate'];
+export type PendingListingUpdate = z.infer<typeof PendingListingUpdateSchema>['pendingUpdate'];
 
-export type ProductDraftRetry = Omit<z.infer<typeof ProductListingDraftSnapshotSchema>['draftCreation'], 'attemptId'> & {
+export type ProductDraftRetry = Omit<z.infer<typeof PendingDraftCreationSchema>['draftCreation'], 'attemptId'> & {
     listingId: string;
     updatedAt: Date;
 };
@@ -32,7 +32,7 @@ export interface ProductUpdateOptions {
 }
 
 export type ProductListingUpdate = Pick<ProductListingSyncJobData, 'listingId' | 'integrationId' | 'requestedByUserId'>
-    & Omit<PendingListingUpdate, 'contentVersion'>;
+    & Omit<PendingListingUpdate, 'version'>;
 
 export interface ProductListingSyncJobData {
     productId: string;
